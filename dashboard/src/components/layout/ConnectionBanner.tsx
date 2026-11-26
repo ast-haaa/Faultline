@@ -26,12 +26,12 @@ export function ConnectionBanner({ connection, error, onRetry, onApiKey }: { con
               setKeyInput('')
             }}
           >
-            <Input type="password" aria-label="AgentMesh API key" placeholder="AGENTMESH_API_KEY" className="w-60" value={keyInput} onChange={event => setKeyInput(event.target.value)} />
+            <Input type="password" aria-label="Faultline API key" placeholder="FAULTLINE_API_KEY" className="w-60" value={keyInput} onChange={event => setKeyInput(event.target.value)} />
             <Button type="submit" variant="primary" icon={<KeyRound />} disabled={!keyInput.trim()}>Unlock</Button>
           </form>
         )}
       >
-        This server runs with AGENTMESH_AUTH_MODE=api_key. The key is stored in this browser only.
+        This server runs with FAULTLINE_AUTH_MODE=api_key. The key is stored in this browser only.
       </Callout>
     )
   }
@@ -48,7 +48,7 @@ export function ConnectionBanner({ connection, error, onRetry, onApiKey }: { con
     <Callout
       tone="warning"
       icon={<AlertTriangle />}
-      title="Could not reach the AgentMesh API"
+      title="Could not reach the Faultline API"
       actions={(
         <>
           <Button icon={<RefreshCw />} onClick={onRetry}>Retry</Button>

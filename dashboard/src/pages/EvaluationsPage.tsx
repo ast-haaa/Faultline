@@ -21,7 +21,7 @@ export function EvaluationsPage({ summary, evaluations, onRun, onTrace, onSectio
         tone="info"
         icon={<FlaskConical />}
         title="Testing a prompt or model change?"
-        actions={<Button size="sm" onClick={() => onSection('datasets')}>Open datasets<ArrowRight /></Button>}
+        actions={<Button size="sm" onClick={() => onSection('evaluations')}>Open datasets<ArrowRight /></Button>}
       >
         Run an experiment over a dataset to compare versions item by item, and gate releases in CI.
       </Callout>

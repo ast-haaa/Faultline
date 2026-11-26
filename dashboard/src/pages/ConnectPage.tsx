@@ -9,33 +9,33 @@ export function ConnectPage({ integrations, hasTraces }: { integrations: Integra
   const base = integrations?.otlp_base_endpoint ?? window.location.origin
   const endpoint = integrations?.otlp_traces_endpoint ?? `${base}/v1/traces`
   const auth = integrations?.auth_mode === 'api_key'
-  const header = auth ? '\nexport OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20$AGENTMESH_API_KEY"' : ''
+  const header = auth ? '\nexport OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20$FAULTLINE_API_KEY"' : ''
 
   const sdks = [
     {
       label: 'Python',
       language: 'python',
-      code: `# pip install agentmesh-ai
-import agentmesh
+      code: `# pip install faultline-ai
+import faultline
 
-agentmesh.init(endpoint="${base}", service_name="my-agent")
-agentmesh.instrument_openai()      # or instrument_anthropic()
+faultline.init(endpoint="${base}", service_name="my-agent")
+faultline.instrument_openai()      # or instrument_anthropic()
 
-@agentmesh.observe(kind="tool")
+@faultline.observe(kind="tool")
 def search(query: str) -> list[str]: ...
 
-with agentmesh.trace("support", session_id="chat-42", user_id="u-7"):
+with faultline.trace("support", session_id="chat-42", user_id="u-7"):
     answer = run_agent("Where is my order?")
-    agentmesh.score("resolved", True)`,
+    faultline.score("resolved", True)`,
     },
     {
       label: 'TypeScript',
       language: 'typescript',
-      code: `// npm install agentmesh-sdk
+      code: `// npm install faultline-sdk
 import OpenAI from "openai"
-import { init, instrumentOpenAI, observe, trace } from "agentmesh-sdk"
+import { init, instrumentOpenAI, observe, trace } from "faultline-sdk"
 
-init({ endpoint: "${base}", serviceName: "my-agent"${auth ? ', apiKey: process.env.AGENTMESH_API_KEY' : ''} })
+init({ endpoint: "${base}", serviceName: "my-agent"${auth ? ', apiKey: process.env.FAULTLINE_API_KEY' : ''} })
 const openai = instrumentOpenAI(new OpenAI())
 
 const search = observe(async (query: string) => [], { name: "search", kind: "tool" })
@@ -86,7 +86,7 @@ Agent.instrument_all()`,
       label: 'Coding agents (MCP)',
       language: 'shell',
       code: `# Let Claude Code, Cursor, or any MCP client query and diagnose your traces
-claude mcp add agentmesh -- agentmesh mcp --db /absolute/path/.agentmesh/agentmesh.db`,
+claude mcp add faultline -- faultline mcp --db /absolute/path/.faultline/faultline.db`,
     },
   ]
 
@@ -96,7 +96,7 @@ claude mcp add agentmesh -- agentmesh mcp --db /absolute/path/.agentmesh/agentme
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
         <InfoTile icon={<Radio />} label="OTLP traces endpoint" value={<CopyableId value={endpoint} full className="text-[13px] text-fg" />} />
-        <InfoTile icon={<ShieldCheck />} label="Protobuf ingest" value={integrations?.protobuf_supported ? <Badge tone="success">enabled</Badge> : <span className="text-[13px] text-fg-muted">JSON only · pip install "agentmesh-ai[otlp]"</span>} />
+        <InfoTile icon={<ShieldCheck />} label="Protobuf ingest" value={integrations?.protobuf_supported ? <Badge tone="success">enabled</Badge> : <span className="text-[13px] text-fg-muted">JSON only · pip install "faultline-ai[otlp]"</span>} />
         <InfoTile icon={<KeyRound />} label="Authentication" value={auth ? <Badge tone="success">API key required</Badge> : <Badge outline>off (local)</Badge>} />
         <InfoTile icon={<BookOpen />} label="Prompt and response capture" value={integrations?.capture_content === 'false' ? <Badge outline>off</Badge> : <Badge tone="accent">on</Badge>} />
       </div>
@@ -106,14 +106,14 @@ claude mcp add agentmesh -- agentmesh mcp --db /absolute/path/.agentmesh/agentme
           <Card title="1. Instrument your code" description="Pick the SDK for your language, or export from any OpenTelemetry setup.">
             <CodeTabs samples={sdks} />
           </Card>
-          <Card title="2. Or use your framework's instrumentation" description="Frameworks with OpenTelemetry support work without the AgentMesh SDK.">
+          <Card title="2. Or use your framework's instrumentation" description="Frameworks with OpenTelemetry support work without the Faultline SDK.">
             <CodeTabs samples={frameworks} />
           </Card>
         </div>
         <Card title="Checklist" className="xl:sticky xl:top-20">
           <ol className="flex flex-col gap-3 text-[13px]">
             <Step done={Boolean(integrations)} title="Server is running" detail={`Version ${integrations?.version ?? '...'}`} />
-            <Step done title={auth ? 'API key configured' : 'Authentication'} detail={auth ? 'Send Authorization: Bearer <key> with every request.' : 'Open for local use. Set AGENTMESH_AUTH_MODE=api_key before exposing it.'} />
+            <Step done title={auth ? 'API key configured' : 'Authentication'} detail={auth ? 'Send Authorization: Bearer <key> with every request.' : 'Open for local use. Set FAULTLINE_AUTH_MODE=api_key before exposing it.'} />
             <Step done={hasTraces} title="First trace received" detail={hasTraces ? 'Traces are arriving. Open the Traces page to explore them.' : 'Run your instrumented code; traces appear within seconds.'} />
           </ol>
         </Card>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { LandingPage } from './components/landing/LandingPage'
 import {
   approveRequest,
   createReplay,
@@ -36,7 +37,7 @@ import {
   subscribeLiveEvents,
 } from './api'
 import type { ConnectionState, Section } from './appTypes'
-import { emptyData, type DashboardData, type LiveEventRecord } from './appTypes'
+import { emptyData, type DashboardData, type LiveEventRecord, LEGACY_REDIRECT } from './appTypes'
 import { CommandPalette } from './components/layout/CommandPalette'
 import { ConnectionBanner } from './components/layout/ConnectionBanner'
 import { ShortcutsDialog } from './components/layout/ShortcutsDialog'
@@ -46,46 +47,48 @@ import { Sidebar } from './components/layout/Sidebar'
 import { Topbar, type DataScope, type ThemeSetting } from './components/layout/Topbar'
 import { Skeleton } from './components/ui/Card'
 import { Toast } from './components/ui/Overlay'
-import { AccessPage } from './pages/AccessPage'
-import { AgentsPage } from './pages/AgentsPage'
-import { AlertsPage } from './pages/AlertsPage'
 import { ApprovalsPage, PENDING_APPROVAL } from './pages/ApprovalsPage'
 import { ConnectPage } from './pages/ConnectPage'
-import { CostsPage } from './pages/CostsPage'
-import { DatasetsPage } from './pages/DatasetsPage'
-import { EvaluationsPage } from './pages/EvaluationsPage'
-import { GuardrailsPage } from './pages/GuardrailsPage'
-import { MemoryRagPage } from './pages/MemoryRagPage'
-import { ModelsPage } from './pages/ModelsPage'
 import { OverviewPage } from './pages/OverviewPage'
-import { PromptsPage } from './pages/PromptsPage'
 import { ReplayPage } from './pages/ReplayPage'
-import { SessionsPage } from './pages/SessionsPage'
-import { SettingsPage } from './pages/SettingsPage'
-import { SwarmsPage } from './pages/SwarmsPage'
-import { ToolsPage } from './pages/ToolsPage'
-import { TracesPage, type TraceFilters } from './pages/TracesPage'
-import { TraceView } from './pages/TraceView'
-import { WorkflowsPage } from './pages/WorkflowsPage'
+import { TracesHub } from './pages/TracesHub'
+import { AgentsHub } from './pages/AgentsHub'
+import { EvaluationsHub } from './pages/EvaluationsHub'
+import { GuardrailsHub } from './pages/GuardrailsHub'
+import { SettingsHub } from './pages/SettingsHub'
+import { type TraceFilters } from './pages/TracesPage'
 import type { AlertRule, HaltRecord, JsonRecord, ReplayRun, SpanRecord, TraceDetail, TraceSummary, WorkflowGraph } from './types'
 import { errorText, parseFailedEndpoint, stringValue } from './utils/format'
 import { defaultSpan, rangeStart, TIME_RANGES, type TimeRange } from './utils/traces'
 
 const SECTIONS = ALL_NAV_ITEMS.map(item => item.id)
-const THEME_KEY = 'agentmesh.theme'
-const SIDEBAR_KEY = 'agentmesh.sidebarCollapsed'
+const THEME_KEY = 'faultline.theme'
+const SIDEBAR_KEY = 'faultline.sidebarCollapsed'
 /** The server returns at most 500 traces per request. */
 const TRACE_PAGE_SIZE = 500
 const TRACE_FILTER_KEYS = ['q', 'status', 'workflow', 'model', 'provider', 'agent', 'tool', 'error_type', 'session_id'] as const
-/** Second key of the "g" shortcuts. */
-const GO_TO: Record<string, Section> = { o: 'overview', t: 'traces', s: 'sessions', d: 'datasets', e: 'evaluations', a: 'alerts', r: 'guardrails', c: 'costs', m: 'models', w: 'workflows' }
+/** Second key of the "g" shortcuts — 8 consolidated sections. */
+const GO_TO: Record<string, Section> = { o: 'overview', t: 'traces', a: 'agents', r: 'replay', e: 'evaluations', g: 'guardrails', c: 'connect', s: 'settings' }
 
-/** Deep links: ?trace=<id> (used in alert notifications), ?page=datasets&experiment=<id>, ?page=swarms&swarm=<id>, ?page=<section>, &range=7d, and trace filters. */
-function initialLink(): { section: Section; traceId: string; experimentId?: string; swarmId: string; range: TimeRange; filters: TraceFilters } {
+/** Deep links: ?trace=<id>, ?page=<section|legacySection>, ?page=swarms&swarm=<id>, ?page=datasets&experiment=<id>, &range=7d, plus trace filters. */
+function initialLink(): { section: Section; traceId: string; experimentId?: string; swarmId: string; range: TimeRange; filters: TraceFilters; initialTab?: string } {
   const params = new URLSearchParams(window.location.search)
-  const page = params.get('page') as Section | null
+  const rawPage = params.get('page')
   const traceId = params.get('trace') ?? ''
-  const section = traceId ? 'traces' : page && SECTIONS.includes(page) ? page : 'overview'
+  // Resolve legacy page names to consolidated sections
+  let section: Section = 'overview'
+  let initialTab: string | undefined
+  if (traceId) {
+    section = 'traces'
+  } else if (rawPage) {
+    if (SECTIONS.includes(rawPage as Section)) {
+      section = rawPage as Section
+    } else if (rawPage in LEGACY_REDIRECT) {
+      const redirect = LEGACY_REDIRECT[rawPage as keyof typeof LEGACY_REDIRECT]
+      section = redirect.section
+      initialTab = redirect.tab
+    }
+  }
   const range = params.get('range') as TimeRange | null
   const filters: TraceFilters = {}
   for (const key of TRACE_FILTER_KEYS) {
@@ -93,7 +96,7 @@ function initialLink(): { section: Section; traceId: string; experimentId?: stri
     if (value)
       filters[key] = value
   }
-  return { section, traceId, experimentId: params.get('experiment') ?? undefined, swarmId: params.get('swarm') ?? '', range: range && TIME_RANGES.some(item => item.value === range) ? range : '24h', filters }
+  return { section, traceId, experimentId: params.get('experiment') ?? undefined, swarmId: params.get('swarm') ?? '', range: range && TIME_RANGES.some(item => item.value === range) ? range : '24h', filters, initialTab }
 }
 
 function readStorage(key: string): string | null {
@@ -116,13 +119,14 @@ function writeStorage(key: string, value: string) {
 
 function initialTheme(): ThemeSetting {
   const param = new URLSearchParams(window.location.search).get('theme')
-  const stored = param ?? readStorage(THEME_KEY)
+  const stored = param ?? readStorage(THEME_KEY) ?? readStorage('agentmesh.theme')
   return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system'
 }
 
-export function App() {
+function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) {
   const [link] = useState(initialLink)
   const [section, setSection] = useState<Section>(link.section)
+  const [sectionTab, setSectionTab] = useState<string | undefined>(link.initialTab)
   const [theme, setThemeState] = useState<ThemeSetting>(initialTheme)
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false)
   const [collapsed, setCollapsed] = useState(() => readStorage(SIDEBAR_KEY) === '1')
@@ -365,7 +369,7 @@ export function App() {
       params.set('trace', selectedTraceId)
     else if (section !== 'overview')
       params.set('page', section)
-    if (section === 'swarms' && selectedSwarmId)
+    if (section === 'agents' && selectedSwarmId)
       params.set('swarm', selectedSwarmId)
     if (range !== '24h')
       params.set('range', range)
@@ -375,7 +379,8 @@ export function App() {
           params.set(key, traceFilters[key]!)
       }
     }
-    const next = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`
+    const currentPath = window.location.pathname.startsWith('/dashboard') ? window.location.pathname : '/dashboard'
+    const next = `${currentPath}${params.toString() ? `?${params}` : ''}`
     if (next !== `${window.location.pathname}${window.location.search}`)
       window.history.replaceState(null, '', next)
   }, [section, selectedTraceId, selectedSwarmId, range, traceFilters])
@@ -417,6 +422,7 @@ export function App() {
   // Opening a page from the sidebar or palette always shows its top level, so Traces returns to the list.
   const navigate = useCallback((next: Section) => {
     setSection(next)
+    setSectionTab(undefined)
     setSelectedTraceId('')
     setFocusedSession('')
     setSelectedSwarmId('')
@@ -433,15 +439,17 @@ export function App() {
   }, [loadTrace])
 
   const openSwarm = useCallback((swarmId: string) => {
-    setSection('swarms')
+    setSection('agents')
+    setSectionTab('swarms')
     setSelectedSwarmId(swarmId)
     window.scrollTo({ top: 0 })
   }, [])
 
   const openSession = useCallback((sessionId: string) => {
-    navigate('sessions')
+    setSection('traces')
+    setSectionTab('sessions')
     setFocusedSession(sessionId)
-  }, [navigate])
+  }, [])
 
   const closeTrace = useCallback(() => {
     setSelectedTraceId('')
@@ -507,67 +515,132 @@ export function App() {
       case 'overview':
         return <OverviewPage loaded={loaded} traces={data.traces} range={range} overview={data.overview} providers={data.providers} models={data.models} costs={data.costs} liveEvents={liveEvents} pendingApprovals={pendingApprovals} firingAlerts={firingAlerts} onTrace={openTrace} onSection={navigate} onFilterTraces={filters => { setTraceFilters(filters); navigate('traces') }} />
       case 'traces':
-        return traceOpen
-          ? (
-              <TraceView
-                detail={traceDetail?.trace?.trace_id === selectedTraceId ? traceDetail : null}
-                loading={traceLoading}
-                selectedSpan={selectedSpan}
-                candidates={allTraces}
-                position={traceIndex >= 0 ? { index: traceIndex, total: allTraces.length } : null}
-                onSelectSpan={setSelectedSpan}
-                onClose={closeTrace}
-                onPrev={traceIndex > 0 ? () => openTrace(allTraces[traceIndex - 1].trace_id) : undefined}
-                onNext={traceIndex >= 0 && traceIndex < allTraces.length - 1 ? () => openTrace(allTraces[traceIndex + 1].trace_id) : undefined}
-                onExport={handleExport}
-                onReplay={handleReplay}
-                onOpenTrace={openTrace}
-                onValidate={traceId => {
-                  void navigator.clipboard?.writeText(`agentmesh validate traces --trace ${traceId}`)
-                  notify('Copied the validation command to the clipboard.', 'success')
-                }}
-                onOpenSession={openSession}
-                onOpenSwarm={openSwarm}
-                onNotify={notify}
-              />
-            )
-          : <TracesPage loading={loading && !loaded} traces={allTraces} hasMore={hasMoreTraces} loadingMore={olderTraces.loading} onLoadMore={() => void loadMoreTraces()} filters={traceFilters} onFilters={setTraceFilters} workflows={data.workflows} providers={data.providers} models={data.models} range={range} onOpen={openTrace} />
-      case 'swarms':
-        return <SwarmsPage refreshKey={connection.lastSuccessfulRefresh} range={range} selectedId={selectedSwarmId} onSelect={setSelectedSwarmId} onTrace={openTrace} />
-      case 'sessions':
-        return <SessionsPage key={focusedSession} sessions={data.sessions} initialSessionId={focusedSession} onTraceSelect={openTrace} />
-      case 'datasets':
-        return <DatasetsPage refreshKey={connection.lastSuccessfulRefresh} initialExperimentId={link.experimentId} onTraceSelect={openTrace} />
-      case 'alerts':
-        return <AlertsPage refreshKey={connection.lastSuccessfulRefresh} onChanged={() => void listAlertRules().then(setAlertRules).catch(() => undefined)} />
-      case 'connect':
-        return <ConnectPage integrations={data.integrations} hasTraces={data.traces.length > 0} />
-      case 'workflows':
-        return <WorkflowsPage workflows={data.workflows} traces={data.traces} approvals={data.approvals} checkpoints={data.checkpoints} activeGraph={workflowGraph} onGraph={workflowId => void getWorkflowGraph(workflowId).then(setWorkflowGraph)} onNodeReplay={handleReplay} onTrace={openTrace} />
+        return (
+          <TracesHub
+            key={section}
+            initialTab={sectionTab as 'traces' | 'sessions' | 'tools' | 'memory' | 'prompts' | undefined}
+            loading={loading && !loaded}
+            traces={allTraces}
+            hasMore={hasMoreTraces}
+            loadingMore={olderTraces.loading}
+            onLoadMore={() => void loadMoreTraces()}
+            filters={traceFilters}
+            onFilters={setTraceFilters}
+            workflows={data.workflows}
+            providers={data.providers}
+            models={data.models}
+            range={range}
+            onOpen={openTrace}
+            sessions={data.sessions}
+            initialSessionId={focusedSession}
+            onTraceSelect={openTrace}
+            toolCalls={data.toolCalls}
+            memoryRecords={data.memoryRecords}
+            memoryOperations={data.memoryOperations}
+            ragRetrievals={data.ragRetrievals}
+            prompts={data.prompts}
+            traceDetail={traceDetail?.trace?.trace_id === selectedTraceId ? traceDetail : null}
+            traceLoading={traceLoading}
+            selectedSpan={selectedSpan}
+            traceIndex={traceIndex}
+            allTraces={allTraces}
+            onSelectSpan={setSelectedSpan}
+            onClose={closeTrace}
+            onPrev={traceIndex > 0 ? () => openTrace(allTraces[traceIndex - 1].trace_id) : undefined}
+            onNext={traceIndex >= 0 && traceIndex < allTraces.length - 1 ? () => openTrace(allTraces[traceIndex + 1].trace_id) : undefined}
+            onExport={handleExport}
+            onReplay={handleReplay}
+            onOpenTrace={openTrace}
+            onValidate={traceId => {
+              void navigator.clipboard?.writeText(`faultline validate traces --trace ${traceId}`)
+              notify('Copied the validation command to the clipboard.', 'success')
+            }}
+            onOpenSession={openSession}
+            onOpenSwarm={openSwarm}
+            onNotify={notify}
+          />
+        )
       case 'agents':
-        return <AgentsPage agents={data.agents} traces={data.traces} modelCalls={data.modelCalls} toolCalls={data.toolCalls} onTrace={openTrace} />
-      case 'models':
-        return <ModelsPage providers={data.providers} models={data.models} modelCalls={data.modelCalls} onTrace={openTrace} />
-      case 'tools':
-        return <ToolsPage toolCalls={data.toolCalls} onTrace={openTrace} />
-      case 'access':
-        return <AccessPage refreshKey={connection.lastSuccessfulRefresh} range={range} onTrace={openTrace} />
-      case 'memory':
-        return <MemoryRagPage memoryRecords={data.memoryRecords} operations={data.memoryOperations} retrievals={data.ragRetrievals} onTrace={openTrace} />
-      case 'prompts':
-        return <PromptsPage prompts={data.prompts} />
-      case 'costs':
-        return <CostsPage summary={data.costs} traces={data.traces} range={range} byWorkflow={data.costByWorkflow} byAgent={data.costByAgent} byModel={data.costByModel} byProvider={data.costByProvider} byFailedRun={data.costByFailedRun} onTrace={openTrace} />
-      case 'evaluations':
-        return <EvaluationsPage summary={data.evaluationSummary} evaluations={data.evaluations} onTrace={openTrace} onSection={navigate} onRun={() => void runEvaluation({ evaluator: 'mock-evaluator', evaluator_type: 'deterministic_mock', score: 0.9, passed: true }).then(() => refresh())} />
-      case 'guardrails':
-        return <GuardrailsPage refreshKey={connection.lastSuccessfulRefresh} onTrace={openTrace} onHaltsChanged={setActiveHalts} />
-      case 'approvals':
-        return <ApprovalsPage approvals={data.approvals} onTrace={openTrace} onApprove={id => void approveRequest(id).then(() => { notify('Approved.', 'success'); return refresh() })} onReject={id => void rejectRequest(id).then(() => { notify('Rejected.'); return refresh() })} />
+        return (
+          <AgentsHub
+            key={section}
+            initialTab={sectionTab as 'agents' | 'swarms' | 'workflows' | undefined}
+            agents={data.agents}
+            traces={data.traces}
+            modelCalls={data.modelCalls}
+            toolCalls={data.toolCalls}
+            onTrace={openTrace}
+            refreshKey={connection.lastSuccessfulRefresh}
+            range={range}
+            selectedSwarmId={selectedSwarmId}
+            onSelectSwarm={setSelectedSwarmId}
+            workflows={data.workflows}
+            approvals={data.approvals}
+            checkpoints={data.checkpoints}
+            activeGraph={workflowGraph}
+            onGraph={workflowId => void getWorkflowGraph(workflowId).then(setWorkflowGraph)}
+            onNodeReplay={handleReplay}
+          />
+        )
       case 'replay':
         return <ReplayPage checkpoints={data.checkpoints} replay={replayResult} traces={data.traces} trace={traceDetail?.trace ?? null} selectedSpan={selectedSpan} onReplay={handleReplay} onTrace={openTrace} />
+      case 'evaluations':
+        return (
+          <EvaluationsHub
+            key={section}
+            initialTab={sectionTab as 'evaluations' | 'datasets' | undefined}
+            summary={data.evaluationSummary}
+            evaluations={data.evaluations}
+            onRun={() => void runEvaluation({ evaluator: 'mock-evaluator', evaluator_type: 'deterministic_mock', score: 0.9, passed: true }).then(() => refresh())}
+            onTrace={openTrace}
+            onSection={navigate}
+            refreshKey={connection.lastSuccessfulRefresh}
+            initialExperimentId={link.experimentId}
+          />
+        )
+      case 'guardrails':
+        return (
+          <GuardrailsHub
+            key={section}
+            initialTab={sectionTab as 'guardrails' | 'approvals' | 'alerts' | 'access' | undefined}
+            refreshKey={connection.lastSuccessfulRefresh}
+            onTrace={openTrace}
+            onHaltsChanged={setActiveHalts}
+            approvals={data.approvals}
+            onApprove={id => void approveRequest(id).then(() => { notify('Approved.', 'success'); return refresh() })}
+            onReject={id => void rejectRequest(id).then(() => { notify('Rejected.'); return refresh() })}
+            onAlertsChanged={() => void listAlertRules().then(setAlertRules).catch(() => undefined)}
+            range={range}
+            pendingApprovals={pendingApprovals}
+            firingAlerts={firingAlerts}
+          />
+        )
+      case 'connect':
+        return <ConnectPage integrations={data.integrations} hasTraces={data.traces.length > 0} />
       default:
-        return <SettingsPage auditLogs={data.auditLogs} providers={data.providers} costs={data.costs} integrations={data.integrations} theme={theme} onTheme={setTheme} onApiKey={key => { setApiKey(key); setApiKeyVersion(value => value + 1) }} />
+        return (
+          <SettingsHub
+            key={section}
+            initialTab={sectionTab as 'settings' | 'models' | 'costs' | undefined}
+            auditLogs={data.auditLogs}
+            providers={data.providers}
+            costs={data.costs}
+            integrations={data.integrations}
+            theme={theme}
+            onTheme={setTheme}
+            onApiKey={key => { setApiKey(key); setApiKeyVersion(value => value + 1) }}
+            models={data.models}
+            modelCalls={data.modelCalls}
+            onTrace={openTrace}
+            traces={data.traces}
+            range={range}
+            costByWorkflow={data.costByWorkflow}
+            costByAgent={data.costByAgent}
+            costByModel={data.costByModel}
+            costByProvider={data.costByProvider}
+            costByFailedRun={data.costByFailedRun}
+          />
+        )
     }
   })()
 
@@ -582,13 +655,12 @@ export function App() {
           return !value
         })}
         badges={{
-          approvals: pendingApprovals ? { value: pendingApprovals, tone: 'warning' } : undefined,
-          alerts: firingAlerts ? { value: firingAlerts, tone: 'danger' } : undefined,
-          guardrails: activeHalts ? { value: activeHalts, tone: 'danger' } : undefined,
+          guardrails: (pendingApprovals || firingAlerts || activeHalts) ? { value: pendingApprovals + firingAlerts + activeHalts, tone: firingAlerts || activeHalts ? 'danger' : 'warning' } : undefined,
         }}
         version={version}
         mobileOpen={mobileNav}
         onMobileClose={() => setMobileNav(false)}
+        onNavigateLanding={onNavigateLanding}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar
@@ -652,3 +724,43 @@ export function App() {
     </div>
   )
 }
+
+export function App() {
+  const [isDashboard, setIsDashboard] = useState(() => {
+    if (typeof window === 'undefined') return false
+    const pathname = window.location.pathname
+    const search = window.location.search
+    return pathname.startsWith('/dashboard') || search.includes('view=dashboard')
+  })
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const pathname = window.location.pathname
+      const search = window.location.search
+      setIsDashboard(pathname.startsWith('/dashboard') || search.includes('view=dashboard'))
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  const launchDashboard = useCallback(() => {
+    if (!window.location.pathname.startsWith('/dashboard')) {
+      window.history.pushState(null, '', '/dashboard')
+    }
+    setIsDashboard(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [])
+
+  const navigateLanding = useCallback(() => {
+    window.history.pushState(null, '', '/')
+    setIsDashboard(false)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [])
+
+  if (!isDashboard) {
+    return <LandingPage onLaunchDashboard={launchDashboard} />
+  }
+
+  return <DashboardApp onNavigateLanding={navigateLanding} />
+}
+

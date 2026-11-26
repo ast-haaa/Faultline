@@ -4,7 +4,7 @@ import { get } from 'node:http'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const baseUrl = process.env.AGENTMESH_DASHBOARD_URL ?? 'http://127.0.0.1:8790'
+const baseUrl = process.env.AGENTMESH_DASHBOARD_URL ?? 'http://127.0.0.1:8790/dashboard'
 const chromePath = process.env.CHROME_PATH ?? findChrome()
 const debugPort = Number(process.env.AGENTMESH_SMOKE_DEBUG_PORT ?? String(9300 + Math.floor(Math.random() * 400)))
 const profileDir = join(tmpdir(), `agentmesh-dashboard-smoke-${Date.now()}`)
@@ -46,7 +46,7 @@ async function main() {
     await assertText(client, 'identical arguments')
     await assertText(client, 'Add to dataset')
     await clickButtonByText(client, 'Export')
-    await waitForText(client, ['AgentMesh JSON', 'OpenTelemetry JSON'])
+    await waitForText(client, ['Faultline JSON', 'OpenTelemetry JSON'])
     await screenshot(client, join(screenshotDir, 'trace-detail-smoke.png'))
     await pressKey(client, 'Escape')
     await clickButtonByText(client, 'Compare')

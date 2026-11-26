@@ -115,6 +115,7 @@ dev = [
 
 [project.scripts]
 agentmesh = "agentmesh.cli:main"
+faultline = "agentmesh.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

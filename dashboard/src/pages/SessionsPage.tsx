@@ -46,7 +46,7 @@ export function SessionsPage({ sessions, initialSessionId = '', onTraceSelect }:
             detail="Group turns of a conversation by setting a session id on each trace."
           />
           <div className="mx-auto grid w-full max-w-2xl gap-3">
-            <CodeBlock language="python" code={'with agentmesh.trace("support", session_id="chat-42", user_id="u-7"):\n    answer = run_agent(question)'} />
+            <CodeBlock language="python" code={'with faultline.trace("support", session_id="chat-42", user_id="u-7"):\n    answer = run_agent(question)'} />
             <CodeBlock language="opentelemetry" code={'span.set_attribute("gen_ai.conversation.id", "chat-42")'} />
           </div>
         </Card>

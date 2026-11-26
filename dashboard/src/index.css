@@ -119,7 +119,7 @@
   --color-violet-text: var(--violet-text);
   --shadow-card: var(--shadow-card);
   --shadow-pop: var(--shadow-pop);
-  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Inter", "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
@@ -131,6 +131,7 @@ body {
   font-family: var(--font-sans);
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
@@ -176,6 +177,47 @@ body {
 .animate-fade-in { animation: am-fade-in 180ms ease-out backwards; }
 .animate-slide-in { animation: am-slide-in 200ms ease-out both; }
 .animate-live { animation: am-pulse 1.8s ease-in-out infinite; }
+
+/* Faultline Landing Page Keyframe Animations */
+@keyframes fl-pulse-glow {
+  0%, 100% {
+    box-shadow: 0 0 15px rgba(245, 158, 11, 0.2), inset 0 0 15px rgba(245, 158, 11, 0.08);
+  }
+  50% {
+    box-shadow: 0 0 35px rgba(245, 158, 11, 0.45), inset 0 0 25px rgba(245, 158, 11, 0.2);
+  }
+}
+
+@keyframes fl-red-alert-pulse {
+  0%, 100% {
+    box-shadow: 0 0 15px rgba(239, 68, 68, 0.25);
+    border-color: rgba(239, 68, 68, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 35px rgba(239, 68, 68, 0.55);
+    border-color: rgba(239, 68, 68, 0.9);
+  }
+}
+
+@keyframes fl-radar-sweep {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes fl-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes fl-laser-beam {
+  0% { stroke-dashoffset: 200; }
+  100% { stroke-dashoffset: 0; }
+}
+
+.animate-fl-glow { animation: fl-pulse-glow 3s ease-in-out infinite; }
+.animate-fl-red { animation: fl-red-alert-pulse 1.6s ease-in-out infinite; }
+.animate-fl-radar { animation: fl-radar-sweep 4s linear infinite; }
+.animate-fl-float { animation: fl-float 4s ease-in-out infinite; }
 
 .skeleton {
   background: linear-gradient(90deg, var(--surface-2) 0, var(--surface-3) 60px, var(--surface-2) 120px);
@@ -227,3 +269,52 @@ body {
 .recharts-sector:focus {
   outline: none;
 }
+
+/* Hero Staggered Reveal Animations */
+@keyframes heroReveal {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-reveal-1 {
+  animation: heroReveal 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.hero-reveal-2 {
+  opacity: 0;
+  animation: heroReveal 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.14s forwards;
+}
+
+.hero-reveal-3 {
+  opacity: 0;
+  animation: heroReveal 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.28s forwards;
+}
+
+.hero-reveal-desc {
+  opacity: 0;
+  animation: heroReveal 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.42s forwards;
+}
+
+.hero-reveal-cta {
+  opacity: 0;
+  animation: heroReveal 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.54s forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-reveal-1,
+  .hero-reveal-2,
+  .hero-reveal-3,
+  .hero-reveal-desc,
+  .hero-reveal-cta {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+

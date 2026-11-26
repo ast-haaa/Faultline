@@ -24,24 +24,45 @@ import type {
 export type Section =
   | 'overview'
   | 'traces'
+  | 'agents'
+  | 'replay'
+  | 'evaluations'
+  | 'guardrails'
+  | 'connect'
+  | 'settings'
+
+/** Legacy section IDs kept for deep-link backward compat — they redirect to consolidated sections */
+export type LegacySection =
   | 'sessions'
   | 'swarms'
   | 'datasets'
   | 'alerts'
-  | 'connect'
   | 'workflows'
-  | 'agents'
   | 'models'
   | 'tools'
   | 'access'
   | 'memory'
   | 'prompts'
   | 'costs'
-  | 'evaluations'
-  | 'guardrails'
   | 'approvals'
-  | 'replay'
-  | 'settings'
+
+export type AnySection = Section | LegacySection
+
+/** Maps legacy section IDs to consolidated section + default sub-tab */
+export const LEGACY_REDIRECT: Record<LegacySection, { section: Section; tab: string }> = {
+  sessions: { section: 'traces', tab: 'sessions' },
+  swarms: { section: 'agents', tab: 'swarms' },
+  datasets: { section: 'evaluations', tab: 'datasets' },
+  alerts: { section: 'guardrails', tab: 'alerts' },
+  workflows: { section: 'agents', tab: 'workflows' },
+  models: { section: 'settings', tab: 'models' },
+  tools: { section: 'traces', tab: 'tools' },
+  access: { section: 'guardrails', tab: 'access' },
+  memory: { section: 'traces', tab: 'memory' },
+  prompts: { section: 'traces', tab: 'prompts' },
+  costs: { section: 'settings', tab: 'costs' },
+  approvals: { section: 'guardrails', tab: 'approvals' },
+}
 
 export interface DashboardData {
   overview: OverviewData | null

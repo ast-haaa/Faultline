@@ -97,7 +97,7 @@ export function TraceView({
                 <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_440px]"><Skeleton className="h-96 rounded-xl" /><Skeleton className="h-96 rounded-xl" /></div>
               </>
             )
-          : <Callout tone="warning" title="Trace not found">It may have been deleted, or the link points at another AgentMesh server.</Callout>}
+          : <Callout tone="warning" title="Trace not found">It may have been deleted, or the link points at another Faultline server.</Callout>}
       </div>
     )
   }
@@ -157,7 +157,7 @@ export function TraceView({
             <Menu
               trigger={({ toggle }) => <Button icon={<Download />} onClick={toggle}>Export<ChevronDown /></Button>}
               items={[
-                { label: 'AgentMesh JSON', icon: <Download />, onSelect: () => onExport(trace.trace_id) },
+                { label: 'Faultline JSON', icon: <Download />, onSelect: () => onExport(trace.trace_id) },
                 { label: 'OpenTelemetry JSON', icon: <Download />, onSelect: () => onExport(trace.trace_id, 'otel-json'), hint: 'OTLP' },
               ]}
             />

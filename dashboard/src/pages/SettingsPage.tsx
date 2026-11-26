@@ -55,7 +55,7 @@ export function SettingsPage({ auditLogs, providers, costs, integrations, theme,
                 setKey('')
               }}
             >
-              <Input type="password" aria-label="API key" placeholder="AGENTMESH_API_KEY" value={key} onChange={event => setKey(event.target.value)} />
+              <Input type="password" aria-label="API key" placeholder="FAULTLINE_API_KEY" value={key} onChange={event => setKey(event.target.value)} />
               <Button type="submit" icon={<KeyRound />} disabled={!key.trim()}>Save key</Button>
               {hasKey && <Button variant="ghost" onClick={() => onApiKey('')}>Forget</Button>}
             </form>

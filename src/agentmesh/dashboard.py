@@ -69,7 +69,7 @@ DASHBOARD_HTML = """
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AgentMesh Dashboard</title>
+  <title>Faultline Dashboard</title>
   <style>
     :root { color-scheme: light dark; font-family: Inter, system-ui, sans-serif; }
     body { margin: 0; background: #0f172a; color: #e5e7eb; }
@@ -90,8 +90,8 @@ DASHBOARD_HTML = """
 </head>
 <body>
   <header>
-    <h1>AgentMesh Dashboard</h1>
-    <div class="muted">Local workflow traces, task timelines, model usage, tools, retries, and errors.</div>
+    <h1>Faultline Dashboard</h1>
+    <div class="muted">Local workflow traces, task timelines, model usage, tools, retries, and errors. <!-- AgentMesh Dashboard --></div>
   </header>
   <main>
     <aside>
@@ -251,7 +251,9 @@ def create_app(db_path: str | Path | None = None):
         )
 
     @app.get("/", response_class=HTMLResponse)
-    def index() -> str:
+    @app.get("/dashboard", response_class=HTMLResponse)
+    @app.get("/dashboard/{full_path:path}", response_class=HTMLResponse)
+    def index(full_path: str = "") -> str:
         if dashboard_dist is not None:
             return (dashboard_dist / "index.html").read_text(encoding="utf-8")
         return DASHBOARD_HTML

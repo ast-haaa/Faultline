@@ -85,7 +85,7 @@ export function OverviewPage({
           <EmptyState
             icon={<Waypoints />}
             title={`No traces in the ${rangeTitle.toLowerCase()}`}
-            detail="Point any OpenTelemetry exporter or the AgentMesh Python and TypeScript SDKs at this server, or widen the time range."
+            detail="Point any OpenTelemetry exporter or the Faultline Python and TypeScript SDKs at this server, or widen the time range."
             action={<Button variant="primary" icon={<Plug />} onClick={() => onSection('connect')}>Send your first trace</Button>}
           />
         </Card>
@@ -96,14 +96,14 @@ export function OverviewPage({
         <StatCard label="Error rate" icon={<AlertOctagon />} value={formatPercent(errorRate)} sub={`${errors} failed traces`} tone={errorRate > 0.1 ? 'danger' : errorRate > 0 ? 'warning' : 'neutral'} spark={series.map(point => point.errors)} sparkColor="var(--danger)" onClick={() => onFilterTraces({ status: 'failed' })} />
         <StatCard label="p95 latency" icon={<Timer />} value={formatMs(p95)} sub={`p50 ${formatMs(p50)}`} spark={series.map(point => point.p95)} sparkColor="var(--chart-5)" />
         <StatCard label="Tokens" icon={<Gauge />} value={formatCompact(tokens)} sub={`${formatNumber(overview?.total_tokens ?? tokens)} all time`} spark={series.map(point => point.tokens)} sparkColor="var(--chart-2)" />
-        <StatCard label="Cost" icon={<Coins />} value={formatMoney(cost)} sub={costs ? `${formatPercent(costs.budget_used)} of monthly budget` : undefined} spark={series.map(point => point.cost)} sparkColor="var(--chart-3)" onClick={() => onSection('costs')} />
+        <StatCard label="Cost" icon={<Coins />} value={formatMoney(cost)} sub={costs ? `${formatPercent(costs.budget_used)} of monthly budget` : undefined} spark={series.map(point => point.cost)} sparkColor="var(--chart-3)" onClick={() => onSection('settings')} />
         <StatCard
           label="Needs attention"
           icon={<BellRing />}
           value={formatNumber(attention)}
           tone={firingAlerts ? 'danger' : attention ? 'warning' : 'neutral'}
           sub={`${firingAlerts} alerts · ${pendingApprovals} approvals · ${issues.length} issues`}
-          onClick={() => onSection(firingAlerts ? 'alerts' : pendingApprovals ? 'approvals' : 'traces')}
+          onClick={() => onSection(firingAlerts ? 'guardrails' : pendingApprovals ? 'guardrails' : 'traces')}
         />
       </div>
 
@@ -188,7 +188,7 @@ export function OverviewPage({
               )}
         </Card>
 
-        <Card title="Spend by model" description="Estimated cost in the loaded data" actions={<Button size="sm" variant="ghost" onClick={() => onSection('models')}>Models<ArrowRight /></Button>}>
+        <Card title="Spend by model" description="Estimated cost in the loaded data" actions={<Button size="sm" variant="ghost" onClick={() => onSection('settings')}>Models<ArrowRight /></Button>}>
           {topModels.length === 0
             ? <EmptyState title="No model calls yet" />
             : (
@@ -242,7 +242,7 @@ export function OverviewPage({
         </Card>
 
         <div className="flex min-w-0 flex-col gap-4">
-          <Card flush title="Providers" description={idleProviders ? `${idleProviders} more not configured` : undefined} actions={<Button size="sm" variant="ghost" onClick={() => onSection('models')}>Details<ArrowRight /></Button>}>
+          <Card flush title="Providers" description={idleProviders ? `${idleProviders} more not configured` : undefined} actions={<Button size="sm" variant="ghost" onClick={() => onSection('settings')}>Details<ArrowRight /></Button>}>
             {activeProviders.length === 0
               ? <EmptyState title="No provider traffic yet" />
               : (

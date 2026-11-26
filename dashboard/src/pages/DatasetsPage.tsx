@@ -82,7 +82,7 @@ export function DatasetsPage({ refreshKey, initialExperimentId, onTraceSelect }:
           <EmptyState
             icon={<Database />}
             title="No datasets yet"
-            detail="Create a dataset here, click Add to dataset on any trace, or import JSONL: agentmesh datasets import my-set items.jsonl"
+            detail="Create a dataset here, click Add to dataset on any trace, or import JSONL: faultline datasets import my-set items.jsonl"
             action={newDataset}
           />
         </Card>
@@ -187,7 +187,7 @@ function ExperimentsView({ dataset, experiments, onOpen, onCompare }: { dataset:
         ]}
       />
       <div className="border-t border-line px-4 py-2.5 font-mono text-[11.5px] text-fg-subtle">
-        Gate a release in CI: agentmesh experiments run --dataset {dataset} --task app.py:answer --evaluator exact_match --fail-under exact_match=0.9
+        Gate a release in CI: faultline experiments run --dataset {dataset} --task app.py:answer --evaluator exact_match --fail-under exact_match=0.9
       </div>
     </Card>
   )
@@ -197,9 +197,9 @@ function RunSnippet({ dataset }: { dataset: string }) {
   return (
     <div className="mx-auto w-full max-w-2xl">
       <CodeTabs samples={[
-        { label: 'Python', language: 'python', code: `result = agentmesh.run_experiment(\n    "${dataset}",\n    task=my_agent,\n    evaluators=[ExactMatch(), LLMJudge("correctness", judge=call_llm)],\n    name="prompt-v2",\n)` },
+        { label: 'Python', language: 'python', code: `result = faultline.run_experiment(\n    "${dataset}",\n    task=my_agent,\n    evaluators=[ExactMatch(), LLMJudge("correctness", judge=call_llm)],\n    name="prompt-v2",\n)` },
         { label: 'TypeScript', language: 'typescript', code: `await runExperiment({\n  dataset: "${dataset}",\n  task: myAgent,\n  evaluators: [exactMatch(), llmJudge({ judge })],\n})` },
-        { label: 'CLI', language: 'shell', code: `agentmesh experiments run --dataset ${dataset} --task app.py:answer --evaluator exact_match` },
+        { label: 'CLI', language: 'shell', code: `faultline experiments run --dataset ${dataset} --task app.py:answer --evaluator exact_match` },
       ]} />
     </div>
   )

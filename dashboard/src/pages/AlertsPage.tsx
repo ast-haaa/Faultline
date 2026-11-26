@@ -93,7 +93,7 @@ export function AlertsPage({ refreshKey, onChanged }: { refreshKey: string | nul
         <StatCard label="Firing now" icon={<ShieldAlert />} value={firing} tone={firing ? 'danger' : 'neutral'} sub={firing ? 'Needs attention' : 'All clear'} />
         <StatCard label="Alert rules" icon={<BellRing />} value={rules.length} sub={`${rules.length - disabled} enabled · ${disabled} disabled`} />
         <StatCard label="Notifications, 24h" icon={<Send />} value={recent} tone={recent ? 'warning' : 'neutral'} sub={`${events.length} in history`} />
-        <StatCard label="Checked every" icon={<Timer />} value={checkInterval === null ? '-' : checkInterval > 0 ? `${checkInterval}s` : 'Off'} sub={checkInterval === 0 ? 'Run agentmesh alerts check' : 'By the server scheduler'} />
+        <StatCard label="Checked every" icon={<Timer />} value={checkInterval === null ? '-' : checkInterval > 0 ? `${checkInterval}s` : 'Off'} sub={checkInterval === 0 ? 'Run faultline alerts check' : 'By the server scheduler'} />
       </div>
 
       <Card

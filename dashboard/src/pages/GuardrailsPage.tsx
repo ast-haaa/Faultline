@@ -165,7 +165,7 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
     return (
       <>
         <PageHeader title="Guardrails" />
-        <Callout tone="warning" icon={<ShieldAlert />} title="This AgentMesh server does not support guardrails">Upgrade the server to 0.5 or later to manage policies and halts.</Callout>
+        <Callout tone="warning" icon={<ShieldAlert />} title="This Faultline server does not support guardrails">Upgrade the server to 0.5 or later to manage policies and halts.</Callout>
       </>
     )
   }

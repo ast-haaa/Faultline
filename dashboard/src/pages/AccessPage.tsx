@@ -19,7 +19,7 @@ const RANGE_HOURS: Record<string, number | undefined> = { '1h': 1, '24h': 24, '7
 const SETUP = `# Recorded for you: HTTP spans (url.full / server.address), URLs in tool
 # arguments, retrievals, memory operations, db.system / file.path attributes.
 
-agentmesh.record_access("customers.invoices", kind="db", operation="read", detail="200 rows")
+faultline.record_access("customers.invoices", kind="db", operation="read", detail="200 rows")
 
 # Block anything off the allowlist, before the call is made:
 #   rules:

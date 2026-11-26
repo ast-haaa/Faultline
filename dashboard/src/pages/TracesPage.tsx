@@ -246,7 +246,7 @@ function downloadCsv(traces: TraceSummary[]) {
   const url = URL.createObjectURL(new Blob([`${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8' }))
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `agentmesh-traces-${new Date().toISOString().slice(0, 19).replaceAll(':', '-')}.csv`
+  anchor.download = `faultline-traces-${new Date().toISOString().slice(0, 19).replaceAll(':', '-')}.csv`
   anchor.click()
   URL.revokeObjectURL(url)
 }

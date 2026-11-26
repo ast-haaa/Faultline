@@ -23,17 +23,17 @@ const ROLE_VIEW_THRESHOLD = 120
 const MAX_AGENT_GRAPH = 600
 const MAX_TABLE_ROWS = 500
 
-const SETUP = `import agentmesh
+const SETUP = `import faultline
 
-with agentmesh.swarm("market research"):
-    with agentmesh.trace("orchestrator"):
-        context = agentmesh.swarm_context()   # send with each task
+with faultline.swarm("market research"):
+    with faultline.trace("orchestrator"):
+        context = faultline.swarm_context()   # send with each task
         queue.publish(tasks, context=context)
 
 # in each worker process
-with agentmesh.trace("worker", spawned_by=task.context):
-    researcher(task)                           # @agentmesh.observe(kind="agent")
-    agentmesh.send_message("writer", notes)`
+with faultline.trace("worker", spawned_by=task.context):
+    researcher(task)                           # @faultline.observe(kind="agent")
+    faultline.send_message("writer", notes)`
 
 export function SwarmsPage({ refreshKey, range, selectedId, onSelect, onTrace }: {
   refreshKey: string | null
@@ -90,7 +90,7 @@ function SwarmList({ refreshKey, range, onSelect }: { refreshKey: string | null;
           : rows?.length === 0 && !query
             ? (
                 <div className="flex flex-col gap-4 p-4">
-                  <EmptyState icon={<Network />} title="No swarms yet" detail="Group agents into a swarm to see them as one run, even when they run in different processes. OpenTelemetry apps can set the agentmesh.swarm.id resource attribute instead." />
+                  <EmptyState icon={<Network />} title="No swarms yet" detail="Group agents into a swarm to see them as one run, even when they run in different processes. OpenTelemetry apps can set the faultline.swarm.id resource attribute instead." />
                   <CodeBlock code={SETUP} language="python" />
                 </div>
               )
@@ -364,7 +364,7 @@ function SwarmView({ swarmId, refreshKey, onBack, onTrace }: { swarmId: string; 
               </>
             )}
             {tab === 'messages' && (detail.messages.length === 0
-              ? <EmptyState icon={<MessagesSquare />} title="No messages recorded" detail="Record agent-to-agent messages with agentmesh.send_message() and handoffs with agentmesh.handoff()." />
+              ? <EmptyState icon={<MessagesSquare />} title="No messages recorded" detail="Record agent-to-agent messages with faultline.send_message() and handoffs with faultline.handoff()." />
               : (
                   <ol className="max-h-[70vh] divide-y divide-line overflow-y-auto">
                     {detail.messages.map(message => (
@@ -572,7 +572,7 @@ function StopSwarmDrawer({ open, detail, onClose, onStopped }: { open: boolean; 
     >
       <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void stop() }}>
         <TextField label="Reason" value={reason} onChange={setReason} placeholder="Fan-out spiked to 400 agents" hint="Shown on the Guardrails page and in the error the agents receive." />
-        <Callout tone="warning" title="Enforced by AgentMesh guardrails">Applies to agents traced with the Python SDK or its OpenAI and Anthropic instrumentation. Agents that only export OpenTelemetry spans are observed, not stopped.</Callout>
+        <Callout tone="warning" title="Enforced by Faultline guardrails">Applies to agents traced with the Python SDK or its OpenAI and Anthropic instrumentation. Agents that only export OpenTelemetry spans are observed, not stopped.</Callout>
         {error && <p className="text-[13px] text-danger-text">{error}</p>}
       </form>
     </Drawer>
