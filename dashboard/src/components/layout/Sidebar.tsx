@@ -1,13 +1,9 @@
-import { Globe, Home, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
+import { ArrowUpRight, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Section } from '../../appTypes'
 import { cn } from '../../lib/utils'
 import { FaultlineLogo } from '../landing/FaultlineLogo'
 import { FOOTER_ITEMS, NAV_GROUPS, type NavItem } from './nav'
-
-export function Logo({ className }: { className?: string }) {
-  return <FaultlineLogo size={24} className={className} glow />
-}
 
 export function Sidebar({
   section,
@@ -15,7 +11,6 @@ export function Sidebar({
   collapsed,
   onToggleCollapsed,
   badges,
-  version,
   footer,
   mobileOpen,
   onMobileClose,
@@ -36,21 +31,26 @@ export function Sidebar({
     onSection(id)
     onMobileClose()
   }
+
+  const primaryItems = NAV_GROUPS.flatMap(group => group.items)
+
   const content = (compact: boolean) => (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col select-none">
+      {/* Brand Header */}
       <div
         className={cn(
-          'flex h-14 shrink-0 items-center gap-2.5 border-b border-line cursor-pointer select-none transition-colors hover:bg-surface-2',
-          compact ? 'justify-center px-2' : 'px-4',
+          'flex h-12 shrink-0 items-center border-b border-line/60 cursor-pointer transition-colors hover:bg-surface-2/50',
+          compact ? 'justify-center px-2' : 'px-3.5 gap-2.5',
         )}
         onClick={onNavigateLanding}
-        title="Go to Faultline homepage"
+        title="Return to Faultline Website"
       >
-        <Logo className="size-7 shrink-0" />
+        <FaultlineLogo size={18} showWordmark={false} glow={false} className="shrink-0" />
         {!compact && (
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <span className="truncate text-[14.5px] font-semibold tracking-tight text-fg">Faultline</span>
-            {version && <span className="font-mono text-[10.5px] text-fg-subtle">v{version}</span>}
+          <div className="flex min-w-0 flex-1 items-center">
+            <span className="truncate text-[12.5px] font-black uppercase tracking-[0.08em] text-fg">
+              Faultline
+            </span>
           </div>
         )}
         {mobileOpen && (
@@ -62,56 +62,106 @@ export function Sidebar({
               onMobileClose()
             }}
           >
-            <X className="size-4" />
+            <X className="size-4" strokeWidth={1.5} />
           </button>
         )}
       </div>
-      <nav className={cn('flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-3', compact ? 'px-2' : 'px-2.5')} aria-label="Main">
-        {NAV_GROUPS.map((group, index) => (
-          <div key={group.label ?? index} className="flex flex-col gap-0.5">
-            {group.label && !compact && <div className="px-2 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{group.label}</div>}
-            {group.label && compact && <div className="mx-2 mb-1 border-t border-line" />}
-            {group.items.map(item => <NavButton key={item.id} item={item} active={section === item.id} compact={compact} badge={badges[item.id]} onClick={() => select(item.id)} />)}
-          </div>
+
+      {/* Primary Navigation */}
+      <nav className={cn('flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto py-3', compact ? 'px-2' : 'px-2.5')} aria-label="Main">
+        {primaryItems.map(item => (
+          <NavButton
+            key={item.id}
+            item={item}
+            active={section === item.id}
+            compact={compact}
+            badge={badges[item.id]}
+            onClick={() => select(item.id)}
+          />
         ))}
       </nav>
-      <div className={cn('flex shrink-0 flex-col gap-0.5 border-t border-line py-2', compact ? 'px-2' : 'px-2.5')}>
-        {/* Back to Home Link */}
+
+      {/* Footer Navigation */}
+      <div className={cn('flex shrink-0 flex-col gap-0.5 border-t border-line/60 py-2.5', compact ? 'px-2' : 'px-2.5')}>
+        {/* Website link */}
         {onNavigateLanding && (
           <button
             onClick={onNavigateLanding}
             className={cn(
-              'flex h-8 items-center gap-2 rounded-md px-2 text-[13px] text-amber-500/90 hover:bg-amber-500/10 hover:text-amber-400 transition-colors',
-              compact && 'justify-center',
+              'group relative flex h-8 items-center gap-2.5 rounded-md px-2 text-[12.5px] font-medium text-fg-subtle transition-all duration-150 hover:bg-surface-2 hover:text-fg',
+              compact ? 'justify-center' : 'w-full',
             )}
-            title="Return to Faultline Website"
+            title={compact ? 'Website' : undefined}
+            aria-label="Website"
           >
-            <Home className="size-4 shrink-0" />
-            {!compact && <span className="font-medium">Landing Page</span>}
+            <ArrowUpRight
+              className="size-3.5 shrink-0 text-fg-subtle transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-fg"
+              strokeWidth={1.5}
+            />
+            {!compact && <span className="truncate">Website</span>}
+            {compact && (
+              <div className="pointer-events-none absolute left-full ml-2.5 z-50 hidden rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg shadow-pop whitespace-nowrap group-hover:block animate-fade-in">
+                Website
+              </div>
+            )}
           </button>
         )}
-        {FOOTER_ITEMS.map(item => <NavButton key={item.id} item={item} active={section === item.id} compact={compact} badge={badges[item.id]} onClick={() => select(item.id)} />)}
+
+        {FOOTER_ITEMS.map(item => (
+          <NavButton
+            key={item.id}
+            item={item}
+            active={section === item.id}
+            compact={compact}
+            badge={badges[item.id]}
+            onClick={() => select(item.id)}
+          />
+        ))}
+
         {footer && !compact && <div className="px-2 pt-2">{footer}</div>}
+
+        {/* Sidebar Collapse Toggle */}
         <button
-          className={cn('mt-1 hidden h-8 items-center gap-2 rounded-md px-2 text-[13px] text-fg-subtle hover:bg-surface-2 hover:text-fg lg:flex', compact && 'justify-center')}
+          className={cn(
+            'group relative mt-1 hidden h-8 items-center gap-2.5 rounded-md px-2 text-[12.5px] font-medium text-fg-subtle transition-all duration-150 hover:bg-surface-2 hover:text-fg lg:flex',
+            compact ? 'justify-center' : 'w-full',
+          )}
           onClick={onToggleCollapsed}
           aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
           title={compact ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          {compact ? <PanelLeftOpen className="size-4" /> : <><PanelLeftClose className="size-4" />Collapse</>}
+          {compact ? (
+            <>
+              <PanelLeftOpen className="size-3.5 shrink-0 text-fg-subtle group-hover:text-fg" strokeWidth={1.5} />
+              <div className="pointer-events-none absolute left-full ml-2.5 z-50 hidden rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg shadow-pop whitespace-nowrap group-hover:block animate-fade-in">
+                Expand sidebar
+              </div>
+            </>
+          ) : (
+            <>
+              <PanelLeftClose className="size-3.5 shrink-0 text-fg-subtle group-hover:text-fg" strokeWidth={1.5} />
+              <span className="truncate">Collapse</span>
+            </>
+          )}
         </button>
       </div>
     </div>
   )
+
   return (
     <>
-      <aside className={cn('sticky top-0 hidden h-dvh shrink-0 border-r border-line bg-surface transition-[width] duration-200 lg:block', collapsed ? 'w-14' : 'w-60')}>
+      <aside
+        className={cn(
+          'sticky top-0 hidden h-dvh shrink-0 border-r border-line/60 bg-canvas transition-[width] duration-200 ease-out lg:block',
+          collapsed ? 'w-14' : 'w-56',
+        )}
+      >
         {content(collapsed)}
       </aside>
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs transition-opacity" onClick={onMobileClose} />
-          <div className="relative flex w-64 max-w-[calc(100vw-3rem)] flex-col bg-surface shadow-pop">
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity" onClick={onMobileClose} />
+          <div className="relative flex w-60 max-w-[calc(100vw-3rem)] flex-col bg-surface shadow-pop animate-slide-in">
             {content(false)}
           </div>
         </div>
@@ -135,38 +185,54 @@ function NavButton({
 }) {
   const count = badge?.value
   const hasBadge = count !== undefined && count !== 0 && count !== ''
+
   return (
     <button
       onClick={onClick}
-      title={compact ? item.label : undefined}
+      title={compact ? undefined : undefined}
       aria-label={item.label}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'group relative flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] font-medium transition-colors',
+        'group relative flex h-8 items-center gap-2.5 rounded-md px-2 text-[12.5px] font-medium transition-all duration-150',
         compact ? 'justify-center' : 'w-full',
         active
-          ? 'bg-accent-soft text-accent-text font-semibold'
-          : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+          ? 'bg-surface-2 text-fg font-medium'
+          : 'text-fg-muted hover:bg-surface-2/60 hover:text-fg',
       )}
     >
-      <span className={cn('grid size-4 shrink-0 place-items-center [&_svg]:size-4', active ? 'text-accent-text' : 'text-fg-subtle group-hover:text-fg')}>
+      {/* Active Left Indicator bar */}
+      {active && !compact && (
+        <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-white" />
+      )}
+      {active && compact && (
+        <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-white" />
+      )}
+
+      {/* Icon */}
+      <span className={cn('grid size-4 shrink-0 place-items-center [&_svg]:size-4', active ? 'text-fg' : 'text-fg-subtle group-hover:text-fg')}>
         {item.icon}
       </span>
+
+      {/* Text Label */}
       {!compact && <span className="truncate">{item.label}</span>}
+
+      {/* Expanded Badge */}
       {!compact && hasBadge && (
         <span
           className={cn(
-            'ml-auto rounded-full px-1.5 py-0.2 text-[10.5px] font-medium tabular',
+            'ml-auto rounded px-1.5 py-0.2 text-[10px] font-mono tabular',
             badge?.tone === 'danger'
               ? 'bg-danger-soft text-danger-text'
               : badge?.tone === 'warning'
                 ? 'bg-warning-soft text-warning-text'
-                : 'bg-surface-3 text-fg-muted',
+                : 'bg-surface-3 text-fg-subtle',
           )}
         >
           {count}
         </span>
       )}
+
+      {/* Compact Dot Badge */}
       {compact && hasBadge && (
         <span
           className={cn(
@@ -174,6 +240,14 @@ function NavButton({
             badge?.tone === 'danger' ? 'bg-danger' : badge?.tone === 'warning' ? 'bg-warning' : 'bg-fg-subtle',
           )}
         />
+      )}
+
+      {/* Tooltip on Compact hover */}
+      {compact && (
+        <div className="pointer-events-none absolute left-full ml-2.5 z-50 hidden rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg shadow-pop whitespace-nowrap group-hover:block animate-fade-in">
+          {item.label}
+          {hasBadge && <span className="ml-1.5 opacity-60">({count})</span>}
+        </div>
       )}
     </button>
   )
