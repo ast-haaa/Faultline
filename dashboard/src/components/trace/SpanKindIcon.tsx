@@ -3,16 +3,16 @@ import { cn } from '../../lib/utils'
 import type { SpanKind } from '../../utils/traces'
 
 export const KIND_META: Record<SpanKind, { label: string; className: string; bar: string }> = {
-  workflow: { label: 'Workflow', className: 'bg-surface-3 text-fg-muted', bar: 'bg-fg-subtle/60' },
-  agent: { label: 'Agent', className: 'bg-accent-soft text-accent-text', bar: 'bg-accent' },
-  llm: { label: 'LLM', className: 'bg-violet-soft text-violet-text', bar: 'bg-violet' },
-  tool: { label: 'Tool', className: 'bg-warning-soft text-warning-text', bar: 'bg-warning' },
-  retrieval: { label: 'Retrieval', className: 'bg-info-soft text-info-text', bar: 'bg-info' },
-  memory: { label: 'Memory', className: 'bg-success-soft text-success-text', bar: 'bg-success' },
-  approval: { label: 'Approval', className: 'bg-warning-soft text-warning-text', bar: 'bg-warning' },
-  checkpoint: { label: 'Checkpoint', className: 'bg-surface-3 text-fg-muted', bar: 'bg-fg-subtle/60' },
-  replay: { label: 'Replay', className: 'bg-violet-soft text-violet-text', bar: 'bg-violet' },
-  span: { label: 'Span', className: 'bg-surface-3 text-fg-muted', bar: 'bg-fg-subtle/70' },
+  workflow: { label: 'Workflow', className: 'bg-surface-3 text-fg-subtle', bar: 'bg-fg-muted/40' },
+  agent: { label: 'Agent', className: 'bg-surface-2 text-fg', bar: 'bg-fg/90' },
+  llm: { label: 'LLM', className: 'bg-surface-2 text-fg font-medium', bar: 'bg-fg' },
+  tool: { label: 'Tool', className: 'bg-surface-3 text-fg-muted', bar: 'bg-fg-subtle' },
+  retrieval: { label: 'Retrieval', className: 'bg-surface-3 text-fg-subtle', bar: 'bg-fg-muted/50' },
+  memory: { label: 'Memory', className: 'bg-surface-3 text-fg-subtle', bar: 'bg-fg-muted/50' },
+  approval: { label: 'Approval', className: 'bg-surface-2 text-fg', bar: 'bg-fg/80' },
+  checkpoint: { label: 'Checkpoint', className: 'bg-surface-3 text-fg-subtle', bar: 'bg-fg-muted/40' },
+  replay: { label: 'Replay', className: 'bg-surface-2 text-fg', bar: 'bg-fg/80' },
+  span: { label: 'Span', className: 'bg-surface-3 text-fg-subtle', bar: 'bg-fg-muted/40' },
 }
 
 export function SpanKindIcon({ kind, failed = false, className }: { kind: SpanKind; failed?: boolean; className?: string }) {

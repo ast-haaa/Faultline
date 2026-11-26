@@ -308,9 +308,22 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
   .animate-fade-in,
   .animate-slide-in,
   .animate-live,
+  .animate-fl-glow,
+  .animate-fl-red,
+  .animate-fl-radar,
+  .animate-fl-float,
+  .skeleton,
   .hero-reveal-1,
   .hero-reveal-2,
   .hero-reveal-3,

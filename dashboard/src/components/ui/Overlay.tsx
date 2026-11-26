@@ -126,3 +126,40 @@ export function Toast({ message, tone = 'neutral', onDone }: { message: string; 
     document.body,
   )
 }
+
+/** Modal confirmation dialog for sensitive or destructive actions. */
+export function ConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel = 'Confirm',
+  confirmVariant = 'danger',
+  onConfirm,
+  onClose,
+}: {
+  open: boolean
+  title: ReactNode
+  description?: ReactNode
+  confirmLabel?: string
+  confirmVariant?: 'danger' | 'primary'
+  onConfirm: () => void
+  onClose: () => void
+}) {
+  useEscape(open, onClose)
+  if (!open)
+    return null
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+      <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px] animate-fade-in" onClick={onClose} />
+      <div role="dialog" aria-modal="true" className="relative w-full max-w-md rounded-xl border border-line bg-surface p-5 shadow-pop animate-scale-in">
+        <h3 className="text-base font-semibold text-fg">{title}</h3>
+        {description && <p className="mt-2 text-xs text-fg-muted leading-relaxed">{description}</p>}
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
+          <Button variant={confirmVariant} size="sm" onClick={() => { onConfirm(); onClose(); }}>{confirmLabel}</Button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}

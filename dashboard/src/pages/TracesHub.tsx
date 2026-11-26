@@ -32,11 +32,11 @@ import type { TimeRange } from '../utils/traces'
 type TabId = 'traces' | 'sessions' | 'tools' | 'memory' | 'prompts'
 
 const TAB_ITEMS = [
-  { value: 'traces' as TabId, label: 'Traces', icon: <Waypoints /> },
-  { value: 'sessions' as TabId, label: 'Sessions', icon: <MessagesSquare /> },
-  { value: 'tools' as TabId, label: 'Tools', icon: <Wrench /> },
-  { value: 'memory' as TabId, label: 'Memory & RAG', icon: <Database /> },
-  { value: 'prompts' as TabId, label: 'Prompts', icon: <Code2 /> },
+  { value: 'traces' as TabId, label: 'Traces', icon: <Waypoints className="size-3.5" strokeWidth={1.5} /> },
+  { value: 'sessions' as TabId, label: 'Sessions', icon: <MessagesSquare className="size-3.5" strokeWidth={1.5} /> },
+  { value: 'tools' as TabId, label: 'Tools', icon: <Wrench className="size-3.5" strokeWidth={1.5} /> },
+  { value: 'memory' as TabId, label: 'Memory & RAG', icon: <Database className="size-3.5" strokeWidth={1.5} /> },
+  { value: 'prompts' as TabId, label: 'Prompts', icon: <Code2 className="size-3.5" strokeWidth={1.5} /> },
 ]
 
 export function TracesHub({

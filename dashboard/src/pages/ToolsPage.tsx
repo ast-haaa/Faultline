@@ -44,12 +44,14 @@ export function ToolsPage({ toolCalls, onTrace }: { toolCalls: ToolCallRecord[];
   const maxCalls = Math.max(...tools.map(tool => tool.calls), 0)
 
   return (
-    <>
-      <PageHeader title="Tools" description="Every tool call your agents made, with failures, risk, and side effects." />
+    <div className="flex flex-col gap-4 animate-fade-in">
+      <div className="flex items-center justify-between text-xs text-fg-subtle">
+        <span>{formatNumber(toolCalls.length)} calls across {tools.length} tools · {failures} failed · {risky} risky</span>
+      </div>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Tool calls" icon={<Wrench />} value={formatNumber(toolCalls.length)} sub={`${tools.length} distinct tools`} />
+        <StatCard label="Tool calls" icon={<Wrench className="size-4" strokeWidth={1.5} />} value={formatNumber(toolCalls.length)} sub={`${tools.length} distinct tools`} />
         <StatCard label="Failed calls" value={formatNumber(failures)} tone={failures ? 'danger' : 'neutral'} sub={toolCalls.length ? `${formatPercent(failures / toolCalls.length)} failure rate` : undefined} />
-        <StatCard label="Risky or side-effecting" value={formatNumber(risky)} tone={risky ? 'warning' : 'neutral'} sub="High risk or writes to the outside world" />
+        <StatCard label="Risky or side-effecting" value={formatNumber(risky)} tone={risky ? 'warning' : 'neutral'} sub="High risk or mutations" />
         <StatCard label="Avg duration" value={formatMs(toolCalls.length ? toolCalls.reduce((sum, call) => sum + numeric(call.duration_ms), 0) / toolCalls.length : 0)} />
       </div>
 
@@ -117,7 +119,7 @@ export function ToolsPage({ toolCalls, onTrace }: { toolCalls: ToolCallRecord[];
           </div>
         )}
       </Drawer>
-    </>
+    </div>
   )
 }
 

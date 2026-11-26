@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleSlash, Eye, FlaskConical, History, MoreHorizontal, OctagonX, Pencil, Play, Plus, Power, ShieldAlert, ShieldCheck, ShieldHalf, Trash2, UserCheck } from 'lucide-react'
+import { CheckCircle2, ChevronRight, CircleSlash, Eye, FlaskConical, History, MoreHorizontal, OctagonX, Pencil, Play, Plus, Power, ShieldAlert, ShieldCheck, ShieldHalf, Trash2, UserCheck } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { createHalt, createPolicy, deletePolicy, getGuardrailsSummary, listHalts, listPolicies, listPolicyDecisions, releaseHalt, simulatePolicy, updatePolicy, validatePolicy } from '../api'
 import { SpanKindIcon } from '../components/trace/SpanKindIcon'
@@ -8,8 +8,8 @@ import { Callout, Card, EmptyState, PageHeader } from '../components/ui/Card'
 import { CopyableId } from '../components/ui/Code'
 import { DataTable } from '../components/ui/DataTable'
 import { Switch, TextField, Textarea } from '../components/ui/Field'
-import { Drawer, Menu, Toast } from '../components/ui/Overlay'
-import { StatCard } from '../components/ui/Stat'
+import { ConfirmDialog, Drawer, Menu, Toast } from '../components/ui/Overlay'
+import { StatStrip } from '../components/ui/Stat'
 import { Segmented, Tabs } from '../components/ui/Tabs'
 import type { GuardrailsSummary, HaltRecord, PolicyDecision, PolicyRecord, PolicySimulation, PolicyValidation } from '../types'
 import { errorText, formatDateTime, formatNumber, formatRelative } from '../utils/format'
@@ -109,7 +109,7 @@ const LIMIT_LABELS: Record<string, (value: number) => string> = {
 const HALT_SCOPES: Array<{ value: HaltRecord['scope']; label: string; hint: string }> = [
   { value: 'service', label: 'Service', hint: 'Every agent in one service, e.g. support-bot' },
   { value: 'agent', label: 'Agent', hint: 'One agent by name, wherever it runs' },
-  { value: 'swarm', label: 'Swarm', hint: 'Every agent in one swarm, in every process (the swarm id from the Swarms page)' },
+  { value: 'swarm', label: 'Swarm', hint: 'Every agent in one swarm, in every process' },
   { value: 'trace', label: 'Trace', hint: 'One run, by trace ID' },
   { value: 'all', label: 'Everything', hint: 'Every agent connected to this server' },
 ]
@@ -124,8 +124,11 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
   const [tab, setTab] = useState<'policies' | 'decisions' | 'halts'>('policies')
   const [filter, setFilter] = useState<DecisionFilter>('')
   const [editing, setEditing] = useState<{ policy: PolicyRecord | null; simulate?: boolean } | null>(null)
+  const [inspectingPolicy, setInspectingPolicy] = useState<PolicyRecord | null>(null)
   const [halting, setHalting] = useState(false)
   const [notice, setNotice] = useState<{ message: string; tone?: 'neutral' | 'danger' | 'success' }>({ message: '' })
+  const [policyToDelete, setPolicyToDelete] = useState<PolicyRecord | null>(null)
+  const [haltToRelease, setHaltToRelease] = useState<HaltRecord | null>(null)
   const [version, setVersion] = useState(0)
   const clearNotice = useCallback(() => setNotice({ message: '' }), [])
   const reload = () => setVersion(value => value + 1)
@@ -171,8 +174,16 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
   }
 
   const counts = summary?.decisions
-  const disabled = policies.filter(policy => !policy.enabled).length
-  const monitoring = policies.filter(policy => policy.enabled && policy.mode === 'monitor').length
+  const enforcing = summary?.enforcing_policies ?? policies.filter(p => p.enabled && p.mode === 'enforce').length
+  const monitoring = policies.filter(p => p.enabled && p.mode === 'monitor').length
+
+  const statItems: Array<{ label: string; value: React.ReactNode; tone?: 'danger' | 'success' | 'warning' }> = [
+    { label: 'Blocked (24h)', value: formatNumber(counts?.blocked ?? 0), tone: counts?.blocked ? 'danger' : undefined },
+    { label: 'Sent for approval (24h)', value: formatNumber(counts?.approvals ?? 0), tone: counts?.approvals ? 'warning' : undefined },
+    { label: 'Would block (24h)', value: formatNumber(counts?.would_block ?? 0), tone: counts?.would_block ? 'warning' : undefined },
+    { label: 'Enforcing policies', value: `${enforcing} / ${policies.length}` },
+    { label: 'Active halts', value: halts.length, tone: halts.length ? 'danger' : undefined },
+  ]
 
   return (
     <>
@@ -187,7 +198,9 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
         )}
       />
       <Toast message={notice.message} tone={notice.tone} onDone={clearNotice} />
+      
       <HaltDrawer open={halting} onClose={() => setHalting(false)} onCreated={(halt) => { setHalting(false); setNotice({ message: `Stopped ${haltLabel(halt)}.`, tone: 'success' }); reload() }} />
+      
       <PolicyEditor
         key={editing ? `${editing.policy?.policy_id ?? 'new'}-${editing.simulate ? 's' : 'e'}` : 'closed'}
         open={Boolean(editing)}
@@ -198,36 +211,81 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
         onSaved={(saved, created) => { setEditing(null); setNotice({ message: `${created ? 'Created' : 'Saved'} ${saved.name}.`, tone: 'success' }); reload() }}
       />
 
+      <PolicyDetailDrawer
+        policy={inspectingPolicy}
+        onClose={() => setInspectingPolicy(null)}
+        onEdit={(pol) => { setInspectingPolicy(null); setEditing({ policy: pol }) }}
+        onSimulate={(pol) => { setInspectingPolicy(null); setEditing({ policy: pol, simulate: true }) }}
+        onToggleMode={(pol) => {
+          const nextMode = pol.mode === 'monitor' ? 'enforce' : 'monitor'
+          void act(() => updatePolicy(pol.policy_id, { mode: nextMode }), `${pol.name} switched to ${nextMode}.`)
+          setInspectingPolicy(null)
+        }}
+        onDelete={(pol) => {
+          setInspectingPolicy(null)
+          setPolicyToDelete(pol)
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(policyToDelete)}
+        title={`Delete policy "${policyToDelete?.name}"?`}
+        description="This will permanently remove this policy and stop enforcing its rules and limits."
+        confirmLabel="Delete policy"
+        confirmVariant="danger"
+        onClose={() => setPolicyToDelete(null)}
+        onConfirm={() => {
+          if (policyToDelete) {
+            const name = policyToDelete.name
+            setPolicyToDelete(null)
+            void act(() => deletePolicy(policyToDelete.policy_id), `Deleted ${name}.`)
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(haltToRelease)}
+        title={`Release halt on ${haltToRelease ? haltLabel(haltToRelease) : ''}?`}
+        description="Agents affected by this halt will be allowed to resume execution on their next call."
+        confirmLabel="Release halt"
+        confirmVariant="primary"
+        onClose={() => setHaltToRelease(null)}
+        onConfirm={() => {
+          if (haltToRelease) {
+            const id = haltToRelease.halt_id
+            const label = haltLabel(haltToRelease)
+            setHaltToRelease(null)
+            void act(() => releaseHalt(id), `Released ${label}.`)
+          }
+        }}
+      />
+
       {halts.length > 0 && (
-        <section className="overflow-hidden rounded-xl border border-danger/40 bg-danger-soft">
+        <section className="mb-4 overflow-hidden rounded-xl border border-danger/40 bg-danger-soft">
           <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2.5 text-danger-text">
-            <OctagonX className="size-4" />
+            <OctagonX className="size-4 text-danger-text" />
             <h2 className="text-[13.5px] font-semibold whitespace-nowrap">{halts.length === 1 ? 'Agents are stopped' : `${halts.length} halts are active`}</h2>
-            <span className="basis-full text-xs text-fg-muted sm:basis-auto">Blocked calls raise AgentHalted in the agent. Running SDKs pick up changes within a few seconds.</span>
+            <span className="basis-full text-xs text-fg-muted sm:basis-auto">Blocked calls raise AgentHalted in the agent. Running SDKs pick up changes within seconds.</span>
           </header>
           <ul className="divide-y divide-danger/20 border-t border-danger/20 bg-surface">
             {halts.map(halt => (
-              <li key={halt.halt_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+              <li key={halt.halt_id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
                 <Badge tone="danger">{scopeLabel(halt.scope)}</Badge>
-                <span className="font-mono text-[13px] text-fg">{halt.scope === 'all' ? 'every agent' : halt.value}</span>
+                <span className="font-mono text-[13px] font-medium text-fg">{halt.scope === 'all' ? 'every agent' : halt.value}</span>
                 {halt.reason && <span className="min-w-0 flex-1 truncate text-[13px] text-fg-muted">{halt.reason}</span>}
                 <span className="ml-auto text-xs whitespace-nowrap text-fg-subtle" title={formatDateTime(halt.created_at)}>{formatRelative(halt.created_at)}{halt.created_by ? ` by ${halt.created_by}` : ''}</span>
-                <Button size="sm" icon={<Play />} onClick={() => void act(() => releaseHalt(halt.halt_id), `Released ${haltLabel(halt)}.`)}>Release</Button>
+                <Button size="sm" variant="secondary" icon={<Play />} onClick={() => setHaltToRelease(halt)}>Release</Button>
               </li>
             ))}
           </ul>
         </section>
       )}
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Blocked, 24h" icon={<CircleSlash />} value={formatNumber(counts?.blocked ?? 0)} tone={counts?.blocked ? 'danger' : 'neutral'} sub="Calls stopped before they ran" onClick={() => { setTab('decisions'); setFilter('blocked') }} />
-        <StatCard label="Sent for approval, 24h" icon={<UserCheck />} value={formatNumber(counts?.approvals ?? 0)} tone={counts?.approvals ? 'warning' : 'neutral'} sub="Paused until a person decides" onClick={() => { setTab('decisions'); setFilter('require_approval') }} />
-        <StatCard label="Would block, 24h" icon={<Eye />} value={formatNumber(counts?.would_block ?? 0)} tone={counts?.would_block ? 'warning' : 'neutral'} sub="From policies in monitor mode" onClick={() => { setTab('decisions'); setFilter('would_block') }} />
-        <StatCard label="Enforcing policies" icon={<ShieldCheck />} value={summary?.enforcing_policies ?? 0} sub={`${monitoring} monitoring · ${disabled} off`} onClick={() => setTab('policies')} />
-      </div>
+      {/* Compact Horizontal Summary Strip */}
+      <StatStrip items={statItems} className="mb-4" />
 
       <Card flush bodyClassName="flex flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-2 pr-3 pl-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
           <Tabs
             className="flex-1 border-b-0"
             value={tab}
@@ -253,13 +311,13 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
             />
           )}
         </div>
-        <div className="border-t border-line">
+        <div>
           {tab === 'policies' && (policies.length === 0
             ? (
                 <EmptyState
                   icon={<ShieldHalf />}
-                  title="No policies yet"
-                  detail="Start from a template in monitor mode, check what it would have blocked on your recorded traces, then enforce it."
+                  title="No policies configured"
+                  detail="Start from a template in monitor mode, verify with recent traces, then enforce safely."
                   action={<Button variant="primary" icon={<Plus />} onClick={() => setEditing({ policy: null })}>New policy</Button>}
                 />
               )
@@ -268,12 +326,21 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
                   rows={policies}
                   rowKey={row => row.policy_id}
                   minWidth={860}
-                  onRow={row => setEditing({ policy: row })}
+                  onRow={row => setInspectingPolicy(row)}
                   columns={[
                     { label: 'Status', width: '130px', sortValue: row => `${row.enabled ? (row.mode === 'enforce' ? 0 : 1) : 2}`, render: row => <PolicyStatus policy={row} /> },
-                    { label: 'Policy', sortValue: row => row.name, render: row => <span className="flex min-w-0 flex-col"><span className="font-medium text-fg">{row.name}</span>{row.description && <span className="truncate text-xs text-fg-subtle">{row.description}</span>}</span> },
-                    { label: 'Checks', render: row => <PolicyChecks policy={row} /> },
-                    { label: 'Updated', align: 'right', sortValue: row => Date.parse(row.updated_at) || 0, render: row => <span className="whitespace-nowrap text-fg-muted" title={formatDateTime(row.updated_at)}>{formatRelative(row.updated_at)}</span> },
+                    {
+                      label: 'Policy',
+                      sortValue: row => row.name,
+                      render: row => (
+                        <div className="flex min-w-0 flex-col">
+                          <span className="font-medium text-fg">{row.name}</span>
+                          {row.description && <span className="truncate text-xs text-fg-subtle">{row.description}</span>}
+                        </div>
+                      ),
+                    },
+                    { label: 'Checks & Limits', render: row => <PolicyChecks policy={row} /> },
+                    { label: 'Updated', align: 'right', width: '120px', sortValue: row => Date.parse(row.updated_at) || 0, render: row => <span className="whitespace-nowrap text-xs text-fg-muted" title={formatDateTime(row.updated_at)}>{formatRelative(row.updated_at)}</span> },
                     {
                       label: '',
                       align: 'right',
@@ -283,13 +350,14 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
                           <Menu
                             trigger={({ toggle }) => <Button size="icon-sm" variant="ghost" aria-label={`Actions for ${row.name}`} onClick={toggle}><MoreHorizontal /></Button>}
                             items={[
-                              { label: 'Edit', icon: <Pencil />, onSelect: () => setEditing({ policy: row }) },
+                              { label: 'Inspect details', icon: <ChevronRight />, onSelect: () => setInspectingPolicy(row) },
+                              { label: 'Edit policy', icon: <Pencil />, onSelect: () => setEditing({ policy: row }) },
                               { label: 'Simulate on recent traces', icon: <FlaskConical />, onSelect: () => setEditing({ policy: row, simulate: true }) },
                               row.mode === 'monitor'
                                 ? { label: 'Enforce', icon: <ShieldCheck />, onSelect: () => void act(() => updatePolicy(row.policy_id, { mode: 'enforce' }), `${row.name} is now enforced.`) }
-                                : { label: 'Switch to monitor', icon: <Eye />, onSelect: () => void act(() => updatePolicy(row.policy_id, { mode: 'monitor' }), `${row.name} now only records what it would block.`) },
+                                : { label: 'Switch to monitor', icon: <Eye />, onSelect: () => void act(() => updatePolicy(row.policy_id, { mode: 'monitor' }), `${row.name} set to monitor mode.`) },
                               { label: row.enabled ? 'Turn off' : 'Turn on', icon: <Power />, onSelect: () => void act(() => updatePolicy(row.policy_id, { enabled: !row.enabled })) },
-                              { label: 'Delete', icon: <Trash2 />, danger: true, onSelect: () => void act(() => deletePolicy(row.policy_id), `Deleted ${row.name}.`) },
+                              { label: 'Delete', icon: <Trash2 />, danger: true, onSelect: () => setPolicyToDelete(row) },
                             ]}
                           />
                         </span>
@@ -308,7 +376,7 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
               rowClassName={row => decisionTone(row) === 'danger' ? 'shadow-[inset_2px_0_0_var(--danger)]' : ''}
               empty={<EmptyState icon={<ShieldCheck />} title={filter ? 'No matching decisions' : 'No decisions yet'} detail="Calls that a policy blocks, pauses, flags, or would block in monitor mode appear here." />}
               columns={[
-                { label: 'When', width: '100px', sortValue: row => Date.parse(row.created_at) || 0, render: row => <span className="whitespace-nowrap text-fg-muted" title={formatDateTime(row.created_at)}>{formatRelative(row.created_at)}</span> },
+                { label: 'When', width: '100px', sortValue: row => Date.parse(row.created_at) || 0, render: row => <span className="whitespace-nowrap text-xs text-fg-muted" title={formatDateTime(row.created_at)}>{formatRelative(row.created_at)}</span> },
                 { label: 'Decision', width: '150px', sortValue: row => decisionLabel(row), render: row => <Badge tone={decisionTone(row)} outline={!row.enforced}>{decisionLabel(row)}</Badge> },
                 { label: 'Call', sortValue: row => row.target, render: row => <span className="flex min-w-0 items-center gap-2"><SpanKindIcon kind={kindOf(row.kind)} /><span className="truncate font-mono text-xs text-fg">{row.target}</span></span> },
                 { label: 'Rule', sortValue: row => row.rule, render: row => <span className="flex min-w-0 flex-col"><span className="font-mono text-xs text-fg">{row.rule}</span><span className="truncate text-xs text-fg-subtle">{row.policy_name ?? (row.rule === 'halt' ? 'kill switch' : '')}</span></span> },
@@ -319,7 +387,7 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
             />
           )}
           {tab === 'halts' && (haltHistory.length === 0
-            ? <EmptyState icon={<History />} title="No halts yet" detail="Use Stop agents to halt a trace, an agent, a service, or everything at once." />
+            ? <EmptyState icon={<History />} title="No halt history" detail="Use Stop agents to halt a trace, an agent, a service, or everything at once." />
             : (
                 <DataTable
                   rows={haltHistory}
@@ -329,8 +397,8 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
                     { label: 'Status', width: '110px', sortValue: row => (row.active ? 0 : 1), render: row => row.active ? <Badge tone="danger" dot>Active</Badge> : <Badge outline>Released</Badge> },
                     { label: 'Stopped', render: row => <span className="flex items-center gap-2"><Badge outline>{scopeLabel(row.scope)}</Badge><span className="font-mono text-xs text-fg">{row.scope === 'all' ? 'every agent' : row.value}</span></span> },
                     { label: 'Reason', render: row => <span className="text-[13px] text-fg-muted">{row.reason ?? '-'}</span> },
-                    { label: 'Started', align: 'right', sortValue: row => Date.parse(row.created_at) || 0, render: row => <span className="whitespace-nowrap text-fg-muted" title={formatDateTime(row.created_at)}>{formatRelative(row.created_at)}{row.created_by ? ` · ${row.created_by}` : ''}</span> },
-                    { label: 'Released', align: 'right', sortValue: row => Date.parse(row.released_at ?? '') || 0, render: row => <span className="whitespace-nowrap text-fg-muted" title={formatDateTime(row.released_at)}>{row.released_at ? `${formatRelative(row.released_at)}${row.released_by ? ` · ${row.released_by}` : ''}` : '-'}</span> },
+                    { label: 'Started', align: 'right', sortValue: row => Date.parse(row.created_at) || 0, render: row => <span className="whitespace-nowrap text-xs text-fg-muted" title={formatDateTime(row.created_at)}>{formatRelative(row.created_at)}{row.created_by ? ` · ${row.created_by}` : ''}</span> },
+                    { label: 'Released', align: 'right', sortValue: row => Date.parse(row.released_at ?? '') || 0, render: row => <span className="whitespace-nowrap text-xs text-fg-muted" title={formatDateTime(row.released_at)}>{row.released_at ? `${formatRelative(row.released_at)}${row.released_by ? ` · ${row.released_by}` : ''}` : '-'}</span> },
                   ]}
                 />
               ))}
@@ -342,26 +410,163 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
 
 function PolicyStatus({ policy }: { policy: PolicyRecord }) {
   if (!policy.enabled)
-    return <Badge outline><Power />Off</Badge>
-  return policy.mode === 'enforce' ? <Badge tone="success" dot>Enforcing</Badge> : <Badge tone="info" dot>Monitoring</Badge>
+    return <Badge outline><Power className="size-3" />Off</Badge>
+  return policy.mode === 'enforce' ? <Badge tone="success" dot>Enforcing</Badge> : <Badge outline dot>Monitoring</Badge>
 }
 
+/**
+ * Clean, restrained policy checks representation.
+ * Displays concise rule summary plus semantic highlights (deny/approval) without rainbow badge clutter.
+ */
 function PolicyChecks({ policy }: { policy: PolicyRecord }) {
   const rules = Array.isArray(policy.spec.rules) ? (policy.spec.rules as Array<{ name?: string; action?: string }>) : []
   const actions = rules.reduce<Record<string, number>>((totals, rule) => ({ ...totals, [rule.action ?? '']: (totals[rule.action ?? ''] ?? 0) + 1 }), {})
   const limits = Object.entries(policy.limits)
   const swarm = policy.spec.swarm && typeof policy.spec.swarm === 'object' ? policy.spec.swarm as Record<string, unknown> : {}
   const swarmLimits = Object.entries(swarm).filter(([key, value]) => key !== 'match' && typeof value === 'number') as Array<[string, number]>
+  const totalLimits = limits.length + swarmLimits.length
+
   return (
-    <span className="flex flex-wrap gap-1">
+    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      {rules.length > 0 && (
+        <span className="font-mono text-fg-subtle">
+          {rules.length} rule{rules.length === 1 ? '' : 's'}
+        </span>
+      )}
       {actions.deny ? <Badge tone="danger">{actions.deny} deny</Badge> : null}
       {actions.require_approval ? <Badge tone="warning">{actions.require_approval} approval</Badge> : null}
-      {actions.warn ? <Badge tone="info">{actions.warn} warn</Badge> : null}
-      {actions.allow ? <Badge tone="success">{actions.allow} allow</Badge> : null}
-      {limits.slice(0, 4).map(([key, value]) => <Badge key={key} outline title={key}>{LIMIT_LABELS[key]?.(value) ?? `${key} ${value}`}</Badge>)}
-      {limits.length > 4 && <Badge outline>+{limits.length - 4}</Badge>}
-      {swarmLimits.map(([key, value]) => <Badge key={key} tone="violet" title={`swarm: ${key}`}>swarm {SWARM_LIMIT_LABELS[key]?.(value) ?? `${key} ${value}`}</Badge>)}
-    </span>
+      {actions.warn ? <Badge outline>{actions.warn} warn</Badge> : null}
+      {totalLimits > 0 && (
+        <span className="text-fg-subtle">
+          · {totalLimits} limit{totalLimits === 1 ? '' : 's'}
+        </span>
+      )}
+      {rules.length === 0 && totalLimits === 0 && (
+        <span className="text-fg-subtle">No rules or limits</span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Policy Inspection Drawer — shows full YAML and parsed rule/limit summary
+ * without forcing user into the edit mode immediately.
+ */
+function PolicyDetailDrawer({
+  policy,
+  onClose,
+  onEdit,
+  onSimulate,
+  onToggleMode,
+  onDelete,
+}: {
+  policy: PolicyRecord | null
+  onClose: () => void
+  onEdit: (policy: PolicyRecord) => void
+  onSimulate: (policy: PolicyRecord) => void
+  onToggleMode: (policy: PolicyRecord) => void
+  onDelete: (policy: PolicyRecord) => void
+}) {
+  if (!policy)
+    return null
+
+  const rules = Array.isArray(policy.spec.rules) ? (policy.spec.rules as Array<{ name?: string; action?: string; match?: unknown; reason?: string }>) : []
+  const limits = Object.entries(policy.limits)
+  const swarm = policy.spec.swarm && typeof policy.spec.swarm === 'object' ? policy.spec.swarm as Record<string, unknown> : {}
+  const swarmLimits = Object.entries(swarm).filter(([key, value]) => key !== 'match' && typeof value === 'number') as Array<[string, number]>
+
+  return (
+    <Drawer
+      open={Boolean(policy)}
+      onClose={onClose}
+      width="max-w-2xl"
+      title={policy.name}
+      description={policy.description || 'Guardrail policy configuration'}
+      footer={(
+        <div className="flex w-full items-center gap-2">
+          <Button variant="danger" icon={<Trash2 />} onClick={() => onDelete(policy)}>Delete</Button>
+          <span className="flex-1" />
+          <Button variant="secondary" icon={<FlaskConical />} onClick={() => onSimulate(policy)}>Simulate</Button>
+          <Button variant="secondary" onClick={() => onToggleMode(policy)}>
+            {policy.mode === 'enforce' ? 'Switch to monitor' : 'Enforce'}
+          </Button>
+          <Button variant="primary" icon={<Pencil />} onClick={() => onEdit(policy)}>Edit policy</Button>
+        </div>
+      )}
+    >
+      <div className="flex flex-col gap-4">
+        {/* Status banner */}
+        <div className="flex flex-wrap items-center justify-between rounded-lg border border-line bg-surface-2/40 px-3 py-2.5">
+          <div className="flex items-center gap-2">
+            <PolicyStatus policy={policy} />
+            <span className="text-xs text-fg-muted">
+              Mode: <span className="font-mono font-medium text-fg">{policy.mode}</span>
+            </span>
+          </div>
+          <span className="text-xs text-fg-subtle">
+            Updated {formatRelative(policy.updated_at)}
+          </span>
+        </div>
+
+        {/* Rules summary */}
+        {rules.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <h4 className="text-xs font-semibold text-fg">Rules ({rules.length})</h4>
+            <div className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
+              {rules.map((rule, idx) => (
+                <div key={idx} className="flex flex-col gap-1 p-3">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-medium text-fg">{rule.name || `Rule #${idx + 1}`}</span>
+                    <Badge tone={rule.action === 'deny' ? 'danger' : rule.action === 'require_approval' ? 'warning' : 'neutral'}>
+                      {rule.action || 'allow'}
+                    </Badge>
+                  </div>
+                  {rule.reason && <p className="text-xs text-fg-muted">{rule.reason}</p>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Trace Limits */}
+        {limits.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <h4 className="text-xs font-semibold text-fg">Per-trace limits ({limits.length})</h4>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {limits.map(([key, value]) => (
+                <div key={key} className="rounded-lg border border-line bg-surface p-2.5">
+                  <div className="truncate text-xs text-fg-subtle">{key}</div>
+                  <div className="tabular font-mono text-xs font-semibold text-fg">{LIMIT_LABELS[key]?.(value) ?? String(value)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Swarm Limits */}
+        {swarmLimits.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <h4 className="text-xs font-semibold text-fg">Swarm limits ({swarmLimits.length})</h4>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {swarmLimits.map(([key, value]) => (
+                <div key={key} className="rounded-lg border border-line bg-surface p-2.5">
+                  <div className="truncate text-xs text-fg-subtle">{key}</div>
+                  <div className="tabular font-mono text-xs font-semibold text-fg">{SWARM_LIMIT_LABELS[key]?.(value) ?? String(value)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Source Text / Spec View */}
+        <div className="flex flex-col gap-1.5">
+          <h4 className="text-xs font-semibold text-fg">Configuration source</h4>
+          <pre className="max-h-60 overflow-y-auto rounded-lg border border-line bg-surface p-3 font-mono text-xs text-fg-muted select-text">
+            {policy.source_text || JSON.stringify(policy.spec, null, 2)}
+          </pre>
+        </div>
+      </div>
+    </Drawer>
   )
 }
 
@@ -399,7 +604,6 @@ function PolicyEditor({ open, policy, simulateOnOpen, onClose, onSaved, onTrace 
     }
   }, [])
 
-  // "Simulate on recent traces" from the policies menu opens the editor and runs it once.
   const [autoSimulated, setAutoSimulated] = useState(false)
   useEffect(() => {
     if (open && simulateOnOpen && !autoSimulated) {
@@ -431,12 +635,12 @@ function PolicyEditor({ open, policy, simulateOnOpen, onClose, onSaved, onTrace 
       title={policy ? `Edit ${policy.name}` : 'New policy'}
       description="YAML or JSON. Rules are checked in order and the first match wins; limits apply per trace."
       footer={(
-        <>
+        <div className="flex w-full items-center gap-2">
           <Switch checked={enabled} onChange={setEnabled} label="Turned on" />
           <span className="flex-1" />
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="primary" icon={<CheckCircle2 />} disabled={!text.trim() || busy === 'save'} onClick={() => void save()}>{policy ? 'Save policy' : 'Create policy'}</Button>
-        </>
+        </div>
       )}
     >
       <div className="flex flex-col gap-4">
@@ -451,7 +655,7 @@ function PolicyEditor({ open, policy, simulateOnOpen, onClose, onSaved, onTrace 
         <Textarea
           aria-label="Policy"
           spellCheck={false}
-          className="min-h-[340px] resize-y"
+          className="min-h-[340px] font-mono text-xs resize-y"
           value={text}
           onChange={(event) => { setText(event.target.value); setValidation(null) }}
         />
@@ -491,7 +695,7 @@ function SimulationReport({ simulation, onTrace }: { simulation: PolicySimulatio
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
           {simulation.rules.map(rule => (
             <li key={`${rule.policy}-${rule.rule}`} className="flex items-center gap-2 px-3 py-2 text-[13px]">
-              <Badge tone={rule.action === 'deny' ? 'danger' : rule.action === 'require_approval' ? 'warning' : 'info'}>{actionLabel(rule.action)}</Badge>
+              <Badge tone={rule.action === 'deny' ? 'danger' : rule.action === 'require_approval' ? 'warning' : 'neutral'}>{actionLabel(rule.action)}</Badge>
               <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg">{rule.rule}</span>
               <span className="tabular text-xs whitespace-nowrap text-fg-muted">{formatNumber(rule.calls)} calls · {formatNumber(rule.traces)} traces</span>
             </li>
@@ -587,10 +791,10 @@ function HaltDrawer({ open, onClose, onCreated }: { open: boolean; onClose: () =
       title="Stop agents"
       description="The kill switch. Stopped agents fail their next tool call, LLM call, or agent start until you release the halt."
       footer={(
-        <>
+        <div className="flex w-full items-center justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="danger" icon={<OctagonX />} disabled={needsValue && !value.trim()} onClick={() => void submit()}>{scope === 'all' ? 'Stop every agent' : `Stop ${scope}`}</Button>
-        </>
+        </div>
       )}
     >
       <form className="flex flex-col gap-5" onSubmit={(event) => { event.preventDefault(); void submit() }}>
@@ -626,8 +830,8 @@ function decisionTone(decision: PolicyDecision): Tone {
   if (decision.details?.approval)
     return decision.action === 'allow' ? 'success' : 'danger'
   if (!decision.enforced)
-    return decision.action === 'warn' ? 'info' : 'warning'
-  return { deny: 'danger', require_approval: 'warning', warn: 'info', allow: 'success' }[decision.action] as Tone
+    return decision.action === 'warn' ? 'neutral' : 'warning'
+  return { deny: 'danger', require_approval: 'warning', warn: 'neutral', allow: 'success' }[decision.action] as Tone
 }
 
 function kindOf(kind: string): SpanKind {

@@ -151,10 +151,12 @@ export function TraceTimeline({ spans, selectedId, onSelect }: { spans: SpanReco
                   aria-selected={selected}
                   tabIndex={0}
                   className={cn(
-                    'group grid cursor-pointer grid-cols-[minmax(260px,38%)_1fr] border-b border-line/70 text-[13px] last:border-b-0',
-                    selected ? 'bg-accent-soft/70' : 'hover:bg-surface-2/70',
+                    'group grid cursor-pointer grid-cols-[minmax(260px,38%)_1fr] border-b border-line/50 text-[12.5px] transition-colors last:border-b-0',
+                    selected ? 'bg-surface-2 text-fg font-medium' : 'hover:bg-surface-2/40 text-fg-muted',
+                    failed && 'bg-danger-soft/15 text-danger-text',
+                    failed && selected && 'bg-danger-soft/25 text-danger-text',
                     // Ancestors shown only to place a match in the tree are dimmed.
-                    context && !selected && 'opacity-50',
+                    context && !selected && 'opacity-40',
                   )}
                   onClick={() => onSelect(span)}
                   onKeyDown={event => {
@@ -164,55 +166,77 @@ export function TraceTimeline({ spans, selectedId, onSelect }: { spans: SpanReco
                     }
                   }}
                 >
-                  <div className={cn('relative flex h-9 min-w-0 items-center gap-1.5 pr-3', selected && 'shadow-[inset_2px_0_0_var(--accent)]')} style={{ paddingLeft: 12 + row.depth * 16 }}>
+                  <div
+                    className={cn(
+                      'relative flex h-8.5 min-w-0 items-center gap-1.5 pr-3',
+                      selected && (failed ? 'shadow-[inset_2px_0_0_#EF4444]' : 'shadow-[inset_2px_0_0_#FFFFFF]'),
+                      !selected && failed && 'shadow-[inset_2px_0_0_#EF4444]/60',
+                    )}
+                    style={{ paddingLeft: 12 + row.depth * 16 }}
+                  >
                     {Array.from({ length: row.depth }, (_, index) => (
-                      <span key={index} className="absolute top-0 bottom-0 w-px bg-line" style={{ left: 21 + index * 16 }} />
+                      <span key={index} className="absolute top-0 bottom-0 w-px bg-line/60" style={{ left: 21 + index * 16 }} />
                     ))}
-                    {row.childCount > 0 && !matches
-                      ? (
-                          <button
-                            aria-label={collapsed.has(span.span_id) ? 'Expand' : 'Collapse'}
-                            className="relative grid size-4 shrink-0 place-items-center rounded text-fg-subtle hover:bg-surface-3 hover:text-fg"
-                            onClick={event => {
-                              event.stopPropagation()
-                              toggle(span.span_id)
-                            }}
-                          >
-                            {collapsed.has(span.span_id) ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
-                          </button>
-                        )
-                      : <span className="size-4 shrink-0" />}
+                    {row.childCount > 0 && !matches ? (
+                      <button
+                        aria-label={collapsed.has(span.span_id) ? 'Expand' : 'Collapse'}
+                        className="relative grid size-4 shrink-0 place-items-center rounded text-fg-subtle hover:bg-surface-3 hover:text-fg transition-colors"
+                        onClick={event => {
+                          event.stopPropagation()
+                          toggle(span.span_id)
+                        }}
+                      >
+                        {collapsed.has(span.span_id) ? (
+                          <ChevronRight className="size-3" strokeWidth={1.5} />
+                        ) : (
+                          <ChevronDown className="size-3" strokeWidth={1.5} />
+                        )}
+                      </button>
+                    ) : (
+                      <span className="size-4 shrink-0" />
+                    )}
                     <SpanKindIcon kind={kind} failed={failed} className="relative" />
                     <span className="min-w-0 truncate">
-                      <span className={cn('font-medium', failed ? 'text-danger-text' : 'text-fg')}>{label}</span>
-                      {secondary && <span className="ml-1.5 text-xs text-fg-subtle">{secondary}</span>}
+                      <span className={cn('font-medium', failed ? 'text-danger-text font-semibold' : selected ? 'text-fg' : 'text-fg/90')}>
+                        {label}
+                      </span>
+                      {secondary && <span className="ml-1.5 font-mono text-[11px] text-fg-subtle">{secondary}</span>}
                     </span>
                   </div>
-                  <div className="relative h-9 border-l border-line">
-                    {ticks.slice(1, -1).map(tick => <span key={tick} className="absolute top-0 bottom-0 w-px bg-line/60" style={{ left: `${tick * 100}%` }} />)}
-                    {duration > 0
-                      ? (
-                          <>
-                            <span
-                              className={cn('absolute top-1/2 h-3.5 -translate-y-1/2 rounded-[3px]', failed ? 'bg-danger' : KIND_META[kind].bar, width < 0.4 && 'w-[3px]!', selected ? 'opacity-100 ring-2 ring-accent/30' : 'opacity-85 group-hover:opacity-100')}
-                              style={{ left: `${Math.min(left, 99.5)}%`, width: `${width}%` }}
-                            />
-                            <span
-                              className="tabular pointer-events-none absolute top-1/2 -translate-y-1/2 px-1.5 text-[11px] whitespace-nowrap text-fg-muted"
-                              style={left + width > 70 ? { right: `${100 - left}%` } : { left: `${left + width}%` }}
-                            >
-                              {formatMs(duration)}{numeric(span.estimated_cost) > 0 ? ` · ${formatMoney(span.estimated_cost)}` : ''}
-                            </span>
-                          </>
-                        )
-                      : (
-                          // An instant event: a point on the time axis rather than a bar.
-                          <span
-                            title="Instant event"
-                            className={cn('absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[1px]', failed ? 'bg-danger' : KIND_META[kind].bar, selected && 'ring-2 ring-accent/40')}
-                            style={{ left: `${Math.min(Math.max(left, 0.4), 99.6)}%` }}
-                          />
+                  <div className="relative h-8.5 border-l border-line/60">
+                    {ticks.slice(1, -1).map(tick => (
+                      <span key={tick} className="absolute top-0 bottom-0 w-px bg-line/40" style={{ left: `${tick * 100}%` }} />
+                    ))}
+                    {duration > 0 ? (
+                      <>
+                        <span
+                          className={cn(
+                            'absolute top-1/2 h-3 -translate-y-1/2 rounded-[2px] transition-all',
+                            failed ? 'bg-danger' : KIND_META[kind].bar,
+                            width < 0.4 && 'w-[3px]!',
+                            selected ? 'opacity-100 ring-1 ring-white/50' : 'opacity-85 group-hover:opacity-100',
+                          )}
+                          style={{ left: `${Math.min(left, 99.5)}%`, width: `${width}%` }}
+                        />
+                        <span
+                          className="tabular font-mono pointer-events-none absolute top-1/2 -translate-y-1/2 px-1.5 text-[10.5px] whitespace-nowrap text-fg-subtle"
+                          style={left + width > 70 ? { right: `${100 - left}%` } : { left: `${left + width}%` }}
+                        >
+                          {formatMs(duration)}{numeric(span.estimated_cost) > 0 ? ` · ${formatMoney(span.estimated_cost)}` : ''}
+                        </span>
+                      </>
+                    ) : (
+                      // An instant event: a point on the time axis rather than a bar.
+                      <span
+                        title="Instant event"
+                        className={cn(
+                          'absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[1px]',
+                          failed ? 'bg-danger' : KIND_META[kind].bar,
+                          selected && 'ring-1 ring-white/50',
                         )}
+                        style={{ left: `${Math.min(Math.max(left, 0.4), 99.6)}%` }}
+                      />
+                    )}
                   </div>
                 </div>
               )

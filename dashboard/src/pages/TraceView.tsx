@@ -132,20 +132,20 @@ export function TraceView({
               <h1 className="truncate text-xl font-semibold tracking-tight text-fg">{trace.workflow_name ?? trace.name}</h1>
               <StatusBadge status={trace.status} />
               {trace.is_demo && <Badge outline>demo</Badge>}
-              {trace.source && trace.source !== 'runtime' && <Badge tone="accent">{trace.source}{trace.service_name ? ` · ${trace.service_name}` : ''}</Badge>}
+              {trace.source && trace.source !== 'runtime' && <Badge outline>{trace.source}{trace.service_name ? ` · ${trace.service_name}` : ''}</Badge>}
               {(trace.tags ?? []).map(tag => <Badge key={tag} outline>#{tag}</Badge>)}
             </div>
             <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-fg-muted">
               <CopyableId value={trace.trace_id} full />
               <span>{formatDateTime(trace.started_at)}</span>
               {trace.session_id && (
-                <button className="inline-flex items-center gap-1 text-accent-text hover:underline" onClick={() => onOpenSession(trace.session_id!)}>
+                <button className="inline-flex items-center gap-1 text-fg hover:underline font-mono text-xs" onClick={() => onOpenSession(trace.session_id!)}>
                   <MessagesSquare className="size-3.5" />{trace.session_id}
                 </button>
               )}
-              {trace.user_id && <span>user <span className="text-fg">{trace.user_id}</span></span>}
+              {trace.user_id && <span>user <span className="text-fg font-mono">{trace.user_id}</span></span>}
               {(detail?.swarms ?? []).map(item => (
-                <button key={item.swarm_id} className="inline-flex items-center gap-1 text-accent-text hover:underline" onClick={() => onOpenSwarm(item.swarm_id)}>
+                <button key={item.swarm_id} className="inline-flex items-center gap-1 text-fg hover:underline font-mono text-xs" onClick={() => onOpenSwarm(item.swarm_id)}>
                   <Network className="size-3.5" />{item.name}
                 </button>
               ))}

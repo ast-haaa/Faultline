@@ -37,8 +37,8 @@ export function SessionsPage({ sessions, initialSessionId = '', onTraceSelect }:
 
   if (sessions.length === 0) {
     return (
-      <>
-        <PageHeader title="Sessions" description="Multi-turn conversations, grouped by session id." />
+      <div className="flex flex-col gap-4 animate-fade-in">
+        <div className="text-xs text-fg-subtle">Multi-turn conversations, grouped by session ID.</div>
         <Card>
           <EmptyState
             icon={<MessagesSquare />}
@@ -50,38 +50,40 @@ export function SessionsPage({ sessions, initialSessionId = '', onTraceSelect }:
             <CodeBlock language="opentelemetry" code={'span.set_attribute("gen_ai.conversation.id", "chat-42")'} />
           </div>
         </Card>
-      </>
+      </div>
     )
   }
 
   return (
-    <>
-      <PageHeader title="Sessions" description={`${formatNumber(sessions.length)} ${sessions.length === 1 ? 'conversation' : 'conversations'}. Each turn is a trace.`} />
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
+    <div className="flex flex-col gap-4 animate-fade-in">
+      <div className="flex items-center justify-between text-xs text-fg-subtle">
+        <span>{formatNumber(sessions.length)} {sessions.length === 1 ? 'conversation' : 'conversations'} · Each turn is an execution trace.</span>
+      </div>
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
         <Card flush className="xl:sticky xl:top-20">
-          <div className="border-b border-line p-3">
-            <SearchInput className="w-full" value={query} onChange={setQuery} placeholder="Filter by session or user" />
+          <div className="border-b border-line p-2.5">
+            <SearchInput className="w-full h-8 text-xs" value={query} onChange={setQuery} placeholder="Filter sessions..." />
           </div>
           <ul className="max-h-[70vh] divide-y divide-line overflow-y-auto">
             {filtered.map(session => {
               const active = session.session_id === activeId
               return (
                 <li key={session.session_id}>
-                  <button className={cn('flex w-full flex-col gap-1 px-4 py-3 text-left transition-colors', active ? 'bg-accent-soft/60 shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-surface-2/60')} onClick={() => setSelectedId(session.session_id)}>
+                  <button className={cn('flex w-full flex-col gap-1 px-3.5 py-2.5 text-left transition-colors', active ? 'bg-surface-2 text-fg font-medium shadow-[inset_2px_0_0_#FFFFFF]' : 'hover:bg-surface-2/40 text-fg-muted')} onClick={() => setSelectedId(session.session_id)}>
                     <span className="flex items-center justify-between gap-2">
-                      <span className="truncate font-mono text-[12.5px] font-medium text-fg">{session.session_id}</span>
-                      <span className="shrink-0 text-xs text-fg-subtle">{formatRelative(session.last_activity_at)}</span>
+                      <span className="truncate font-mono text-[12px] font-medium text-fg">{session.session_id}</span>
+                      <span className="shrink-0 text-[11px] text-fg-subtle">{formatRelative(session.last_activity_at)}</span>
                     </span>
                     <span className="flex items-center gap-2 text-xs text-fg-muted">
                       <span>{session.trace_count} {session.trace_count === 1 ? 'turn' : 'turns'}</span>
-                      {session.user_id && <span className="truncate">· {session.user_id}</span>}
-                      {session.failed_traces > 0 && <Badge tone="danger" className="ml-auto">{session.failed_traces} failed</Badge>}
+                      {session.user_id && <span className="truncate text-fg-subtle">· {session.user_id}</span>}
+                      {session.failed_traces > 0 && <Badge tone="danger" className="ml-auto text-[10px]">{session.failed_traces} err</Badge>}
                     </span>
                   </button>
                 </li>
               )
             })}
-            {filtered.length === 0 && <li className="px-4 py-6 text-center text-[13px] text-fg-subtle">No sessions match.</li>}
+            {filtered.length === 0 && <li className="px-4 py-6 text-center text-xs text-fg-subtle">No sessions match.</li>}
           </ul>
         </Card>
 
@@ -90,9 +92,11 @@ export function SessionsPage({ sessions, initialSessionId = '', onTraceSelect }:
           {!error && !detail && <Skeleton className="h-96 rounded-xl" />}
           {detail && (
             <>
-              <div>
-                <h2 className="font-mono text-base font-semibold text-fg">{detail.session_id}</h2>
-                <p className="text-[13px] text-fg-muted">{detail.user_id ? `User ${detail.user_id} · ` : ''}started {formatRelative(detail.started_at)}</p>
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="font-mono text-sm font-semibold text-fg">{detail.session_id}</h2>
+                  <p className="text-xs text-fg-subtle">{detail.user_id ? `User ${detail.user_id} · ` : ''}Started {formatRelative(detail.started_at)}</p>
+                </div>
               </div>
               <StatStrip items={[
                 { label: 'Turns', value: detail.trace_count },
@@ -107,17 +111,17 @@ export function SessionsPage({ sessions, initialSessionId = '', onTraceSelect }:
                     const scores = detail.scores.filter(score => score.trace_id === trace.trace_id)
                     const failed = trace.status === 'failed'
                     return (
-                      <li key={trace.trace_id} className="border-b border-line px-4 py-4 last:border-b-0">
-                        <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
-                          <span className="font-medium text-fg-muted">Turn {index + 1}</span>
+                      <li key={trace.trace_id} className="border-b border-line px-4 py-3.5 last:border-b-0">
+                        <div className="mb-2.5 flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
+                          <span className="font-medium text-fg">Turn {index + 1}</span>
                           <StatusBadge status={trace.status} />
                           <span>{formatRelative(trace.started_at)}</span>
                           <span>· {formatMs(trace.duration_ms)}</span>
                           {numeric(trace.estimated_cost) > 0 && <span>· {formatMoney(trace.estimated_cost)}</span>}
                           {scores.map(score => <Badge key={score.score_id} tone={score.value === 0 || score.passed === false ? 'danger' : 'success'}>{score.name}: {score.label ?? String(score.value)}</Badge>)}
-                          <Button size="xs" variant="ghost" className="ml-auto" onClick={() => onTraceSelect(trace.trace_id)}>Open trace<ArrowUpRight /></Button>
+                          <Button size="xs" variant="ghost" className="ml-auto text-xs" onClick={() => onTraceSelect(trace.trace_id)}>Open trace<ArrowUpRight className="size-3 ml-0.5" /></Button>
                         </div>
-                        <div className="flex flex-col gap-2.5">
+                        <div className="flex flex-col gap-2">
                           <Bubble role="user" value={trace.input} />
                           <Bubble role="assistant" value={failed ? trace.error_message ?? trace.output : trace.output} danger={failed} />
                         </div>
@@ -130,7 +134,7 @@ export function SessionsPage({ sessions, initialSessionId = '', onTraceSelect }:
           )}
         </div>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -141,10 +145,10 @@ function Bubble({ role, value, danger = false }: { role: 'user' | 'assistant'; v
   const user = role === 'user'
   return (
     <div className={cn('flex items-start gap-2.5', user ? '' : 'flex-row-reverse text-right')}>
-      <span className={cn('grid size-7 shrink-0 place-items-center rounded-full [&_svg]:size-3.5', user ? 'bg-surface-3 text-fg-muted' : danger ? 'bg-danger-soft text-danger-text' : 'bg-accent-soft text-accent-text')}>
+      <span className={cn('grid size-6 shrink-0 place-items-center rounded-full [&_svg]:size-3', user ? 'bg-surface-3 text-fg-muted' : danger ? 'bg-danger-soft text-danger-text' : 'bg-surface-2 text-fg')}>
         {user ? <User /> : <Bot />}
       </span>
-      <div className={cn('max-w-[80%] rounded-2xl px-3.5 py-2 text-left text-[13.5px] leading-6 whitespace-pre-wrap break-words', user ? 'rounded-tl-sm bg-surface-2 text-fg' : danger ? 'rounded-tr-sm border border-danger/30 bg-danger-soft text-danger-text' : 'rounded-tr-sm bg-accent text-accent-fg')}>
+      <div className={cn('max-w-[80%] rounded-xl px-3 py-2 text-left text-xs leading-5 whitespace-pre-wrap break-words', user ? 'rounded-tl-xs bg-surface-2 text-fg border border-line/40' : danger ? 'rounded-tr-xs border border-danger/30 bg-danger-soft text-danger-text' : 'rounded-tr-xs bg-surface-3 text-fg border border-line/60')}>
         <span className="line-clamp-[12]">{text}</span>
       </div>
     </div>

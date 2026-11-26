@@ -1,13 +1,14 @@
-import { BellOff, BellRing, CheckCircle2, MoreHorizontal, Plus, Power, Send, ShieldAlert, Timer, Trash2 } from 'lucide-react'
+import { ArrowUpRight, BellOff, BellRing, CheckCircle2, ChevronDown, ChevronRight, MoreHorizontal, Plus, Power, Send, ShieldAlert, Timer, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { checkAlerts, createAlertRule, deleteAlertRule, getAlertKinds, listAlertEvents, listAlertRules, testAlertRule, updateAlertRule } from '../api'
 import { Badge, StatusDot } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card, EmptyState, PageHeader } from '../components/ui/Card'
+import { JsonViewer } from '../components/ui/Code'
 import { DataTable } from '../components/ui/DataTable'
 import { SelectField, TextField } from '../components/ui/Field'
-import { Drawer, Menu, Toast } from '../components/ui/Overlay'
-import { StatCard } from '../components/ui/Stat'
+import { ConfirmDialog, Drawer, Menu, Toast } from '../components/ui/Overlay'
+import { StatStrip } from '../components/ui/Stat'
 import { Segmented } from '../components/ui/Tabs'
 import type { AlertEvent, AlertRule } from '../types'
 import { errorText, formatDateTime, formatRelative } from '../utils/format'
@@ -26,9 +27,18 @@ const KIND_LABELS: Record<string, string> = {
   swarm_errors: 'Swarm failures',
   swarm_loop: 'Agent loop',
 }
+
 const SWARM_SCOPED = new Set(['new_destination', 'swarm_agents', 'swarm_spawn_rate', 'swarm_cost', 'swarm_errors', 'swarm_loop'])
 
-export function AlertsPage({ refreshKey, onChanged }: { refreshKey: string | null; onChanged: () => void }) {
+export function AlertsPage({
+  refreshKey,
+  onChanged,
+  onTrace,
+}: {
+  refreshKey: string | null
+  onChanged: () => void
+  onTrace?: (traceId: string) => void
+}) {
   const [rules, setRules] = useState<AlertRule[]>([])
   const [events, setEvents] = useState<AlertEvent[]>([])
   const [kinds, setKinds] = useState<Record<string, string>>({})
@@ -36,8 +46,11 @@ export function AlertsPage({ refreshKey, onChanged }: { refreshKey: string | nul
   const [checkInterval, setCheckInterval] = useState<number | null>(null)
   const [notice, setNotice] = useState<{ message: string; tone?: 'neutral' | 'danger' | 'success' }>({ message: '' })
   const [creating, setCreating] = useState(false)
+  const [ruleToDelete, setRuleToDelete] = useState<AlertRule | null>(null)
+  const [expandedEventId, setExpandedEventId] = useState<string | null>(null)
   const [stateFilter, setStateFilter] = useState<'all' | 'firing' | 'ok' | 'disabled'>('all')
   const [version, setVersion] = useState(0)
+  
   const clearNotice = useCallback(() => setNotice({ message: '' }), [])
   const reload = () => {
     setVersion(value => value + 1)
@@ -60,7 +73,9 @@ export function AlertsPage({ refreshKey, onChanged }: { refreshKey: string | nul
   const disabled = rules.filter(rule => !rule.enabled).length
   const dayAgo = Date.now() - 24 * 3600 * 1000
   const recent = events.filter(event => Date.parse(event.created_at) >= dayAgo && event.status === 'firing').length
-  const visibleRules = rules.filter(rule => stateFilter === 'all' || (stateFilter === 'disabled' ? !rule.enabled : rule.enabled && (stateFilter === 'firing' ? rule.state === 'firing' : rule.state !== 'firing')))
+  const visibleRules = rules.filter(rule =>
+    stateFilter === 'all' || (stateFilter === 'disabled' ? !rule.enabled : rule.enabled && (stateFilter === 'firing' ? rule.state === 'firing' : rule.state !== 'firing')),
+  )
 
   async function act(action: () => Promise<unknown>, success?: string) {
     try {
@@ -74,11 +89,18 @@ export function AlertsPage({ refreshKey, onChanged }: { refreshKey: string | nul
     }
   }
 
+  const statItems: Array<{ label: string; value: React.ReactNode; tone?: 'danger' | 'success' | 'warning' }> = [
+    { label: 'Firing now', value: firing, tone: firing ? 'danger' : undefined },
+    { label: 'Alert rules', value: `${rules.length - disabled} / ${rules.length}` },
+    { label: 'Notifications (24h)', value: recent, tone: recent ? 'warning' : undefined },
+    { label: 'Checked every', value: checkInterval === null ? '-' : checkInterval > 0 ? `${checkInterval}s` : 'Off' },
+  ]
+
   return (
     <>
       <PageHeader
         title="Alerts"
-        description="Get notified in Slack, Discord, or any webhook when failures spike, spend jumps, a swarm grows out of control, or an agent reaches somewhere new."
+        description="Receive notifications via Slack, Discord, or webhooks when failure rates spike, spend jumps, or anomalies occur."
         actions={(
           <>
             <Button icon={<CheckCircle2 />} onClick={() => void act(() => checkAlerts(), 'Checked all rules.')}>Check now</Button>
@@ -87,18 +109,43 @@ export function AlertsPage({ refreshKey, onChanged }: { refreshKey: string | nul
         )}
       />
       <Toast message={notice.message} tone={notice.tone} onDone={clearNotice} />
-      <NewRuleDrawer open={creating} kinds={kinds} groups={kindGroups} onClose={() => setCreating(false)} onCreated={name => { setCreating(false); setNotice({ message: `Created ${name}.`, tone: 'success' }); reload() }} />
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Firing now" icon={<ShieldAlert />} value={firing} tone={firing ? 'danger' : 'neutral'} sub={firing ? 'Needs attention' : 'All clear'} />
-        <StatCard label="Alert rules" icon={<BellRing />} value={rules.length} sub={`${rules.length - disabled} enabled · ${disabled} disabled`} />
-        <StatCard label="Notifications, 24h" icon={<Send />} value={recent} tone={recent ? 'warning' : 'neutral'} sub={`${events.length} in history`} />
-        <StatCard label="Checked every" icon={<Timer />} value={checkInterval === null ? '-' : checkInterval > 0 ? `${checkInterval}s` : 'Off'} sub={checkInterval === 0 ? 'Run faultline alerts check' : 'By the server scheduler'} />
-      </div>
+      <ConfirmDialog
+        open={Boolean(ruleToDelete)}
+        title={`Delete alert rule "${ruleToDelete?.name}"?`}
+        description="This will permanently delete this alert rule and stop firing notifications for it."
+        confirmLabel="Delete rule"
+        confirmVariant="danger"
+        onClose={() => setRuleToDelete(null)}
+        onConfirm={() => {
+          if (ruleToDelete) {
+            const name = ruleToDelete.name
+            setRuleToDelete(null)
+            void act(() => deleteAlertRule(ruleToDelete.rule_id), `Deleted ${name}.`)
+          }
+        }}
+      />
 
+      <NewRuleDrawer
+        open={creating}
+        kinds={kinds}
+        groups={kindGroups}
+        onClose={() => setCreating(false)}
+        onCreated={(name) => {
+          setCreating(false)
+          setNotice({ message: `Created ${name}.`, tone: 'success' })
+          reload()
+        }}
+      />
+
+      {/* Summary strip */}
+      <StatStrip items={statItems} className="mb-4" />
+
+      {/* Rules Table */}
       <Card
         flush
-        title="Rules"
+        title="Alert rules"
+        className="mb-4"
         actions={(
           <Segmented
             size="sm"
@@ -114,7 +161,14 @@ export function AlertsPage({ refreshKey, onChanged }: { refreshKey: string | nul
         )}
       >
         {rules.length === 0
-          ? <EmptyState icon={<BellRing />} title="No alert rules" detail="Create a rule for failed runs, spend, latency, tool loops, new destinations, or swarms that grow too fast." action={<Button variant="primary" icon={<Plus />} onClick={() => setCreating(true)}>New alert rule</Button>} />
+          ? (
+              <EmptyState
+                icon={<BellRing />}
+                title="No alert rules configured"
+                detail="Create rules for failed runs, excessive spend, high latency, tool loops, or unexpected external accesses."
+                action={<Button variant="primary" icon={<Plus />} onClick={() => setCreating(true)}>New alert rule</Button>}
+              />
+            )
           : (
               <DataTable
                 rows={visibleRules}
@@ -128,14 +182,48 @@ export function AlertsPage({ refreshKey, onChanged }: { refreshKey: string | nul
                     width: '110px',
                     sortValue: row => `${row.enabled ? (row.state === 'firing' ? 0 : 1) : 2}`,
                     render: row => !row.enabled
-                      ? <Badge outline><BellOff />Disabled</Badge>
-                      : row.state === 'firing' ? <Badge tone="danger" dot>Firing</Badge> : <Badge tone="success" dot>OK</Badge>,
+                      ? <Badge outline><BellOff className="size-3" />Disabled</Badge>
+                      : row.state === 'firing'
+                        ? <Badge tone="danger" dot>Firing</Badge>
+                        : <Badge tone="success" dot>OK</Badge>,
                   },
-                  { label: 'Rule', sortValue: row => row.name, render: row => <span className="flex flex-col"><span className="font-medium text-fg">{row.name}</span><span className="font-mono text-[11.5px] text-fg-subtle">{condition(row)}</span></span> },
+                  {
+                    label: 'Rule',
+                    sortValue: row => row.name,
+                    render: row => (
+                      <span className="flex flex-col">
+                        <span className="font-medium text-fg">{row.name}</span>
+                        <span className="font-mono text-xs text-fg-subtle">{condition(row)}</span>
+                      </span>
+                    ),
+                  },
                   { label: 'Scope', render: row => <Filters filters={row.filters} kind={row.kind} /> },
-                  { label: 'Last value', align: 'right', sortValue: row => row.last_value ?? -1, render: row => <span className={row.enabled && row.state === 'firing' ? 'font-semibold text-danger-text' : 'text-fg'}>{formatValue(row.kind, row.last_value)}</span> },
-                  { label: 'Notify', render: row => row.channel.url ? <Badge tone="accent">{row.channel.format}</Badge> : <Badge outline>dashboard only</Badge> },
-                  { label: 'Last fired', align: 'right', sortValue: row => Date.parse(row.last_triggered_at ?? '') || 0, render: row => <span className="whitespace-nowrap text-fg-muted" title={formatDateTime(row.last_triggered_at)}>{row.last_triggered_at ? formatRelative(row.last_triggered_at) : 'never'}</span> },
+                  {
+                    label: 'Last value',
+                    align: 'right',
+                    sortValue: row => row.last_value ?? -1,
+                    render: row => (
+                      <span className={row.enabled && row.state === 'firing' ? 'font-semibold text-danger-text' : 'text-fg'}>
+                        {formatValue(row.kind, row.last_value)}
+                      </span>
+                    ),
+                  },
+                  {
+                    label: 'Notification',
+                    render: row => row.channel.url
+                      ? <Badge tone="neutral">{row.channel.format || 'webhook'}</Badge>
+                      : <Badge outline>dashboard only</Badge>,
+                  },
+                  {
+                    label: 'Last fired',
+                    align: 'right',
+                    sortValue: row => Date.parse(row.last_triggered_at ?? '') || 0,
+                    render: row => (
+                      <span className="whitespace-nowrap text-xs text-fg-muted" title={formatDateTime(row.last_triggered_at)}>
+                        {row.last_triggered_at ? formatRelative(row.last_triggered_at) : 'never'}
+                      </span>
+                    ),
+                  },
                   {
                     label: '',
                     align: 'right',
@@ -156,7 +244,7 @@ export function AlertsPage({ refreshKey, onChanged }: { refreshKey: string | nul
                                 }, `Test notification sent for ${row.name}.`),
                               }]
                             : []),
-                          { label: 'Delete', icon: <Trash2 />, danger: true, onSelect: () => void act(() => deleteAlertRule(row.rule_id), `Deleted ${row.name}.`) },
+                          { label: 'Delete', icon: <Trash2 />, danger: true, onSelect: () => setRuleToDelete(row) },
                         ]}
                       />
                     ),
@@ -166,25 +254,69 @@ export function AlertsPage({ refreshKey, onChanged }: { refreshKey: string | nul
             )}
       </Card>
 
-      <Card flush title="Recent notifications" description="Firing and resolved events, newest first">
+      {/* Chronological Alert & Notification Timeline */}
+      <Card flush title="Notification timeline" description="Chronological record of firing and resolved alert events">
         {events.length === 0
-          ? <EmptyState icon={<Send />} title="Nothing has fired yet" />
+          ? <EmptyState icon={<Send />} title="No notification events recorded" detail="Triggered alerts will appear here in chronological order." />
           : (
               <ol className="divide-y divide-line">
-                {events.map(event => (
-                  <li key={event.alert_id} className="flex items-start gap-3 px-4 py-3">
-                    <StatusDot status={event.status === 'firing' ? 'failed' : event.status === 'resolved' ? 'succeeded' : 'running'} className="mt-1.5" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[13px] font-medium text-fg">{event.rule_name}</span>
-                        <Badge tone={event.status === 'firing' ? 'danger' : event.status === 'resolved' ? 'success' : 'info'}>{event.status}</Badge>
-                        {event.delivery_error ? <Badge tone="warning" title={event.delivery_error}>delivery failed</Badge> : event.delivered ? <Badge outline>delivered</Badge> : null}
+                {events.map((event) => {
+                  const traceId = (event.details as Record<string, unknown> | undefined)?.trace_id as string | undefined
+                  const isExpanded = expandedEventId === event.alert_id
+
+                  return (
+                    <li key={event.alert_id} className="flex flex-col px-4 py-3 transition-colors hover:bg-surface-2/30">
+                      <div className="flex items-start gap-3">
+                        <StatusDot
+                          status={event.status === 'firing' ? 'failed' : event.status === 'resolved' ? 'succeeded' : 'running'}
+                          className="mt-1"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[13px] font-semibold text-fg">{event.rule_name}</span>
+                            <Badge tone={event.status === 'firing' ? 'danger' : event.status === 'resolved' ? 'success' : 'neutral'}>
+                              {event.status}
+                            </Badge>
+                            {event.delivery_error
+                              ? <Badge tone="warning" title={event.delivery_error}>delivery failed</Badge>
+                              : event.delivered
+                                ? <Badge outline>delivered</Badge>
+                                : null}
+                          </div>
+                          <p className="mt-1 text-xs text-fg-muted">{event.message}</p>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2">
+                          {traceId && onTrace && (
+                            <Button size="xs" variant="ghost" onClick={() => onTrace(traceId)}>
+                              Trace<ArrowUpRight className="size-3" />
+                            </Button>
+                          )}
+                          <span className="text-xs whitespace-nowrap text-fg-subtle" title={formatDateTime(event.created_at)}>
+                            {formatRelative(event.created_at)}
+                          </span>
+                          {event.details && Object.keys(event.details).length > 0 && (
+                            <Button
+                              size="icon-sm"
+                              variant="ghost"
+                              onClick={() => setExpandedEventId(isExpanded ? null : event.alert_id)}
+                              aria-label="Toggle details"
+                            >
+                              {isExpanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+                            </Button>
+                          )}
+                        </div>
                       </div>
-                      <p className="mt-0.5 text-[13px] text-fg-muted">{event.message}</p>
-                    </div>
-                    <span className="shrink-0 text-xs whitespace-nowrap text-fg-subtle" title={formatDateTime(event.created_at)}>{formatRelative(event.created_at)}</span>
-                  </li>
-                ))}
+
+                      {/* Expandable Event Payload */}
+                      {isExpanded && event.details && (
+                        <div className="mt-2.5 pt-2 border-t border-line/60">
+                          <JsonViewer value={event.details} label="Event payload" maxHeight="max-h-48" />
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
               </ol>
             )}
       </Card>
@@ -236,8 +368,13 @@ function NewRuleDrawer({ open, kinds, groups, onClose, onCreated }: { open: bool
       open={open}
       onClose={onClose}
       title="New alert rule"
-      description="Rules are checked on a schedule by the server."
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" icon={<Plus />} disabled={!form.name.trim()} onClick={() => void submit()}>Create rule</Button></>}
+      description="Rules are periodically evaluated by the server scheduler."
+      footer={(
+        <div className="flex w-full items-center justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" icon={<Plus />} disabled={!form.name.trim()} onClick={() => void submit()}>Create rule</Button>
+        </div>
+      )}
     >
       <form className="flex flex-col gap-5" onSubmit={event => void submit(event)}>
         <TextField label="Name" value={form.name} onChange={set('name')} placeholder="checkout failures" />
@@ -254,7 +391,7 @@ function NewRuleDrawer({ open, kinds, groups, onClose, onCreated }: { open: bool
           <legend className="mb-2 text-[13px] font-semibold text-fg">Scope</legend>
           <div className="grid grid-cols-2 gap-2">
             {swarmScoped
-              ? <TextField label="Swarm" value={form.swarm} onChange={set('swarm')} placeholder="any" hint="Swarm id or name; * allowed" />
+              ? <TextField label="Swarm" value={form.swarm} onChange={set('swarm')} placeholder="any" hint="Swarm ID or name; * allowed" />
               : <TextField label="Workflow" value={form.workflow} onChange={set('workflow')} placeholder="any" />}
             <TextField label="Environment" value={form.environment} onChange={set('environment')} placeholder="production" />
           </div>
@@ -268,8 +405,8 @@ function NewRuleDrawer({ open, kinds, groups, onClose, onCreated }: { open: bool
           )}
         </fieldset>
         <fieldset className="flex flex-col gap-3">
-          <legend className="mb-2 text-[13px] font-semibold text-fg">Notification</legend>
-          <TextField label="Webhook URL" value={form.url} onChange={set('url')} placeholder="https://hooks.slack.com/services/..." hint="Slack, Discord, or any HTTPS endpoint. Leave empty to record alerts in the dashboard only." />
+          <legend className="mb-2 text-[13px] font-semibold text-fg">Notification channel</legend>
+          <TextField label="Webhook URL" value={form.url} onChange={set('url')} placeholder="https://hooks.slack.com/services/..." hint="Slack, Discord, or any HTTPS endpoint. Leave empty to record alerts in dashboard only." />
           <div className="grid grid-cols-2 gap-2">
             <SelectField label="Format" value={form.format} onChange={set('format')} options={[['', 'Detect from URL'], ['slack', 'Slack'], ['discord', 'Discord'], ['json', 'JSON']]} />
             <TextField label="Signing secret" type="password" value={form.secret} onChange={set('secret')} placeholder="optional" />
@@ -284,7 +421,7 @@ function NewRuleDrawer({ open, kinds, groups, onClose, onCreated }: { open: bool
 function Filters({ filters, kind }: { filters: Record<string, unknown>; kind: string }) {
   const entries = Object.entries(filters).filter(([key]) => key !== 'min_runs')
   if (!entries.length)
-    return <span className="whitespace-nowrap text-fg-subtle">{kind === 'new_destination' ? 'all destinations' : SWARM_SCOPED.has(kind) ? 'all swarms' : 'all traces'}</span>
+    return <span className="whitespace-nowrap text-xs text-fg-subtle">{kind === 'new_destination' ? 'all destinations' : SWARM_SCOPED.has(kind) ? 'all swarms' : 'all traces'}</span>
   return <span className="flex flex-wrap gap-1">{entries.map(([key, value]) => <Badge key={key} outline>{key}: {String(value)}</Badge>)}</span>
 }
 

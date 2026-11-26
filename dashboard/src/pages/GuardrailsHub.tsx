@@ -57,7 +57,7 @@ export function GuardrailsHub({
         : tab === 'approvals'
           ? <ApprovalsPage approvals={approvals} onTrace={onTrace} onApprove={onApprove} onReject={onReject} />
           : tab === 'alerts'
-            ? <AlertsPage refreshKey={refreshKey} onChanged={onAlertsChanged} />
+            ? <AlertsPage refreshKey={refreshKey} onChanged={onAlertsChanged} onTrace={onTrace} />
             : <AccessPage refreshKey={refreshKey} range={range} onTrace={onTrace} />}
     </div>
   )

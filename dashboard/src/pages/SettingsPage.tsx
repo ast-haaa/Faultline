@@ -1,107 +1,420 @@
-import { KeyRound, Monitor, Moon, Sun } from 'lucide-react'
+import {
+  Check,
+  CheckCircle2,
+  CircleDollarSign,
+  Cpu,
+  Eye,
+  EyeOff,
+  History,
+  KeyRound,
+  Lock,
+  Monitor,
+  Moon,
+  Radio,
+  Server,
+  ShieldCheck,
+  Sun,
+  Trash2,
+} from 'lucide-react'
 import { useState } from 'react'
 import { getApiKey } from '../api'
 import type { ThemeSetting } from '../components/layout/Topbar'
 import { Badge, StatusBadge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { Card, EmptyState, KeyValue, PageHeader } from '../components/ui/Card'
+import { PageHeader } from '../components/ui/Card'
 import { CopyableId } from '../components/ui/Code'
 import { DataTable } from '../components/ui/DataTable'
 import { Input } from '../components/ui/Field'
+import { ConfirmDialog } from '../components/ui/Overlay'
 import { Segmented } from '../components/ui/Tabs'
+import { cn } from '../lib/utils'
 import type { CostCenterSummary, IntegrationInfo, JsonRecord, ProviderHealth } from '../types'
 import { formatDateTime, formatMoney, formatNumber, formatRelative, stringValue } from '../utils/format'
 
-export function SettingsPage({ auditLogs, providers, costs, integrations, theme, onTheme, onApiKey }: { auditLogs: JsonRecord[]; providers: ProviderHealth[]; costs: CostCenterSummary | null; integrations: IntegrationInfo | null; theme: ThemeSetting; onTheme: (theme: ThemeSetting) => void; onApiKey: (key: string) => void }) {
-  const [key, setKey] = useState('')
-  const hasKey = Boolean(getApiKey())
+export function SettingsPage({
+  auditLogs,
+  providers,
+  costs,
+  integrations,
+  theme,
+  onTheme,
+  onApiKey,
+}: {
+  auditLogs: JsonRecord[]
+  providers: ProviderHealth[]
+  costs: CostCenterSummary | null
+  integrations: IntegrationInfo | null
+  theme: ThemeSetting
+  onTheme: (theme: ThemeSetting) => void
+  onApiKey: (key: string) => void
+}) {
+  const [keyInput, setKeyInput] = useState('')
+  const [showKey, setShowKey] = useState(false)
+  const [saveSuccess, setSaveSuccess] = useState(false)
+  const [confirmForget, setConfirmForget] = useState(false)
+
+  const currentKey = getApiKey()
+  const hasKey = Boolean(currentKey)
   const budget = costs?.budget_settings ?? {}
-  const money = (value: unknown) => value === null || value === undefined ? <span className="text-fg-subtle">not set</span> : formatMoney(value)
+  const authMode = integrations?.auth_mode === 'api_key'
+
+  const handleSaveKey = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!keyInput.trim())
+      return
+    onApiKey(keyInput.trim())
+    setKeyInput('')
+    setSaveSuccess(true)
+    setTimeout(() => setSaveSuccess(false), 2400)
+  }
+
+  const handleForgetKey = () => {
+    setConfirmForget(false)
+    onApiKey('')
+    setKeyInput('')
+  }
+
+  const money = (value: unknown) =>
+    value === null || value === undefined ? <span className="text-fg-subtle">not configured</span> : formatMoney(value)
 
   return (
-    <>
-      <PageHeader title="Settings" description="Appearance, access, budgets, providers, and the audit log." />
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-        <Card title="Appearance">
-          <div className="flex items-center justify-between gap-4">
+    <div className="max-w-5xl space-y-10 pb-12">
+      <PageHeader
+        title="Settings"
+        description="Application preferences, authentication credentials, server endpoints, cost budgets, and security audit logs."
+      />
+
+      <ConfirmDialog
+        open={confirmForget}
+        title="Forget saved API key?"
+        description="This will remove the API key from this browser's local storage. You will need to re-enter it to make authenticated requests if API key mode is enabled on the server."
+        confirmLabel="Forget key"
+        confirmVariant="danger"
+        onClose={() => setConfirmForget(false)}
+        onConfirm={handleForgetKey}
+      />
+
+      {/* SECTION 1: General & Appearance */}
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold tracking-tight text-fg">Appearance & Interface</h2>
+          <p className="text-xs text-fg-subtle">Manage theme display and presentation preferences stored in your browser.</p>
+        </div>
+
+        <div className="divide-y divide-line rounded-xl border border-line bg-surface shadow-card">
+          <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="text-[13px] font-medium text-fg">Theme</div>
-              <div className="text-xs text-fg-subtle">Saved in this browser.</div>
+              <div className="text-xs font-medium text-fg">Theme mode</div>
+              <div className="text-xs text-fg-subtle">Choose between dark, light, or automatic system appearance.</div>
             </div>
             <Segmented
               value={theme}
               onChange={onTheme}
               options={[
-                { value: 'light', label: <><Sun />Light</> },
-                { value: 'dark', label: <><Moon />Dark</> },
-                { value: 'system', label: <><Monitor />System</> },
+                { value: 'light', label: <><Sun className="size-3.5" />Light</> },
+                { value: 'dark', label: <><Moon className="size-3.5" />Dark</> },
+                { value: 'system', label: <><Monitor className="size-3.5" />System</> },
               ]}
             />
           </div>
-        </Card>
 
-        <Card title="API access">
-          <div className="flex flex-col gap-3">
-            <KeyValue rows={[
-              ['Server version', integrations?.version],
-              ['Auth mode', integrations?.auth_mode === 'api_key' ? <Badge tone="success">API key</Badge> : <Badge outline>none (local)</Badge>],
-              ['This browser', hasKey ? <Badge tone="accent">key saved</Badge> : <span className="text-fg-subtle">no key saved</span>],
-            ]} />
-            <form
-              className="flex gap-2"
-              onSubmit={event => {
-                event.preventDefault()
-                onApiKey(key.trim())
-                setKey('')
-              }}
-            >
-              <Input type="password" aria-label="API key" placeholder="FAULTLINE_API_KEY" value={key} onChange={event => setKey(event.target.value)} />
-              <Button type="submit" icon={<KeyRound />} disabled={!key.trim()}>Save key</Button>
-              {hasKey && <Button variant="ghost" onClick={() => onApiKey('')}>Forget</Button>}
+          <div className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="text-xs font-medium text-fg">Prompt & payload capture</div>
+              <div className="text-xs text-fg-subtle">Controls whether full prompt texts and LLM completions are logged.</div>
+            </div>
+            <div>
+              {integrations?.capture_content === 'false' ? (
+                <Badge outline>Redacted (FAULTLINE_CAPTURE_CONTENT=false)</Badge>
+              ) : (
+                <Badge tone="success" dot>Full capture active</Badge>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 2: Authentication & API Key */}
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold tracking-tight text-fg">Authentication & Credentials</h2>
+          <p className="text-xs text-fg-subtle">
+            API key authorization for server requests and browser session management.
+          </p>
+        </div>
+
+        <div className="divide-y divide-line rounded-xl border border-line bg-surface shadow-card">
+          {/* Server Auth Mode Status */}
+          <div className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="text-xs font-medium text-fg">Server authentication mode</div>
+              <div className="text-xs text-fg-subtle">
+                {authMode
+                  ? 'The server requires a valid Bearer token for OTLP ingest and API calls.'
+                  : 'Open mode: requests are accepted without authorization (recommended for local development).'}
+              </div>
+            </div>
+            <div>
+              {authMode ? (
+                <Badge tone="warning" dot>API key required</Badge>
+              ) : (
+                <Badge outline>Open (local mode)</Badge>
+              )}
+            </div>
+          </div>
+
+          {/* Browser Key Entry */}
+          <div className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-medium text-fg">Browser API key</div>
+                <div className="text-xs text-fg-subtle">
+                  Saved exclusively in your browser's local storage. Never logged or sent elsewhere.
+                </div>
+              </div>
+              <div>
+                {hasKey ? (
+                  <Badge tone="success" dot>Key stored in browser</Badge>
+                ) : (
+                  <Badge outline>No key saved</Badge>
+                )}
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveKey} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative flex-1">
+                <Input
+                  type={showKey ? 'text' : 'password'}
+                  aria-label="API key"
+                  placeholder={hasKey ? '••••••••••••••••••••••••' : 'Enter FAULTLINE_API_KEY...'}
+                  value={keyInput}
+                  onChange={event => setKeyInput(event.target.value)}
+                  className="font-mono text-xs pr-10"
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setShowKey(prev => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-fg-subtle hover:text-fg transition-colors p-1"
+                  aria-label={showKey ? 'Mask API key' : 'Reveal API key'}
+                >
+                  {showKey ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  icon={saveSuccess ? <Check className="size-3.5 text-success" /> : <KeyRound className="size-3.5" />}
+                  disabled={!keyInput.trim()}
+                  className={cn(saveSuccess && 'border-success/40 text-success')}
+                >
+                  {saveSuccess ? 'Saved!' : 'Save key'}
+                </Button>
+                {hasKey && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    icon={<Trash2 className="size-3.5" />}
+                    onClick={() => setConfirmForget(true)}
+                  >
+                    Forget
+                  </Button>
+                )}
+              </div>
             </form>
           </div>
-        </Card>
+        </div>
+      </section>
 
-        <Card title="Budgets" description={`Scope: ${stringValue(budget.scope) || 'workspace'}`}>
-          <KeyValue rows={[
-            ['Daily budget', money(budget.daily_budget)],
-            ['Monthly budget', money(budget.monthly_budget)],
-            ['Max cost per run', money(budget.max_cost_per_run)],
-            ['Max tokens per run', budget.max_tokens_per_run == null ? <span className="text-fg-subtle">not set</span> : formatNumber(budget.max_tokens_per_run)],
-            ['Workflow budget', money(budget.workflow_budget)],
-            ['Agent budget', money(budget.agent_budget)],
-            ['Updated', budget.updated_at ? formatRelative(stringValue(budget.updated_at)) : null],
-          ]} />
-        </Card>
+      {/* SECTION 3: Server Endpoints & Ingestion */}
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold tracking-tight text-fg">Server Configuration & Endpoints</h2>
+          <p className="text-xs text-fg-subtle">Runtime telemetry ingestion targets and protocol specifications.</p>
+        </div>
 
-        <Card flush title="Providers">
+        <div className="divide-y divide-line rounded-xl border border-line bg-surface shadow-card">
+          <div className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-xs text-fg-muted">Server version</span>
+            <span className="font-mono text-xs text-fg">{integrations?.version ?? '0.5.0'}</span>
+          </div>
+
+          <div className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-xs text-fg-muted">OTLP traces endpoint</span>
+            <CopyableId
+              value={integrations?.otlp_traces_endpoint ?? `${window.location.origin}/v1/traces`}
+              full
+              className="text-xs font-mono text-fg"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-xs text-fg-muted">OTLP base endpoint</span>
+            <CopyableId
+              value={integrations?.otlp_base_endpoint ?? window.location.origin}
+              full
+              className="text-xs font-mono text-fg"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-xs text-fg-muted">Protobuf decoder status</span>
+            <div>
+              {integrations?.protobuf_supported ? (
+                <Badge tone="success" dot>Active</Badge>
+              ) : (
+                <span className="text-xs text-fg-subtle">JSON only · pip install "agentmesh-ai[otlp]"</span>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 4: Budgets & Cost Controls */}
+      <section className="space-y-3">
+        <div>
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold tracking-tight text-fg">Budgets & Cost Governance</h2>
+            <Badge outline>Scope: {stringValue(budget.scope) || 'workspace'}</Badge>
+          </div>
+          <p className="text-xs text-fg-subtle">Configured spending thresholds and run constraints.</p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
+            <div className="text-xs text-fg-subtle">Daily budget</div>
+            <div className="mt-1 font-mono text-sm font-semibold text-fg">{money(budget.daily_budget)}</div>
+          </div>
+          <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
+            <div className="text-xs text-fg-subtle">Monthly budget</div>
+            <div className="mt-1 font-mono text-sm font-semibold text-fg">{money(budget.monthly_budget)}</div>
+          </div>
+          <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
+            <div className="text-xs text-fg-subtle">Max cost per run</div>
+            <div className="mt-1 font-mono text-sm font-semibold text-fg">{money(budget.max_cost_per_run)}</div>
+          </div>
+          <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
+            <div className="text-xs text-fg-subtle">Max tokens per run</div>
+            <div className="mt-1 font-mono text-sm font-semibold text-fg">
+              {budget.max_tokens_per_run == null ? <span className="text-fg-subtle font-sans text-xs">not set</span> : formatNumber(budget.max_tokens_per_run)}
+            </div>
+          </div>
+          <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
+            <div className="text-xs text-fg-subtle">Workflow budget</div>
+            <div className="mt-1 font-mono text-sm font-semibold text-fg">{money(budget.workflow_budget)}</div>
+          </div>
+          <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
+            <div className="text-xs text-fg-subtle">Agent budget</div>
+            <div className="mt-1 font-mono text-sm font-semibold text-fg">{money(budget.agent_budget)}</div>
+          </div>
+        </div>
+
+        {Boolean(budget.updated_at) && (
+          <div className="text-right text-[11px] text-fg-subtle">
+            Budgets updated {formatRelative(stringValue(budget.updated_at))}
+          </div>
+        )}
+      </section>
+
+      {/* SECTION 5: Model Providers */}
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold tracking-tight text-fg">Connected Model Providers</h2>
+          <p className="text-xs text-fg-subtle">Provider status, availability, and recorded model invocations.</p>
+        </div>
+
+        <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
           <DataTable
             rows={providers}
             rowKey={row => row.provider}
-            minWidth={420}
+            minWidth={480}
             columns={[
-              { label: 'Provider', sortValue: row => row.display_name, render: row => <span className="flex flex-col"><span className="font-medium text-fg">{row.display_name}</span><span className="font-mono text-[11px] text-fg-subtle">{row.provider}</span></span> },
-              { label: 'Status', sortValue: row => row.status, render: row => <StatusBadge status={row.status} /> },
-              { label: 'Calls', align: 'right', sortValue: row => row.calls, render: row => formatNumber(row.calls) },
+              {
+                label: 'Provider',
+                sortValue: row => row.display_name,
+                render: row => (
+                  <div className="flex flex-col">
+                    <span className="font-medium text-xs text-fg">{row.display_name}</span>
+                    <span className="font-mono text-[11px] text-fg-subtle">{row.provider}</span>
+                  </div>
+                ),
+              },
+              {
+                label: 'Status',
+                sortValue: row => row.status,
+                render: row => <StatusBadge status={row.status} />,
+              },
+              {
+                label: 'Calls recorded',
+                align: 'right',
+                sortValue: row => row.calls,
+                render: row => <span className="tabular font-mono text-xs text-fg">{formatNumber(row.calls)}</span>,
+              },
             ]}
           />
-        </Card>
-      </div>
+        </div>
+      </section>
 
-      <Card flush title="Audit log" description="Exports, replays, approvals, and configuration changes">
-        <DataTable
-          rows={auditLogs}
-          minWidth={720}
-          empty={<EmptyState title="No audit events" />}
-          columns={[
-            { label: 'Action', sortValue: row => stringValue(row.action), render: row => <span className="font-mono text-xs text-fg">{stringValue(row.action)}</span> },
-            { label: 'Actor', sortValue: row => stringValue(row.actor), render: row => <span className="text-fg-muted">{stringValue(row.actor)}</span> },
-            { label: 'Resource', render: row => <span className="text-fg-muted">{stringValue(row.resource) || '-'}</span> },
-            { label: 'Trace', render: row => row.trace_id ? <CopyableId value={stringValue(row.trace_id)} /> : <span className="text-fg-subtle">-</span> },
-            { label: 'When', align: 'right', sortValue: row => Date.parse(stringValue(row.timestamp)), render: row => <span className="text-fg-muted" title={formatDateTime(stringValue(row.timestamp))}>{formatRelative(stringValue(row.timestamp))}</span> },
-          ]}
-        />
-      </Card>
-    </>
+      {/* SECTION 6: Audit Log */}
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold tracking-tight text-fg">Security & System Audit Log</h2>
+          <p className="text-xs text-fg-subtle">Audit trail for policy changes, approvals, halt operations, and trace exports.</p>
+        </div>
+
+        <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+          <DataTable
+            rows={auditLogs}
+            minWidth={720}
+            empty={
+              <div className="p-8 text-center text-xs text-fg-subtle">
+                No administrative or audit events recorded yet.
+              </div>
+            }
+            columns={[
+              {
+                label: 'Action',
+                sortValue: row => stringValue(row.action),
+                render: row => (
+                  <span className="font-mono text-xs font-medium text-fg">
+                    {stringValue(row.action)}
+                  </span>
+                ),
+              },
+              {
+                label: 'Actor',
+                sortValue: row => stringValue(row.actor),
+                render: row => <span className="text-xs text-fg-muted">{stringValue(row.actor) || 'system'}</span>,
+              },
+              {
+                label: 'Resource',
+                render: row => <span className="text-xs text-fg-muted">{stringValue(row.resource) || '-'}</span>,
+              },
+              {
+                label: 'Trace ID',
+                render: row =>
+                  row.trace_id ? (
+                    <CopyableId value={stringValue(row.trace_id)} className="text-xs font-mono" />
+                  ) : (
+                    <span className="text-xs text-fg-subtle">-</span>
+                  ),
+              },
+              {
+                label: 'Timestamp',
+                align: 'right',
+                sortValue: row => Date.parse(stringValue(row.timestamp)) || 0,
+                render: row => (
+                  <span className="whitespace-nowrap text-xs text-fg-muted" title={formatDateTime(stringValue(row.timestamp))}>
+                    {formatRelative(stringValue(row.timestamp))}
+                  </span>
+                ),
+              },
+            ]}
+          />
+        </div>
+      </section>
+    </div>
   )
 }

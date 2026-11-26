@@ -91,9 +91,9 @@ export function SpanPanel({ detail, span, onReplay }: { detail: TraceDetail; spa
         <div className="flex flex-wrap gap-1.5">
           {numeric(span.duration_ms) > 0 && <Badge outline>{formatMs(span.duration_ms)}</Badge>}
           {tokens > 0 && <Badge outline>{formatNumber(tokens)} tokens</Badge>}
-          {cost > 0 && <Badge tone="warning">{formatMoney(cost)}</Badge>}
-          {(span.model ?? model?.model) && <Badge tone="violet">{span.model ?? model?.model}</Badge>}
-          {(span.tool_name ?? tool?.tool_name) && <Badge tone="warning">{span.tool_name ?? tool?.tool_name}</Badge>}
+          {cost > 0 && <Badge outline>{formatMoney(cost)}</Badge>}
+          {(span.model ?? model?.model) && <Badge outline>{span.model ?? model?.model}</Badge>}
+          {(span.tool_name ?? tool?.tool_name) && <Badge outline>{span.tool_name ?? tool?.tool_name}</Badge>}
           {(span.retry_count ?? 0) > 0 && <Badge tone="warning">{span.retry_count} retries</Badge>}
         </div>
       </header>

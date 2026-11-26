@@ -8,17 +8,17 @@ import { formatMoney, formatNumber } from '../../utils/format'
 import { StatusDot } from '../ui/Badge'
 import { EmptyState } from '../ui/Card'
 
-const NODE_WIDTH = 208
-const NODE_HEIGHT = 64
+const NODE_WIDTH = 210
+const NODE_HEIGHT = 66
 const MAX_ROWS = 10
 const ROW_STEP = NODE_HEIGHT + 18
 const COLUMN_GAP = 96
 
 export const EDGE_STYLE: Record<SwarmEdgeKind, { color: string; dash?: string; label: string }> = {
   spawn: { color: 'var(--border-strong)', label: 'started' },
-  message: { color: 'var(--chart-2)', dash: '5 4', label: 'message' },
-  handoff: { color: 'var(--chart-3)', label: 'handoff' },
-  link: { color: 'var(--fg-subtle)', dash: '2 4', label: 'link' },
+  message: { color: 'var(--fg-muted)', dash: '5 4', label: 'message' },
+  handoff: { color: 'var(--fg-subtle)', label: 'handoff' },
+  link: { color: 'var(--border)', dash: '2 4', label: 'link' },
 }
 
 interface GraphItem {
@@ -117,8 +117,13 @@ export function SwarmGraph({ detail, view, selected, onSelect }: { detail: Swarm
           label: (
             <button
               className={cn(
-                'flex h-full w-full flex-col justify-between rounded-lg border bg-surface px-3 py-2 text-left shadow-card transition-colors',
-                selected === item.id ? 'border-accent ring-2 ring-accent/25' : item.status === 'failed' || item.failed ? 'border-danger/60' : 'border-line hover:border-line-strong',
+                'group flex h-full w-full flex-col justify-between rounded-lg border bg-surface px-3 py-2 text-left shadow-card transition-all cursor-pointer',
+                selected === item.id
+                  ? 'border-accent ring-1 ring-accent bg-surface-2'
+                  : item.status === 'failed' || item.failed
+                    ? 'border-danger/60 bg-danger-soft/5 hover:border-danger'
+                    : 'border-line hover:border-line-strong hover:bg-surface-2/60',
+                item.status === 'running' && 'ring-1 ring-accent/30',
               )}
               onClick={() => onSelect(item.id)}
             >
@@ -126,13 +131,13 @@ export function SwarmGraph({ detail, view, selected, onSelect }: { detail: Swarm
                 <StatusDot status={item.status} pulse={item.status === 'running'} />
                 <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg" title={item.name}>{item.name}</span>
                 {item.kind === 'role'
-                  ? <span className="tabular rounded bg-accent-soft px-1.5 text-[10.5px] font-semibold text-accent-text">×{formatNumber(item.instances)}</span>
-                  : <span className={cn('rounded px-1 text-[10px] font-medium uppercase', item.kind === 'agent' ? 'bg-accent-soft text-accent-text' : 'bg-surface-3 text-fg-muted')}>{item.kind}</span>}
+                  ? <span className="tabular rounded border border-line bg-surface-2 px-1.5 text-[10.5px] font-medium text-fg-muted">×{formatNumber(item.instances)}</span>
+                  : <span className={cn('rounded px-1 text-[10px] font-medium uppercase border border-line/60', item.kind === 'agent' ? 'bg-surface-2 text-fg' : 'bg-surface-3 text-fg-muted')}>{item.kind}</span>}
               </span>
               <span className="flex w-full items-center gap-2 text-[11px] text-fg-subtle">
                 <span className="tabular">{formatNumber(item.calls)} calls</span>
                 {item.cost > 0 && <span className="tabular">{formatMoney(item.cost)}</span>}
-                {item.kind === 'role' && item.failed ? <span className="tabular text-danger-text">{formatNumber(item.failed)} failed</span> : item.errors ? <span className="tabular text-danger-text">{formatNumber(item.errors)} errors</span> : null}
+                {item.kind === 'role' && item.failed ? <span className="tabular font-medium text-danger-text">{formatNumber(item.failed)} failed</span> : item.errors ? <span className="tabular font-medium text-danger-text">{formatNumber(item.errors)} errors</span> : null}
               </span>
             </button>
           ),
@@ -142,17 +147,18 @@ export function SwarmGraph({ detail, view, selected, onSelect }: { detail: Swarm
         .filter(edge => known.has(edge.source) && known.has(edge.target))
         .map((edge, index): FlowEdge => {
           const style = EDGE_STYLE[edge.kind] ?? EDGE_STYLE.link
+          const isEdgeActive = running.has(edge.target) || (edge.kind !== 'spawn' && (running.has(edge.source) || running.has(edge.target)))
           return {
             id: `${edge.kind}-${edge.source}-${edge.target}-${index}`,
             source: edge.source,
             target: edge.target,
             type: edge.kind === 'spawn' ? 'smoothstep' : 'default',
-            animated: edge.kind === 'spawn' && running.has(edge.target),
+            animated: isEdgeActive,
             label: edge.count > 1 ? `×${edge.count}` : edge.kind === 'handoff' ? 'handoff' : undefined,
             labelStyle: { fontSize: 10, fill: 'var(--fg-muted)' },
             labelBgStyle: { fill: 'var(--surface)' },
-            markerEnd: edge.kind === 'spawn' ? undefined : { type: MarkerType.ArrowClosed, color: style.color, width: 14, height: 14 },
-            style: { stroke: style.color, strokeWidth: edge.kind === 'spawn' ? 1.5 : 1.25, strokeDasharray: style.dash },
+            markerEnd: edge.kind === 'spawn' ? undefined : { type: MarkerType.ArrowClosed, color: isEdgeActive ? 'var(--fg)' : style.color, width: 14, height: 14 },
+            style: { stroke: isEdgeActive ? 'var(--fg)' : style.color, strokeWidth: edge.kind === 'spawn' ? 1.5 : 1.25, strokeDasharray: style.dash },
           }
         }),
     }

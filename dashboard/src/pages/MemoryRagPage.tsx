@@ -21,12 +21,14 @@ export function MemoryRagPage({ memoryRecords, operations, retrievals, onTrace }
   const traceId = selected && 'trace_id' in selected.row ? selected.row.trace_id : null
 
   return (
-    <>
-      <PageHeader title="Memory & RAG" description="What agents retrieved, remembered, and actually used in their answers." />
+    <div className="flex flex-col gap-4 animate-fade-in">
+      <div className="flex items-center justify-between text-xs text-fg-subtle">
+        <span>{formatNumber(retrievals.length)} retrievals · {formatNumber(operations.length)} memory operations across {new Set(memoryRecords.map(record => record.namespace)).size} namespaces</span>
+      </div>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Retrievals" icon={<Search />} value={formatNumber(retrievals.length)} />
+        <StatCard label="Retrievals" icon={<Search className="size-4" strokeWidth={1.5} />} value={formatNumber(retrievals.length)} />
         <StatCard label="Used in answer" value={retrievals.length ? formatPercent(used / retrievals.length) : '-'} tone={retrievals.length && used / retrievals.length < 0.5 ? 'warning' : 'neutral'} sub={`${used} of ${retrievals.length} retrievals`} />
-        <StatCard label="Memory operations" icon={<Database />} value={formatNumber(operations.length)} />
+        <StatCard label="Memory operations" icon={<Database className="size-4" strokeWidth={1.5} />} value={formatNumber(operations.length)} />
         <StatCard label="Stored records" value={formatNumber(memoryRecords.length)} sub={`${new Set(memoryRecords.map(record => record.namespace)).size} namespaces`} />
       </div>
 
@@ -118,6 +120,6 @@ export function MemoryRagPage({ memoryRecords, operations, retrievals, onTrace }
         {selected?.kind === 'operation' && <JsonViewer value={selected.row} label="Operation" />}
         {selected?.kind === 'record' && <JsonViewer value={selected.row} label="Record" />}
       </Drawer>
-    </>
+    </div>
   )
 }

@@ -11,10 +11,12 @@ export function PromptsPage({ prompts }: { prompts: PromptSummary[] }) {
   const scored = prompts.filter(prompt => prompt.avg_quality_score !== null)
   const maxUses = Math.max(...prompts.map(prompt => prompt.usage_count), 0)
   return (
-    <>
-      <PageHeader title="Prompts" description="Every distinct prompt version your agents sent, with usage, cost, and quality." />
+    <div className="flex flex-col gap-4 animate-fade-in">
+      <div className="flex items-center justify-between text-xs text-fg-subtle">
+        <span>{formatNumber(prompts.length)} prompt versions across {new Set(prompts.map(prompt => prompt.prompt_name)).size} prompts · {uses} total uses</span>
+      </div>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Prompt versions" icon={<Code2 />} value={formatNumber(prompts.length)} sub={`${new Set(prompts.map(prompt => prompt.prompt_name)).size} prompt names`} />
+        <StatCard label="Prompt versions" icon={<Code2 className="size-4" strokeWidth={1.5} />} value={formatNumber(prompts.length)} sub={`${new Set(prompts.map(prompt => prompt.prompt_name)).size} prompt names`} />
         <StatCard label="Uses" value={formatNumber(uses)} />
         <StatCard label="Owners" value={formatNumber(new Set(prompts.map(prompt => prompt.owner)).size)} />
         <StatCard label="Avg quality" value={scored.length ? formatPercent(scored.reduce((sum, prompt) => sum + numeric(prompt.avg_quality_score), 0) / scored.length) : '-'} sub={`${scored.length} versions scored`} />
@@ -37,6 +39,6 @@ export function PromptsPage({ prompts }: { prompts: PromptSummary[] }) {
           ]}
         />
       </Card>
-    </>
+    </div>
   )
 }
