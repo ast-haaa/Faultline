@@ -1,4 +1,4 @@
-# AgentMesh Documentation
+# Faultline Documentation
 
 | Document | What it covers |
 |---|---|
@@ -37,9 +37,9 @@
 
 ---
 
-**New to AgentMesh?** Start here:
+**New to Faultline?** Start here:
 
-1. `README.md` (project root) — what AgentMesh is and a 2-minute quickstart
+1. `README.md` (project root) — what Faultline is and a 2-minute quickstart
 2. `HOW_IT_WORKS.md` (project root) — full walkthrough with architecture diagrams
 3. `Setup.md` (project root) — detailed setup for every provider and environment
 

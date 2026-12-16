@@ -1,6 +1,6 @@
-// Trace a small agent with the AgentMesh TypeScript SDK.
+// Trace a small agent with the Faultline TypeScript SDK (agentmesh-sdk).
 //
-//   agentmesh dashboard                 # in another terminal (pip install agentmesh-ai)
+//   faultline dashboard                 # in another terminal
 //   node examples/quickstart.mjs
 //
 // Then open http://127.0.0.1:8787 -> Trace Explorer or Sessions.

@@ -9,7 +9,7 @@ A tool is a typed Python function that an agent can call during a task. Every ca
 Use the `@tool` decorator to register a function as a tool. You provide a name, description, and JSON-schema for the arguments.
 
 ```python
-from agentmesh import tool, PermissionLevel
+from faultline import tool, PermissionLevel
 
 @tool(
     name="read_file",
@@ -39,7 +39,7 @@ Every tool declares one permission level. An agent must hold that level in its `
 | `SENSITIVE` | Side-effectful actions — emails, webhooks, deletions, payments |
 
 ```python
-from agentmesh import Agent, PermissionLevel
+from faultline import Agent, PermissionLevel
 
 agent = Agent(
     name="analyst",
@@ -58,7 +58,7 @@ If an agent tries to call a tool whose permission level it doesn't hold, the cal
 ## Registering Tools
 
 ```python
-from agentmesh import ToolRegistry
+from faultline import ToolRegistry
 
 registry = ToolRegistry([read_file, write_csv, send_email])
 
@@ -133,7 +133,7 @@ Open **Tools** in the dashboard to see:
 ## Tool Call in a Workflow Step
 
 ```python
-from agentmesh import Task, ToolCallRequest
+from faultline import Task, ToolCallRequest
 
 task = Task(
     "Fetch and summarise the homepage",

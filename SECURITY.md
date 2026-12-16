@@ -1,6 +1,6 @@
 # Security Policy
 
-AgentMesh is `v0.5.0` — an alpha for local development, evaluation, and single-team self-hosting. It is not yet a hardened multi-tenant platform.
+Faultline is `v0.5.0` — an alpha for local development, evaluation, and single-team self-hosting. It is not yet a hardened multi-tenant platform.
 
 ---
 
@@ -20,15 +20,15 @@ AgentMesh is `v0.5.0` — an alpha for local development, evaluation, and single
 
 Report vulnerabilities privately using one of these methods:
 
-1. **GitHub Security Advisories (preferred)** — click **"Report a vulnerability"** on the [Security tab](https://github.com/raghuece455/AgentMesh/security/advisories/new) of this repository. GitHub keeps the report private until a fix is released.
+1. **GitHub Security Advisories (preferred)** — click **"Report a vulnerability"** on the [Security tab](https://github.com/ast-haaa/Faultline/security/advisories/new) of this repository. GitHub keeps the report private until a fix is released.
 
-2. **Email** — send details to **raghuece455@gmail.com** with the subject line `[AgentMesh Security] <brief description>`.
+2. **Email** — send details to the maintainers (upstream contact `raghuece455@gmail.com`) with the subject line `[Faultline Security] <brief description>`.
 
 ### What to include
 
 - A description of the vulnerability and its potential impact
 - Steps to reproduce (minimal script or trace export if applicable)
-- Affected version (`agentmesh version`)
+- Affected version (`faultline version`)
 - Your environment (OS, Python version, provider)
 - Any suggested fix or mitigation you have in mind
 
@@ -49,7 +49,7 @@ If a vulnerability is particularly severe, a patch release will be issued ahead 
 
 ## Disclosure Policy
 
-AgentMesh follows **coordinated disclosure**:
+Faultline follows **coordinated disclosure**:
 
 1. You report privately.
 2. We confirm and reproduce the issue.
@@ -63,11 +63,11 @@ We ask that you give us a reasonable window (typically 30 days) before any publi
 
 ## What Is In Scope
 
-- Vulnerabilities in the AgentMesh Python package (`src/agentmesh/`), including the tracing SDK and client instrumentation
+- Vulnerabilities in the Faultline Python package (`src/faultline/`, `src/agentmesh/`), including the tracing SDK and client instrumentation
 - The OTLP receiver (`POST /v1/traces`): parsing, decompression, or resource-exhaustion issues
-- The MCP server (`agentmesh mcp`)
-- Secret or prompt-content leakage through traces, exports, logs, or when `AGENTMESH_CAPTURE_CONTENT=false`
-- Authentication bypass in API key mode (`AGENTMESH_AUTH_MODE=api_key`)
+- The MCP server (`faultline mcp`)
+- Secret or prompt-content leakage through traces, exports, logs, or when `FAULTLINE_CAPTURE_CONTENT=false`
+- Authentication bypass in API key mode (`FAULTLINE_AUTH_MODE=api_key`)
 - Permission escalation — an agent calling a tool above its declared permission level
 - SQL injection or data corruption through the SQLite or PostgreSQL store
 - Arbitrary code execution through tool sandboxing
@@ -76,7 +76,7 @@ We ask that you give us a reasonable window (typically 30 days) before any publi
 ## What Is Out of Scope
 
 - Vulnerabilities in third-party dependencies (report directly to the dependency maintainer)
-- Issues that require physical access to the machine running AgentMesh
+- Issues that require physical access to the machine running Faultline
 - Social engineering attacks against maintainers
 - Issues in the demo seed data that have no real-world impact
 - The dashboard running without TLS on localhost (by design for local development — do not expose it to the public internet without a reverse proxy)
@@ -90,10 +90,10 @@ We ask that you give us a reasonable window (typically 30 days) before any publi
 | Feature | Detail |
 |---|---|
 | Secret redaction | API keys, tokens, passwords, private keys, AWS credentials, database URLs, cookies, and auth headers are redacted before any trace data is persisted or exported |
-| API key auth | `AGENTMESH_AUTH_MODE=api_key` requires `Authorization: Bearer <key>` (or `X-AgentMesh-Api-Key`) for the dashboard API, the live event stream, and `/v1/traces`; keys are compared in constant time. The dashboard prompts for the key and keeps it in the browser's local storage |
-| Content capture controls | `AGENTMESH_CAPTURE_CONTENT=false` (server) or `agentmesh.init(capture_content=False)` (SDK) keeps prompts, completions, tool arguments/results, and retrieval queries out of storage |
-| Ingestion limits | `/v1/traces` rejects bodies larger than `AGENTMESH_MAX_OTLP_BYTES` (32 MiB by default) before and after decompression |
-| Retention | `agentmesh traces prune --older-than 30d` deletes old traces and their spans, calls, events, and scores |
+| API key auth | `FAULTLINE_AUTH_MODE=api_key` requires `Authorization: Bearer <key>` (or `X-Faultline-Api-Key` / `X-AgentMesh-Api-Key`) for the dashboard API, the live event stream, and `/v1/traces`; keys are compared in constant time. The dashboard prompts for the key and keeps it in the browser's local storage |
+| Content capture controls | `FAULTLINE_CAPTURE_CONTENT=false` (server) or `faultline.init(capture_content=False)` (SDK) keeps prompts, completions, tool arguments/results, and retrieval queries out of storage |
+| Ingestion limits | `/v1/traces` rejects bodies larger than `FAULTLINE_MAX_OTLP_BYTES` (32 MiB by default) before and after decompression |
+| Retention | `faultline traces prune --older-than 30d` deletes old traces and their spans, calls, events, and scores |
 | Safe Docker default | `docker-compose.yml` publishes the port on `127.0.0.1` only |
 | Alert webhooks | http(s) only, no redirects, URLs and secrets masked in the API and dashboard, optional HMAC-SHA256 signatures |
 | Tool permission levels | `READ`, `WRITE`, `EXECUTE`, `SENSITIVE` — agents are blocked from calling tools above their granted level |

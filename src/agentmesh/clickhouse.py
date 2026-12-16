@@ -37,13 +37,16 @@ VERSION_DDL = f"{VERSION_COLUMN} DateTime64(3) default now64(3)"
 TYPES = {"text": "String", "integer": "Int64", "real": "Float64", "blob": "String"}
 
 _CREATE = re.compile(r"^\s*create\s+table\s+(?:if\s+not\s+exists\s+)?[\"`]?(\w+)[\"`]?\s*\((.*)\)\s*$", re.S | re.I)
-_TABLE_CONSTRAINT = re.compile(r"^\s*(primary\s+key|unique|foreign\s+key|check)\b", re.I)
-_PRIMARY_KEY_CLAUSE = re.compile(r"^\s*primary\s+key\s*\((.*)\)\s*$", re.S | re.I)
+_TABLE_CONSTRAINT = re.compile(r"^\s*(?:constraint\s+\S+\s+)?(primary\s+key|unique|foreign\s+key|check)\b", re.I)
+_PRIMARY_KEY_CLAUSE = re.compile(r"^\s*(?:constraint\s+\S+\s+)?primary\s+key\s*\((.*)\)\s*$", re.S | re.I)
 _INLINE_PK = re.compile(r"\s+primary\s+key\b", re.I)
 _AUTOINCREMENT = re.compile(r"\bautoincrement\b", re.I)
 _NOT_NULL = re.compile(r"\s+not\s+null\b", re.I)
 _UNIQUE = re.compile(r"\s+unique\b", re.I)
-_REFERENCES = re.compile(r"\s+references\s+\w+\s*\([^)]*\)", re.I)
+_REFERENCES = re.compile(
+    r"\s+references\s+\w+\s*\([^)]*\)(?:\s+on\s+(?:delete|update)\s+(?:set\s+null|set\s+default|no\s+action|cascade|restrict))*",
+    re.I,
+)
 _DEFAULT = re.compile(r"\s+default\s+(.+?)\s*$", re.I)
 
 

@@ -1,19 +1,19 @@
 # Dashboard
 
-The AgentMesh local dashboard is a production-oriented debugging console. Every page is built around a real use case: diagnosing a failure, understanding cost, reviewing an approval, or replaying a broken run.
+The Faultline local dashboard is a production-oriented debugging console. Every page is built around a real use case: diagnosing a failure, understanding cost, reviewing an approval, or replaying a broken run.
 
 ---
 
 ## Starting the Dashboard
 
 ```bash
-agentmesh dashboard
+faultline dashboard
 ```
 
 Or with explicit host and port:
 
 ```bash
-agentmesh dashboard --host 127.0.0.1 --port 8787
+faultline dashboard --host 127.0.0.1 --port 8787
 ```
 
 Open [http://127.0.0.1:8787](http://127.0.0.1:8787) in your browser.
@@ -25,7 +25,7 @@ Open [http://127.0.0.1:8787](http://127.0.0.1:8787) in your browser.
 To explore the dashboard with realistic data before running your own workflows:
 
 ```bash
-agentmesh demo seed --reset
+faultline demo seed --reset
 ```
 
 This populates the database with a set of pre-built traces covering successful runs, failures, retries, RAG retrievals, and approval events.
@@ -67,7 +67,7 @@ Filters are kept in the address bar (`/?page=traces&status=failed&workflow=suppo
 Opening a trace shows:
 
 - A header with status, source, tags, session (click to open Sessions), and user; **Previous / Next** buttons step through the list
-- **Add to dataset**, **Compare**, **Export** (AgentMesh JSON or OpenTelemetry JSON), and **Replay**
+- **Add to dataset**, **Compare**, **Export** (Faultline JSON or OpenTelemetry JSON), and **Replay**
 - A stat strip: duration, spans, LLM calls, tool calls, tokens, cost, failed spans
 - **Insights** — the first failure and the path that led to it, tool-call loops, repeated identical prompts, context-window growth, prompt-cache hit rate, and slow or costly spans; click a finding to jump to its span. Thumbs up/down records user feedback as a score.
 - **Timeline** — the span tree and waterfall in one view: spans indented under their parents with collapsible branches, kind icons (agent, LLM, tool, retrieval, memory), and bars on the trace's time axis with duration and cost. Instant events appear as markers. **Find spans** filters by name, event, agent, model, tool, or error (keeping each match's parents for context), **Errors only** shows failed spans, and **Expand all / Collapse all** work on the whole tree.
@@ -102,7 +102,7 @@ Answers: *how did this conversation go, turn by turn?*
 - Session totals for turns, failed turns, tokens, cost, and time
 - **Open trace** on any turn to debug it
 
-Sessions come from `agentmesh.trace(session_id=...)` in the SDK or the `gen_ai.conversation.id` / `session.id` attribute on OpenTelemetry spans.
+Sessions come from `faultline.trace(session_id=...)` in the SDK or the `gen_ai.conversation.id` / `session.id` attribute on OpenTelemetry spans.
 
 ### Datasets
 
@@ -128,7 +128,7 @@ Answers: *is anything on fire right now?*
 - Each rule's menu can enable or disable it, send a test notification, or delete it; **Check now** evaluates every rule immediately
 - Recent notifications with delivery status
 
-Links in the form `/?trace=<trace_id>` open a trace directly (alert notifications use them when `AGENTMESH_PUBLIC_URL` is set), `/?page=swarms&swarm=<id>` opens a swarm from a swarm alert, and `/?page=datasets&experiment=<id>` opens an experiment. See [alerts.md](alerts.md).
+Links in the form `/?trace=<trace_id>` open a trace directly (alert notifications use them when `FAULTLINE_PUBLIC_URL` or `AGENTMESH_PUBLIC_URL` is set), `/?page=swarms&swarm=<id>` opens a swarm from a swarm alert, and `/?page=datasets&experiment=<id>` opens an experiment. See [alerts.md](alerts.md).
 
 ### Workflows
 
@@ -181,7 +181,7 @@ Answers: *what did my agents reach, and what data did they touch?*
 - Filter by Network or Data, search by host or resource, and select one to see each access, the agent behind it, and a link to its trace
 - A trace shows a **Reached** card; a swarm has an **Access** tab
 
-Records come from HTTP span attributes, URLs in tool calls, retrievals, memory operations, and `agentmesh.record_access(...)`. A policy rule with `host` blocks calls to anything off an allowlist. See [access.md](access.md).
+Records come from HTTP span attributes, URLs in tool calls, retrievals, memory operations, and `faultline.record_access(...)`. A policy rule with `host` blocks calls to anything off an allowlist. See [access.md](access.md).
 
 ### Memory & RAG
 
@@ -224,7 +224,7 @@ Answers: *what did the recorded run actually do?*
 - The replay result: counts of model outputs, tool calls, prompts, and agent events, and the full result as JSON
 - Checkpoints you can resume from
 
-To change memory at a checkpoint and continue from there, use the CLI: `agentmesh checkpoints patch-memory <checkpoint_id> --set '{...}'` (see [replay.md](replay.md)).
+To change memory at a checkpoint and continue from there, use the CLI: `faultline checkpoints patch-memory <checkpoint_id> --set '{...}'` (see [replay.md](replay.md)).
 
 ### Connect
 
@@ -260,7 +260,7 @@ cd dashboard
 npm ci
 npm run build
 cd ..
-agentmesh dashboard
+faultline dashboard
 ```
 
 ---
@@ -268,8 +268,8 @@ agentmesh dashboard
 ## Generating Screenshots
 
 ```bash
-agentmesh demo seed --reset
-agentmesh dashboard &       # start the server
+faultline demo seed --reset
+faultline dashboard &       # start the server
 cd dashboard
 npm run screenshots
 ```
@@ -291,7 +291,7 @@ WS  /ws/events           (for other clients)
 
 ## Using the Dashboard with API-Key Auth
 
-When the server runs with `AGENTMESH_AUTH_MODE=api_key`, the dashboard shows an **API key required** prompt on first load. The key is kept in that browser's local storage and sent with every API call and the live event stream. Change or forget it under **Settings → API access**.
+When the server runs with `FAULTLINE_AUTH_MODE=api_key`, the dashboard shows an **API key required** prompt on first load. The key is kept in that browser's local storage and sent with every API call and the live event stream. Change or forget it under **Settings → API access**.
 
 ---
 

@@ -49,7 +49,7 @@ export function AddToDataset({ traceId, onDone }: { traceId: string; onDone: (me
 
   return (
     <>
-      <Button icon={<DatabaseZap />} onClick={() => setOpen(true)}>Add to dataset</Button>
+      <Button size="sm" icon={<DatabaseZap />} onClick={() => setOpen(true)}>Add to dataset</Button>
       <Drawer
         open={open}
         onClose={() => setOpen(false)}
@@ -70,17 +70,17 @@ export function AddToDataset({ traceId, onDone }: { traceId: string; onDone: (me
             </datalist>
           </Field>
           {datasets.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {datasets.slice(0, 8).map(dataset => (
-                <button type="button" key={dataset.dataset_id} className={`h-7 rounded-md border px-2 text-xs ${dataset.name === name ? 'border-accent bg-accent-soft text-accent-text' : 'border-line text-fg-muted hover:border-line-strong hover:text-fg'}`} onClick={() => setName(dataset.name)}>
-                  {dataset.name} <span className="text-fg-subtle">{dataset.item_count}</span>
+                <button type="button" key={dataset.dataset_id} className={`h-7.5 cursor-pointer rounded-md border px-2.5 text-[12.5px] transition-colors ${dataset.name === name ? 'border-accent bg-accent-soft text-accent-text' : 'border-line text-fg-muted hover:border-line-strong hover:text-fg'}`} onClick={() => setName(dataset.name)}>
+                  {dataset.name} <span className="ml-1 text-fg-subtle">{dataset.item_count}</span>
                 </button>
               ))}
             </div>
           )}
-          <div className="rounded-lg border border-line p-3">
-            <Switch checked={useOutput} onChange={setUseOutput} label="Use the recorded output as the expected answer" />
-            <p className="mt-1.5 pl-10 text-xs text-fg-subtle">Turn this off to save only the input, for example when this run's answer was wrong.</p>
+          <div className="rounded-xl border border-line bg-surface-2/40 p-4">
+            <Switch checked={useOutput} onChange={setUseOutput} label="Use recorded output as the expected answer" />
+            <p className="mt-1.5 pl-12.5 text-[12.5px] text-fg-subtle">Disable to save only the input when this run produced an incorrect response.</p>
           </div>
           {error && <p className="text-[13px] text-danger-text">{error}</p>}
         </form>

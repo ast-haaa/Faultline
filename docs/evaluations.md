@@ -1,6 +1,6 @@
 # Evaluations and Scores
 
-An **evaluation** (or **score**) is a quality judgment attached to a trace or a span: user feedback, an automated check, an LLM-as-judge verdict, or a reviewer's label. AgentMesh stores them next to the trace, shows them on the trace, in its session, and on the **Evaluations** page, and aggregates them per experiment.
+An **evaluation** (or **score**) is a quality judgment attached to a trace or a span: user feedback, an automated check, an LLM-as-judge verdict, or a reviewer's label. Faultline stores them next to the trace, shows them on the trace, in its session, and on the **Evaluations** page, and aggregates them per experiment.
 
 - To **run evaluators** over a dataset or over recorded traces, see [datasets-and-experiments.md](datasets-and-experiments.md).
 - This page covers the score record, every way to create one, and how to query them.
@@ -27,10 +27,10 @@ An **evaluation** (or **score**) is a quality judgment attached to a trace or a 
 
 | Source | How |
 |---|---|
-| Python SDK | `agentmesh.score("helpfulness", 0.8, comment="...")` inside a trace, or pass `trace_id=` later |
+| Python SDK | `faultline.score("helpfulness", 0.8, comment="...")` inside a trace, or pass `trace_id=` later |
 | TypeScript SDK | `score("helpfulness", 0.8, { comment: "..." })` or `span.score(...)` |
 | Experiments | Every evaluator result in `run_experiment` / `runExperiment` is attached to the item's trace (`source="experiment"`) |
-| Online evaluation | `agentmesh.evaluate_traces([...evaluators], store=store)` scores recorded traces (`source="evaluator"`) |
+| Online evaluation | `faultline.evaluate_traces([...evaluators], store=store)` scores recorded traces (`source="evaluator"`) |
 | REST API | `POST /api/scores {"trace_id": "...", "name": "thumbs", "value": true, "passed": true, "comment": "..."}` |
 | Dashboard | Thumbs up/down on the Insights & Scores panel |
 | OpenTelemetry | `gen_ai.evaluation.result` span events (`gen_ai.evaluation.name`, `gen_ai.evaluation.score.value`, `...score.label`, `...explanation`) |
@@ -39,16 +39,16 @@ An **evaluation** (or **score**) is a quality judgment attached to a trace or a 
 Values can be numbers, booleans, or labels. Booleans become `value` 1/0 with `passed` set.
 
 ```python
-import agentmesh
+import faultline
 
-agentmesh.init()
+faultline.init()
 
-with agentmesh.trace("support-turn", session_id="chat-42") as root:
+with faultline.trace("support-turn", session_id="chat-42") as root:
     answer = support_agent("Where is my order?")
-    agentmesh.score("resolved", True)
+    faultline.score("resolved", True)
 
 # Later, e.g. from a feedback webhook:
-agentmesh.score("user_rating", 4, trace_id=root.trace_id, label="helpful", source="feedback")
+faultline.score("user_rating", 4, trace_id=root.trace_id, label="helpful", source="feedback")
 ```
 
 ---
@@ -79,7 +79,7 @@ The summary's task-success average only includes values between 0 and 1, and the
 
 ## Runtime evaluators
 
-The AgentMesh runtime also ships `ContainsEvaluator` and `RunComparator` (`agentmesh.evaluation`) for simple checks inside workflows, and `POST /api/evaluations/run` records an evaluation with an explicit payload. For new code, prefer the evaluators in `agentmesh.evaluators` (`ExactMatch`, `Contains`, `RegexMatch`, `JSONValid`, `Similarity`, `LLMJudge`, `@evaluator`), which work with experiments and online evaluation.
+The Faultline runtime also ships `ContainsEvaluator` and `RunComparator` (`faultline.evaluation`) for simple checks inside workflows, and `POST /api/evaluations/run` records an evaluation with an explicit payload. For new code, prefer the evaluators in `agentmesh.evaluators` / `faultline` (`ExactMatch`, `Contains`, `RegexMatch`, `JSONValid`, `Similarity`, `LLMJudge`, `@evaluator`), which work with experiments and online evaluation.
 
 ---
 

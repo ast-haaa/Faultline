@@ -1,16 +1,16 @@
 {
   "name": "agentmesh-sdk",
   "version": "0.5.0",
-  "description": "Trace, score, and evaluate AI agents in TypeScript/JavaScript. Sends OpenTelemetry (OTLP/JSON) traces to AgentMesh, the open-source agent observability platform.",
+  "description": "Trace, score, and evaluate AI agents in TypeScript/JavaScript. Sends OpenTelemetry (OTLP/JSON) traces to Faultline, the open-source agent observability platform (compatible with upstream AgentMesh).",
   "license": "MIT",
   "author": "Raghu Juluri",
-  "homepage": "https://github.com/raghuece455/AgentMesh/tree/main/sdks/typescript#readme",
+  "homepage": "https://github.com/ast-haaa/Faultline/tree/main/sdks/typescript#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/raghuece455/AgentMesh.git",
+    "url": "git+https://github.com/ast-haaa/Faultline.git",
     "directory": "sdks/typescript"
   },
-  "bugs": "https://github.com/raghuece455/AgentMesh/issues",
+  "bugs": "https://github.com/ast-haaa/Faultline/issues",
   "keywords": [
     "agents",
     "ai",
@@ -53,7 +53,7 @@
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "0.125.0",
-    "@types/node": "20.19.43",
+    "@types/node": "^20.19.43",
     "openai": "7.15.0",
     "typescript": "5.9.3"
   }

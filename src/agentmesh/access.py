@@ -33,9 +33,11 @@ from collections.abc import Iterable
 from typing import Any
 from urllib.parse import urlparse
 
+from agentmesh.tenant import current_workspace_id
 from agentmesh.types import JsonObject
 
 ACCESS_EVENT = "agentmesh.resource.access"
+ACCESS_EVENTS = {"faultline.resource.access", ACCESS_EVENT}
 KINDS = ("network", "retrieval", "memory", "db", "file", "api", "other")
 OPERATIONS = ("call", "read", "write", "delete")
 MAX_RECORDS_PER_SPAN = 20
@@ -47,7 +49,8 @@ _HOST_ATTRIBUTES = ("url.full", "http.url", "server.address", "net.peer.name", "
 ACCESS_SCHEMA = [
     """
     create table if not exists resource_access (
-      access_id text primary key,
+      workspace_id text not null default 'default',
+      access_id text not null,
       trace_id text not null,
       span_id text,
       agent text,
@@ -57,12 +60,13 @@ ACCESS_SCHEMA = [
       target text not null,
       detail text,
       status text,
-      created_at text not null
+      created_at text not null,
+      primary key (workspace_id, access_id)
     )
     """,
-    "create index if not exists idx_resource_access_target on resource_access(kind, target, created_at)",
-    "create index if not exists idx_resource_access_trace on resource_access(trace_id, created_at)",
-    "create index if not exists idx_resource_access_created on resource_access(created_at)",
+    "create index if not exists idx_resource_access_ws_target on resource_access(workspace_id, kind, target, created_at)",
+    "create index if not exists idx_resource_access_ws_trace on resource_access(workspace_id, trace_id, created_at)",
+    "create index if not exists idx_resource_access_ws_created on resource_access(workspace_id, created_at)",
 ]
 
 
@@ -171,29 +175,31 @@ def records_for(item: Any, capture_content: bool = True) -> list[JsonObject]:
         if attrs.get(key):
             add("file", "read", attrs[key], None)
     for event in span.events:
-        if event.get("name") != ACCESS_EVENT:
+        if event.get("name") not in ACCESS_EVENTS:
             continue
         event_attrs = event.get("attributes") or {}
-        kind = _str(event_attrs.get("agentmesh.access.kind")) or "other"
+        kind = _str(event_attrs.get("faultline.access.kind") or event_attrs.get("agentmesh.access.kind")) or "other"
         add(
             kind if kind in KINDS else "other",
-            _str(event_attrs.get("agentmesh.access.operation")) or "read",
-            event_attrs.get("agentmesh.access.target"),
-            event_attrs.get("agentmesh.access.detail"),
+            _str(event_attrs.get("faultline.access.operation") or event_attrs.get("agentmesh.access.operation")) or "read",
+            event_attrs.get("faultline.access.target") or event_attrs.get("agentmesh.access.target"),
+            event_attrs.get("faultline.access.detail") if "faultline.access.detail" in event_attrs else event_attrs.get("agentmesh.access.detail"),
         )
     return records
 
 
 def write_access(conn: sqlite3.Connection, item: Any, capture_content: bool = True) -> None:
+    ws = current_workspace_id()
     span = item.span
     for position, record in enumerate(records_for(item, capture_content)):
         conn.execute(
             """
             insert or ignore into resource_access
-            (access_id, trace_id, span_id, agent, service, kind, operation, target, detail, status, created_at)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (workspace_id, access_id, trace_id, span_id, agent, service, kind, operation, target, detail, status, created_at)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                ws,
                 f"access_{span.span_id}_{position}",
                 span.trace_id,
                 span.span_id,
@@ -239,8 +245,9 @@ def list_access(
     exact: bool = False,
 ) -> list[JsonObject]:
     """Individual accesses. ``target`` is a substring search unless ``exact`` is set."""
-    clauses: list[str] = []
-    params: list[Any] = []
+    ws = current_workspace_id()
+    clauses: list[str] = ["workspace_id = ?"]
+    params: list[Any] = [ws]
     for column, value in (("kind", kind), ("trace_id", trace_id), ("agent", agent)):
         if value:
             clauses.append(f"{column} = ?")
@@ -251,7 +258,7 @@ def list_access(
     if since:
         clauses.append("created_at >= ?")
         params.append(since)
-    where = f"where {' and '.join(clauses)}" if clauses else ""
+    where = f"where {' and '.join(clauses)}"
     rows = conn.execute(
         f"select * from resource_access {where} order by created_at desc limit ?",
         (*params, max(min(int(limit), 1000), 1)),
@@ -261,14 +268,16 @@ def list_access(
 
 def access_summary(conn: sqlite3.Connection, since: str | None = None, limit: int = 100, kind: str | None = None) -> list[JsonObject]:
     """Every destination and resource agents touched, most used first."""
-    clauses, params = [], []
+    ws = current_workspace_id()
+    clauses: list[str] = ["workspace_id = ?"]
+    params: list[Any] = [ws]
     if since:
         clauses.append("created_at >= ?")
         params.append(since)
     if kind:
         clauses.append("kind = ?")
         params.append(kind)
-    where = f"where {' and '.join(clauses)}" if clauses else ""
+    where = f"where {' and '.join(clauses)}"
     rows = conn.execute(
         f"""
         select kind, target,
@@ -288,7 +297,6 @@ def access_summary(conn: sqlite3.Connection, since: str | None = None, limit: in
     summary = [dict(row) for row in rows]
     if not summary:
         return []
-    # "First seen in this window" is what makes a destination worth a second look.
     if since:
         targets = [entry["target"] for entry in summary]
         earlier: set[tuple[str, str]] = set()
@@ -298,8 +306,8 @@ def access_summary(conn: sqlite3.Connection, since: str | None = None, limit: in
             earlier.update(
                 (row["kind"], row["target"])
                 for row in conn.execute(
-                    f"select distinct kind, target from resource_access where created_at < ? and target in ({marks})",
-                    (since, *chunk),
+                    f"select distinct kind, target from resource_access where workspace_id = ? and created_at < ? and target in ({marks})",
+                    (ws, since, *chunk),
                 ).fetchall()
             )
         for entry in summary:
@@ -312,11 +320,12 @@ def access_summary(conn: sqlite3.Connection, since: str | None = None, limit: in
 
 def access_for_traces(conn: sqlite3.Connection, trace_ids: Iterable[str], limit: int = 500) -> list[JsonObject]:
     """Destinations and resources touched by a set of traces (one swarm, say), grouped."""
+    ws = current_workspace_id()
     ids = list(trace_ids)
     if not ids:
         return []
     grouped: dict[tuple[str, str], JsonObject] = {}
-    for start in range(0, len(ids), CHUNK):  # a swarm can have more traces than SQLite allows variables
+    for start in range(0, len(ids), CHUNK):
         chunk = ids[start : start + CHUNK]
         marks = ", ".join("?" for _ in chunk)
         for row in conn.execute(
@@ -324,10 +333,10 @@ def access_for_traces(conn: sqlite3.Connection, trace_ids: Iterable[str], limit:
             select kind, target, count(*) as calls, count(distinct agent) as agents,
               sum(case when status = 'failed' then 1 else 0 end) as errors,
               min(created_at) as first_seen, max(created_at) as last_seen
-            from resource_access where trace_id in ({marks})
+            from resource_access where workspace_id = ? and trace_id in ({marks})
             group by kind, target
             """,
-            chunk,
+            (ws, *chunk),
         ).fetchall():
             key = (row["kind"], row["target"])
             entry = grouped.get(key)
@@ -335,7 +344,7 @@ def access_for_traces(conn: sqlite3.Connection, trace_ids: Iterable[str], limit:
                 grouped[key] = dict(row)
                 continue
             entry["calls"] += row["calls"]
-            entry["agents"] = max(entry["agents"], row["agents"])  # distinct agents cannot be summed across chunks
+            entry["agents"] = max(entry["agents"], row["agents"])
             entry["errors"] += row["errors"]
             entry["first_seen"] = min(entry["first_seen"], row["first_seen"])
             entry["last_seen"] = max(entry["last_seen"], row["last_seen"])

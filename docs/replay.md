@@ -6,7 +6,7 @@ Replay lets you re-examine any past workflow run without calling a live API. You
 
 ## How Replay Works
 
-When a workflow runs, AgentMesh saves:
+When a workflow runs, Faultline saves:
 - The full prompt sent to the model at each step
 - The model's response
 - Every tool call (inputs and outputs)
@@ -31,12 +31,11 @@ Replay uses this recorded data to reconstruct the run without making new API cal
 Replays the exact recorded prompts and model outputs. Ideal for debugging — you get the same run every time.
 
 ```bash
-agentmesh replay <trace_id> --mode deterministic
+faultline replay <trace_id> --mode deterministic
 ```
 
 ```python
-from agentmesh import SQLiteStore
-from agentmesh.replay import ReplayEngine
+from faultline import ReplayEngine, SQLiteStore
 
 store  = SQLiteStore()
 engine = ReplayEngine(store)
@@ -53,7 +52,7 @@ print(result["events"])     # all replayed events
 Replays with mock outputs — useful for testing how your pipeline handles different model responses without calling an API.
 
 ```bash
-agentmesh replay <trace_id> --mode simulated
+faultline replay <trace_id> --mode simulated
 ```
 
 ---
@@ -63,7 +62,7 @@ agentmesh replay <trace_id> --mode simulated
 Sends the same recorded prompts to the live model. Use this to verify whether a prompt fix or a new model version changes the outcome. **This makes real API calls and may incur cost.**
 
 ```bash
-agentmesh replay <trace_id> --mode live --allow-side-effects
+faultline replay <trace_id> --mode live --allow-side-effects
 ```
 
 The `--allow-side-effects` flag is required to prevent accidental live tool calls. Without it, tools are mocked even in live mode.
@@ -75,7 +74,7 @@ The `--allow-side-effects` flag is required to prevent accidental live tool call
 Start replay from the middle of a run. Steps before the selected span use recorded outputs; steps from that span onward are replayed.
 
 ```bash
-agentmesh replay <trace_id> --from-span <span_id> --mode deterministic
+faultline replay <trace_id> --from-span <span_id> --mode deterministic
 ```
 
 ---
@@ -87,19 +86,19 @@ Checkpoints capture the full workflow state (memory + completed step outputs) af
 ### List Checkpoints
 
 ```bash
-agentmesh checkpoints list <trace_id>
+faultline checkpoints list <trace_id>
 ```
 
 ### Inspect a Checkpoint
 
 ```bash
-agentmesh checkpoints show <checkpoint_id>
+faultline checkpoints show <checkpoint_id>
 ```
 
 ### Patch Memory at a Checkpoint
 
 ```bash
-agentmesh checkpoints patch-memory <checkpoint_id> \
+faultline checkpoints patch-memory <checkpoint_id> \
   --set '{"topic": "different value", "max_results": 10}'
 ```
 
@@ -123,8 +122,7 @@ Open the **Replay Studio** page to:
 
 ```python
 import asyncio
-from agentmesh import SQLiteStore
-from agentmesh.replay import ReplayEngine
+from faultline import ReplayEngine, SQLiteStore
 
 async def main():
     store  = SQLiteStore()

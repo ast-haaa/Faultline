@@ -2,6 +2,7 @@ import {
   Background,
   BackgroundVariant,
   MarkerType,
+  MiniMap,
   Position,
   ReactFlow,
   ReactFlowProvider,
@@ -13,10 +14,11 @@ import '@xyflow/react/dist/style.css'
 import {
   Bookmark,
   Bot,
-  Cpu,
   Database,
+  Focus,
   GitBranch,
   GitFork,
+  Map as MapIcon,
   Maximize2,
   Minimize2,
   Minus,
@@ -27,10 +29,11 @@ import {
   Search,
   Sparkles,
   Wrench,
+  X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '../../lib/utils'
-import type { WorkflowGraph } from '../../types'
+import type { SpanRecord, TraceDetail, WorkflowGraph } from '../../types'
 import { formatCompact, formatMoney, formatMs, numeric } from '../../utils/format'
 import { StatusDot } from '../ui/Badge'
 import { Button } from '../ui/Button'
@@ -38,15 +41,40 @@ import { EmptyState } from '../ui/Card'
 
 type GraphNode = WorkflowGraph['nodes'][number]
 
-const NODE_WIDTH = 236
-const NODE_HEIGHT = 78
-const ROW_STEP = NODE_HEIGHT + 24 // 102px
-const COLUMN_GAP = 96
+export function traceDetailToWorkflowGraph(detail: TraceDetail): WorkflowGraph {
+  const spans = detail.spans ?? []
+  const byId = new Map<string, SpanRecord>(spans.map(s => [s.span_id, s]))
+  const nodes: GraphNode[] = spans.map(span => ({
+    id: span.span_id,
+    name: span.name ?? span.task_name ?? span.tool_name ?? span.model ?? span.event_type,
+    type: span.span_kind ?? span.event_type,
+    status: span.status,
+    duration_ms: span.duration_ms,
+    cost: span.estimated_cost,
+    tokens: span.total_tokens,
+    error: span.error_message,
+    raw: span,
+  }))
+  const edges: WorkflowGraph['edges'] = []
+  for (const span of spans) {
+    if (span.parent_span_id && byId.has(span.parent_span_id)) {
+      edges.push({ source: span.parent_span_id, target: span.span_id })
+    }
+  }
+  return {
+    workflow_id: detail.trace?.workflow_name ?? detail.trace?.name ?? '',
+    trace_id: detail.trace?.trace_id ?? '',
+    nodes,
+    edges,
+  }
+}
+
+const NODE_WIDTH = 252
+const NODE_HEIGHT = 86
+const ROW_STEP = NODE_HEIGHT + 26
+const COLUMN_GAP = 104
 const MAX_ROWS = 10
 
-/**
- * Cycle-safe topological ranking and cross-minimization layout for DAG execution graphs.
- */
 function layout(graph: WorkflowGraph): {
   positions: Map<string, { x: number; y: number }>
   rows: number
@@ -71,7 +99,6 @@ function layout(graph: WorkflowGraph): {
     }
   }
 
-  // Calculate layer depth (longest path from root) with cycle avoidance
   const rank = new Map<string, number>()
   const visiting = new Set<string>()
 
@@ -90,7 +117,6 @@ function layout(graph: WorkflowGraph): {
 
   nodes.forEach(n => getRank(n.id))
 
-  // Group nodes by layer/depth
   const layerMap = new Map<number, string[]>()
   for (const n of nodes) {
     const r = rank.get(n.id) ?? 0
@@ -101,7 +127,6 @@ function layout(graph: WorkflowGraph): {
 
   const sortedLayers = [...layerMap.keys()].sort((a, b) => a - b)
 
-  // Order nodes in layers to reduce edge crossings (barycenter heuristic)
   const orderMap = new Map<string, number>()
   if (sortedLayers.length > 0) {
     const layer0 = layerMap.get(sortedLayers[0]) || []
@@ -127,7 +152,6 @@ function layout(graph: WorkflowGraph): {
     ids.forEach((id, idx) => orderMap.set(id, idx))
   }
 
-  // Find max nodes in any column (capped for wrapping)
   const maxInColumn = Math.max(...[...layerMap.values()].map(ids => ids.length), 1)
   const tallest = Math.min(maxInColumn, MAX_ROWS)
 
@@ -142,43 +166,41 @@ function layout(graph: WorkflowGraph): {
       const offset = ((tallest - slice.length) * ROW_STEP) / 2
       slice.forEach((id, row) => {
         positions.set(id, {
-          x: currentX + chunk * (NODE_WIDTH + 28),
+          x: currentX + chunk * (NODE_WIDTH + 32),
           y: Math.max(0, offset) + row * ROW_STEP,
         })
       })
     }
-    currentX += chunks * (NODE_WIDTH + 28) + COLUMN_GAP
+    currentX += chunks * (NODE_WIDTH + 32) + COLUMN_GAP
   }
 
-  return {
-    positions,
-    rows: tallest,
-    incomingMap,
-    outgoingMap,
-  }
+  return { positions, rows: tallest, incomingMap, outgoingMap }
 }
 
 function getNodeIcon(type: string) {
   const t = type.toLowerCase()
   if (t === 'agent')
-    return <Bot className="size-3.5 text-fg" />
+    return <Bot className="size-4 text-fg" />
   if (t === 'model' || t === 'llm')
-    return <Sparkles className="size-3.5 text-fg-muted" />
+    return <Sparkles className="size-4 text-fg-muted" />
   if (t === 'tool')
-    return <Wrench className="size-3.5 text-fg-muted" />
+    return <Wrench className="size-4 text-fg-muted" />
   if (t === 'memory')
-    return <Database className="size-3.5 text-fg-muted" />
+    return <Database className="size-4 text-fg-muted" />
   if (t === 'retrieval' || t === 'rag')
-    return <Search className="size-3.5 text-fg-muted" />
+    return <Search className="size-4 text-fg-muted" />
   if (t === 'checkpoint')
-    return <Bookmark className="size-3.5 text-fg-muted" />
-  return <GitFork className="size-3.5 text-fg-muted" />
+    return <Bookmark className="size-4 text-fg-muted" />
+  return <GitFork className="size-4 text-fg-muted" />
 }
 
 export function WorkflowGraphView(props: {
   graph: WorkflowGraph | null
   selectedNode: string
   onSelect: (node: GraphNode) => void
+  onClear?: () => void
+  compact?: boolean
+  height?: number
 }) {
   return (
     <ReactFlowProvider>
@@ -191,17 +213,26 @@ function WorkflowGraphInner({
   graph,
   selectedNode,
   onSelect,
+  onClear,
+  compact = false,
+  height,
 }: {
   graph: WorkflowGraph | null
   selectedNode: string
   onSelect: (node: GraphNode) => void
+  onClear?: () => void
+  compact?: boolean
+  height?: number
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const { fitView, zoomIn, zoomOut } = useReactFlow()
+  const { fitView, zoomIn, zoomOut, setCenter } = useReactFlow()
   const [playback, setPlayback] = useState(false)
+  const [playbackStep, setPlaybackStep] = useState(-1)
+  const [showMinimap, setShowMinimap] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
   const [isFullscreen, setIsFullscreen] = useState(false)
 
-  // Layout calculations
   const layoutData = useMemo(() => {
     if (!graph || graph.nodes.length === 0) {
       return {
@@ -214,49 +245,108 @@ function WorkflowGraphInner({
     return layout(graph)
   }, [graph])
 
-  // Automatically fit graph to view on graph load or fullscreen toggle
+  // Step through graph nodes sequentially only while user explicitly toggled playback
+  const orderedIds = useMemo(() => {
+    if (!graph)
+      return [] as string[]
+    return [...graph.nodes]
+      .sort((a, b) => {
+        const pa = layoutData.positions.get(a.id) ?? { x: 0, y: 0 }
+        const pb = layoutData.positions.get(b.id) ?? { x: 0, y: 0 }
+        return pa.x - pb.x || pa.y - pb.y
+      })
+      .map(n => n.id)
+  }, [graph, layoutData.positions])
+
+  useEffect(() => {
+    if (!playback || orderedIds.length === 0) {
+      return
+    }
+    if (playbackStep < 0)
+      setPlaybackStep(0)
+    const timer = window.setInterval(() => {
+      setPlaybackStep(step => {
+        const next = step + 1
+        if (next >= orderedIds.length) {
+          setPlayback(false)
+          return -1
+        }
+        return next
+      })
+    }, 900)
+    return () => window.clearInterval(timer)
+  }, [playback, orderedIds.length, playbackStep])
+
   useEffect(() => {
     if (graph && graph.nodes.length > 0) {
       const timer = setTimeout(() => {
-        fitView({ padding: 0.14, maxZoom: 1.1, minZoom: 0.35, duration: 400 })
+        fitView({ padding: compact ? 0.1 : 0.14, maxZoom: 1.1, minZoom: 0.28, duration: 320 })
       }, 60)
       return () => clearTimeout(timer)
     }
-  }, [graph, isFullscreen, fitView])
+  }, [graph, isFullscreen, compact, fitView])
 
-  // Connected nodes and edges highlighting set
+  const activePlaybackId = playback && playbackStep >= 0 ? orderedIds[playbackStep] : undefined
+
   const { connectedNodeIds, connectedEdgeIds } = useMemo(() => {
-    if (!selectedNode || !graph) {
+    const focusId = activePlaybackId || selectedNode
+    if (!focusId || !graph) {
       return { connectedNodeIds: new Set<string>(), connectedEdgeIds: new Set<string>() }
     }
-    const incoming = layoutData.incomingMap.get(selectedNode) || []
-    const outgoing = layoutData.outgoingMap.get(selectedNode) || []
-    const nodes = new Set<string>([selectedNode, ...incoming, ...outgoing])
+    const incoming = layoutData.incomingMap.get(focusId) || []
+    const outgoing = layoutData.outgoingMap.get(focusId) || []
+    const nodes = new Set<string>([focusId, ...incoming, ...outgoing])
 
     const edges = new Set<string>()
     graph.edges.forEach((e, idx) => {
-      if (e.source === selectedNode || e.target === selectedNode) {
+      if (e.source === focusId || e.target === focusId) {
         edges.add(`${e.source}-${e.target}-${idx}`)
       }
     })
 
     return { connectedNodeIds: nodes, connectedEdgeIds: edges }
-  }, [selectedNode, graph, layoutData])
+  }, [selectedNode, activePlaybackId, graph, layoutData])
 
-  // Nodes & Edges construction
+  const searchMatches = useMemo(() => {
+    const needle = searchQuery.trim().toLowerCase()
+    if (!needle || !graph)
+      return new Set<string>()
+    return new Set(
+      graph.nodes
+        .filter(n => n.name.toLowerCase().includes(needle) || n.type.toLowerCase().includes(needle))
+        .map(n => n.id),
+    )
+  }, [searchQuery, graph])
+
+  const jumpToMatch = (query: string) => {
+    const needle = query.trim().toLowerCase()
+    if (!needle || !graph)
+      return
+    const hit = graph.nodes.find(n => n.name.toLowerCase().includes(needle) || n.type.toLowerCase().includes(needle))
+    if (!hit)
+      return
+    const pos = layoutData.positions.get(hit.id)
+    if (pos) {
+      void setCenter(pos.x + NODE_WIDTH / 2, pos.y + NODE_HEIGHT / 2, { zoom: 1, duration: 320 })
+    }
+    onSelect(hit)
+  }
+
   const { nodes, edges } = useMemo(() => {
     if (!graph || graph.nodes.length === 0) {
       return { nodes: [] as FlowNode[], edges: [] as FlowEdge[] }
     }
 
     const { positions } = layoutData
-    const hasSelection = Boolean(selectedNode)
+    const hasFocus = Boolean(activePlaybackId || selectedNode)
+    const hasSearch = searchQuery.trim().length > 0
 
     const flowNodes: FlowNode[] = graph.nodes.map((node) => {
-      const isSelected = selectedNode === node.id
+      const isSelected = (activePlaybackId || selectedNode) === node.id
       const isConnected = connectedNodeIds.has(node.id)
       const isFailed = node.status === 'failed' || Boolean(node.error)
       const isRunning = node.status === 'running'
+      const isSearchHit = searchMatches.has(node.id)
       const pos = positions.get(node.id) ?? { x: 0, y: 0 }
 
       return {
@@ -276,61 +366,47 @@ function WorkflowGraphInner({
         data: {
           label: (
             <button
+              type="button"
               className={cn(
-                'group relative flex h-full w-full flex-col justify-between rounded-lg border bg-surface/95 px-3 py-2 text-left shadow-card transition-all duration-200 cursor-pointer select-none',
-                // Selected state
-                isSelected && 'border-accent ring-2 ring-accent/30 bg-surface-2 shadow-pop scale-[1.02]',
-                // Connected highlight
-                !isSelected && isConnected && 'border-fg/60 ring-1 ring-fg/20 bg-surface-2/80',
-                // Dim non-connected nodes when something is selected
-                hasSelection && !isSelected && !isConnected && 'opacity-35 hover:opacity-85',
-                // Failed state
+                'group relative flex h-full w-full cursor-pointer flex-col justify-between rounded-xl border bg-surface px-4 py-3 text-left shadow-card transition-all duration-200 select-none',
+                isSelected && 'scale-[1.02] border-accent bg-surface-2 ring-2 ring-accent/30 shadow-pop',
+                !isSelected && isConnected && 'border-fg/60 bg-surface-2/85 ring-1 ring-fg/20',
+                hasFocus && !isSelected && !isConnected && 'opacity-35 hover:opacity-85',
+                hasSearch && !isSearchHit && !isSelected && 'opacity-25 hover:opacity-80',
+                hasSearch && isSearchHit && !isSelected && 'border-fg ring-1 ring-fg/40',
                 isFailed && 'border-danger/70 bg-danger-soft/10 text-danger-text',
-                // Running state
-                isRunning && 'ring-1 ring-accent/40 animate-pulse',
-                // Default border hover
-                !isSelected && !isFailed && !isConnected && 'border-line hover:border-line-strong hover:bg-surface-2/60',
+                isRunning && 'ring-1 ring-accent/40',
+                !isSelected && !isFailed && !isConnected && !isSearchHit && 'border-line hover:border-line-strong hover:bg-surface-2/60',
               )}
               onClick={() => onSelect(node)}
             >
               <div className="flex w-full items-center gap-2">
-                <StatusDot status={node.status} pulse={isRunning} />
-                <span className="grid size-5 shrink-0 place-items-center rounded bg-surface-2 border border-line">
+                <StatusDot status={node.status} pulse={isRunning || activePlaybackId === node.id} />
+                <span className="grid size-6 shrink-0 place-items-center rounded-md border border-line bg-surface-2">
                   {getNodeIcon(node.type)}
                 </span>
-                <span
-                  className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg"
-                  title={node.name}
-                >
+                <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-fg" title={node.name}>
                   {node.name}
                 </span>
-                <span className="rounded border border-line/60 bg-surface-2 px-1 py-0.5 font-mono text-[9.5px] uppercase text-fg-subtle">
+                <span className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10.5px] uppercase text-fg-subtle">
                   {node.type}
                 </span>
               </div>
 
-              {isFailed && node.error
-                ? (
-                    <div className="truncate font-mono text-[11px] text-danger-text" title={node.error}>
-                      {node.error}
-                    </div>
-                  )
-                : (
-                    <div className="flex w-full items-center gap-2 text-[11px] text-fg-subtle">
-                      <span className="tabular">{formatMs(node.duration_ms)}</span>
-                      {numeric(node.cost) > 0 && (
-                        <span className="tabular">{formatMoney(node.cost)}</span>
-                      )}
-                      {numeric(node.tokens) > 0 && (
-                        <span className="tabular">{formatCompact(node.tokens)} tok</span>
-                      )}
-                      {Boolean(node.retry_count && node.retry_count > 0) && (
-                        <span className="tabular text-warning-text font-medium">
-                          ×{node.retry_count}
-                        </span>
-                      )}
-                    </div>
+              {isFailed && node.error ? (
+                <div className="truncate font-mono text-[12px] text-danger-text" title={node.error}>
+                  {node.error}
+                </div>
+              ) : (
+                <div className="flex w-full items-center gap-3 font-mono text-[12px] text-fg-subtle">
+                  <span className="tabular">{formatMs(node.duration_ms)}</span>
+                  {numeric(node.cost) > 0 && <span className="tabular">{formatMoney(node.cost)}</span>}
+                  {numeric(node.tokens) > 0 && <span className="tabular">{formatCompact(node.tokens)}t</span>}
+                  {Boolean(node.retry_count && node.retry_count > 0) && (
+                    <span className="tabular font-medium text-warning-text">×{node.retry_count}</span>
                   )}
+                </div>
+              )}
             </button>
           ),
         },
@@ -343,27 +419,25 @@ function WorkflowGraphInner({
       const targetNode = graph.nodes.find(n => n.id === edge.target)
       const isTargetFailed = targetNode?.status === 'failed' || Boolean(targetNode?.error)
       const isTargetRunning = targetNode?.status === 'running'
+      const isPlaybackEdge = playback && isHighlighted
+      const isAnimated = isTargetRunning || isPlaybackEdge
 
-      // Edge animations run when target is actively running, or when user started playback
-      const isAnimated = isTargetRunning || playback
-
-      // Color and opacity rules
       let strokeColor = 'var(--border-strong)'
-      let strokeWidth = 1.5
+      let strokeWidth = 1.6
       let opacity = 0.85
 
       if (isTargetFailed) {
         strokeColor = 'var(--danger)'
-        strokeWidth = 2
+        strokeWidth = 2.2
       }
       else if (isHighlighted) {
         strokeColor = 'var(--fg)'
-        strokeWidth = 2.2
+        strokeWidth = 2.4
         opacity = 1
       }
-      else if (hasSelection) {
+      else if (hasFocus) {
         opacity = 0.2
-        strokeWidth = 1
+        strokeWidth = 1.1
       }
 
       return {
@@ -388,9 +462,8 @@ function WorkflowGraphInner({
     })
 
     return { nodes: flowNodes, edges: flowEdges }
-  }, [graph, selectedNode, connectedNodeIds, connectedEdgeIds, playback, layoutData, onSelect])
+  }, [graph, selectedNode, activePlaybackId, searchMatches, searchQuery, connectedNodeIds, connectedEdgeIds, playback, layoutData, onSelect])
 
-  // Handle ESC key for fullscreen
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isFullscreen) {
@@ -406,63 +479,106 @@ function WorkflowGraphInner({
       <EmptyState
         icon={<GitBranch />}
         title="No workflow execution graph"
-        detail="Select a workflow from the list to visualize its recorded DAG trajectory, spans, and dependencies."
+        detail="Select a workflow or recorded run with span parent-child links to visualize its DAG topology."
       />
     )
   }
 
-  // Adaptive canvas height based on node structure
-  const baseHeight = Math.min(Math.max(460, layoutData.rows * ROW_STEP + 120), 760)
+  const baseHeight = height ?? (compact ? Math.min(Math.max(320, layoutData.rows * ROW_STEP + 90), 420) : Math.min(Math.max(480, layoutData.rows * ROW_STEP + 140), 780))
 
   return (
     <div
       ref={containerRef}
       className={cn(
-        'group relative flex flex-col w-full overflow-hidden rounded-xl border border-line bg-[#08080a] transition-all',
-        isFullscreen && 'fixed inset-0 z-50 rounded-none border-none h-screen w-screen p-4 bg-[#08080a]',
+        'group relative flex w-full flex-col overflow-hidden rounded-xl border border-line bg-canvas transition-all',
+        isFullscreen && 'fixed inset-0 z-50 h-screen w-screen rounded-none border-none bg-canvas p-5',
       )}
       style={{ height: isFullscreen ? '100vh' : baseHeight }}
     >
       {/* Top Floating Control Bar */}
-      <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5 rounded-lg border border-line bg-surface/90 px-2 py-1 shadow-card backdrop-blur-md">
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          title="Zoom In"
-          aria-label="Zoom In"
-          onClick={() => zoomIn({ duration: 250 })}
-        >
+      <div className="absolute top-3 right-3 z-10 flex flex-wrap items-center gap-1 rounded-xl border border-line bg-surface/90 p-1 shadow-card backdrop-blur-md">
+        {searchOpen && (
+          <div className="flex items-center border-r border-line pr-1.5 mr-0.5">
+            <input
+              autoFocus
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter')
+                  jumpToMatch(searchQuery)
+                else if (e.key === 'Escape') {
+                  setSearchOpen(false)
+                  setSearchQuery('')
+                }
+              }}
+              placeholder="Find node..."
+              aria-label="Filter graph nodes"
+              className="h-7 w-32 bg-transparent px-2 text-[12px] text-fg outline-none placeholder:text-fg-subtle"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Clear node search"
+                onClick={() => setSearchQuery('')}
+                className="cursor-pointer p-1 text-fg-subtle hover:text-fg"
+              >
+                <X className="size-3" />
+              </button>
+            )}
+          </div>
+        )}
+        <Button size="icon-sm" variant={searchOpen ? 'secondary' : 'ghost'} title="Search nodes" aria-label="Search nodes" onClick={() => setSearchOpen(v => !v)}>
+          <Search className="size-3.5" />
+        </Button>
+        <Button size="icon-sm" variant="ghost" title="Zoom In" aria-label="Zoom In" onClick={() => zoomIn({ duration: 220 })}>
           <Plus className="size-3.5" />
         </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          title="Zoom Out"
-          aria-label="Zoom Out"
-          onClick={() => zoomOut({ duration: 250 })}
-        >
+        <Button size="icon-sm" variant="ghost" title="Zoom Out" aria-label="Zoom Out" onClick={() => zoomOut({ duration: 220 })}>
           <Minus className="size-3.5" />
         </Button>
+        <Button size="icon-sm" variant="ghost" title="Fit to View" aria-label="Fit to View" onClick={() => fitView({ padding: 0.14, duration: 320 })}>
+          <Focus className="size-3.5" />
+        </Button>
         <Button
           size="icon-sm"
-          variant="ghost"
-          title="Fit to View"
-          aria-label="Fit to View"
-          onClick={() => fitView({ padding: 0.14, duration: 400 })}
+          variant={showMinimap ? 'secondary' : 'ghost'}
+          title="Toggle minimap"
+          aria-label="Toggle minimap"
+          onClick={() => setShowMinimap(v => !v)}
         >
-          <Maximize2 className="size-3.5" />
+          <MapIcon className="size-3.5" />
         </Button>
-        <div className="mx-1 h-3.5 w-px bg-line" />
+        <div className="mx-0.5 h-4 w-px bg-line" />
         <Button
-          size="sm"
+          size="xs"
           variant={playback ? 'primary' : 'ghost'}
-          title={playback ? 'Pause flow animation' : 'Simulate execution flow'}
-          onClick={() => setPlayback(!playback)}
+          title={playback ? 'Pause step highlight' : 'Step through recorded execution'}
+          onClick={() => {
+            if (playback) {
+              setPlayback(false)
+              setPlaybackStep(-1)
+            }
+            else {
+              setPlaybackStep(0)
+              setPlayback(true)
+            }
+          }}
           icon={playback ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
         >
-          {playback ? 'Playing' : 'Playback'}
+          {playback ? `Step ${playbackStep + 1}/${orderedIds.length}` : 'Playback'}
         </Button>
-        <div className="mx-1 h-3.5 w-px bg-line" />
+        {selectedNode && onClear && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            title="Clear selection"
+            aria-label="Clear selection"
+            onClick={onClear}
+          >
+            <RotateCcw className="size-3.5" />
+          </Button>
+        )}
+        <div className="mx-0.5 h-4 w-px bg-line" />
         <Button
           size="icon-sm"
           variant="ghost"
@@ -474,15 +590,16 @@ function WorkflowGraphInner({
         </Button>
       </div>
 
-      {/* React Flow Canvas */}
-      <div className="h-full w-full">
+      {/* Canvas */}
+      <div className="min-h-0 flex-1 w-full">
         <ReactFlow
           key={`${graph.workflow_id}-${graph.trace_id}`}
           nodes={nodes}
           edges={edges}
+          onPaneClick={() => onClear?.()}
           fitView
-          fitViewOptions={{ padding: 0.14, maxZoom: 1.1, minZoom: 0.35 }}
-          minZoom={0.2}
+          fitViewOptions={{ padding: compact ? 0.1 : 0.14, maxZoom: 1.1, minZoom: 0.28 }}
+          minZoom={0.18}
           maxZoom={1.8}
           nodesDraggable={false}
           nodesConnectable={false}
@@ -490,39 +607,43 @@ function WorkflowGraphInner({
           onlyRenderVisibleElements
           proOptions={{ hideAttribution: true }}
         >
-          <Background
-            variant={BackgroundVariant.Dots}
-            color="var(--border-strong)"
-            gap={18}
-            size={1.1}
-          />
+          <Background variant={BackgroundVariant.Dots} color="var(--border-strong)" gap={20} size={1.1} />
+          {showMinimap && (
+            <MiniMap
+              nodeColor={n => {
+                const rawNode = graph.nodes.find(gn => gn.id === n.id)
+                if (rawNode?.status === 'failed' || rawNode?.error)
+                  return 'var(--danger)'
+                if (rawNode?.status === 'running')
+                  return 'var(--success)'
+                return 'var(--fg-subtle)'
+              }}
+              maskColor="rgba(0,0,0,0.55)"
+              pannable
+              zoomable
+            />
+          )}
         </ReactFlow>
       </div>
 
-      {/* Bottom Bar: Node Type Legend & Metadata */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface/85 px-4 py-2 text-xs text-fg-subtle backdrop-blur-sm">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span className="flex items-center gap-1.5 font-medium text-fg">
-            <span>{graph.nodes.length} nodes</span>
-            <span>·</span>
-            <span>{graph.edges.length} edges</span>
+      {/* Bottom Legend Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface/90 px-4 py-2 text-[12px] text-fg-subtle backdrop-blur-sm">
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+          <span className="font-mono font-medium text-fg tabular">
+            {graph.nodes.length} nodes · {graph.edges.length} edges
           </span>
-          <div className="h-3 w-px bg-line" />
-          <span className="inline-flex items-center gap-1">
-            <Bot className="size-3 text-fg" /> Agent
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Sparkles className="size-3 text-fg-muted" /> Model
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Wrench className="size-3 text-fg-muted" /> Tool
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Database className="size-3 text-fg-muted" /> Memory
-          </span>
+          {!compact && (
+            <>
+              <div className="h-3.5 w-px bg-line" />
+              <span className="inline-flex items-center gap-1.5"><Bot className="size-3.5 text-fg" /> Agent</span>
+              <span className="inline-flex items-center gap-1.5"><Sparkles className="size-3.5 text-fg-muted" /> Model</span>
+              <span className="inline-flex items-center gap-1.5"><Wrench className="size-3.5 text-fg-muted" /> Tool</span>
+              <span className="inline-flex items-center gap-1.5"><Database className="size-3.5 text-fg-muted" /> Memory</span>
+            </>
+          )}
         </div>
-        <div className="text-[11px] text-fg-muted">
-          Click any node to inspect parameters, dependencies, and replay options.
+        <div className="truncate">
+          {selectedNode ? 'Click canvas background to reset focus.' : 'Click a node to inspect metrics & upstream edges.'}
         </div>
       </div>
     </div>

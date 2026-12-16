@@ -1,6 +1,6 @@
-# AgentMesh Dashboard
+# Faultline Dashboard
 
-The production dashboard app is served by `agentmesh.dashboard:create_app`.
+The production dashboard app is served by `faultline.dashboard:create_app` (implemented in `agentmesh.dashboard:create_app`).
 
 This directory contains a React + Tailwind frontend for:
 
@@ -21,7 +21,7 @@ The build in `dist/` is bundled into the Python wheel (see `setup.py`), so commi
 npm install
 npm run build
 cd ..
-agentmesh dashboard
+faultline dashboard
 ```
 
 During development:
@@ -34,10 +34,10 @@ The Vite dev server proxies `/api` and `/metrics` to the FastAPI dashboard backe
 
 ## Smoke Test
 
-Start the AgentMesh dashboard backend with seeded data, then run:
+Start the Faultline dashboard backend with seeded data, then run:
 
 ```bash
-AGENTMESH_DASHBOARD_URL=http://127.0.0.1:8790 npm run test:smoke
+FAULTLINE_DASHBOARD_URL=http://127.0.0.1:8790 npm run test:smoke
 ```
 
 The smoke test checks the Overview (KPIs, trace volume, issues, spend by model, recent traces, providers), the Traces list, opening a trace (insights, timeline, events, span panel tabs), the Export menu, Costs, and running a replay.
@@ -47,9 +47,9 @@ The smoke test checks the Overview (KPIs, trace volume, issues, spend by model, 
 With the dashboard running against seeded demo data:
 
 ```bash
-python -m agentmesh.cli demo seed --reset
-python -m agentmesh.cli dashboard
-AGENTMESH_DASHBOARD_URL=http://127.0.0.1:8790 npm run screenshots
+faultline demo seed --reset
+faultline dashboard
+FAULTLINE_DASHBOARD_URL=http://127.0.0.1:8790 npm run screenshots
 ```
 
-Screenshots are written to `dashboard/screenshots/` in the dark theme (set `AGENTMESH_SCREENSHOT_THEME=light` for light): Overview, Trace detail, Sessions, Trace insights, Workflow graph, Costs, Replay, Connect, Datasets & experiments, Experiment compare, and Alerts. The script needs Chrome or Edge (set `CHROME_PATH` if it is not found) and the seeded demo data, which includes the multi-turn support session used for the Sessions and Insights shots and the experiments and alert rules for the evaluation and alert shots.
+Screenshots are written to `dashboard/screenshots/` in the dark theme (set `FAULTLINE_SCREENSHOT_THEME=light` or `AGENTMESH_SCREENSHOT_THEME=light` for light): Overview, Trace detail, Sessions, Trace insights, Workflow graph, Costs, Replay, Connect, Datasets & experiments, Experiment compare, and Alerts. The script needs Chrome or Edge (set `CHROME_PATH` if it is not found) and the seeded demo data, which includes the multi-turn support session used for the Sessions and Insights shots and the experiments and alert rules for the evaluation and alert shots.

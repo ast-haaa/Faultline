@@ -1,13 +1,13 @@
 # Human Approvals
 
-AgentMesh lets you pause workflow execution before a sensitive tool runs and require a human to approve or reject it. This is useful for actions that send emails, delete data, charge payments, or call external APIs.
+Faultline lets you pause workflow execution before a sensitive tool runs and require a human to approve or reject it. This is useful for actions that send emails, delete data, charge payments, or call external APIs.
 
 ---
 
 ## How It Works
 
 1. An agent decides to call a tool marked `requires_approval=True`.
-2. AgentMesh creates an **approval record** and pauses that step.
+2. Faultline creates an **approval record** and pauses that step.
 3. The approval appears in the dashboard queue and is accessible via the API.
 4. A human clicks **Approve** or **Reject** (or your code calls the API).
 5. If approved, the tool runs and the workflow continues.
@@ -22,7 +22,7 @@ Approvals are not limited to the runtime: a [guardrail policy](guardrails.md) wi
 ## Marking a Tool as Requiring Approval
 
 ```python
-from agentmesh import tool, PermissionLevel
+from faultline import tool, PermissionLevel
 
 @tool(
     name="delete_records",
@@ -42,7 +42,7 @@ def delete_records(arguments: dict, context) -> dict:
 
 ```python
 import asyncio
-from agentmesh import (
+from faultline import (
     Agent, MockModelProvider, Workflow, WorkflowMode,
     ToolRegistry, PermissionLevel, tool, SQLiteStore,
 )

@@ -1,6 +1,6 @@
 # Egress and data access
 
-Two questions that come up after every agent incident: **did it talk to anything it shouldn't have?** and **what data did it touch first?** AgentMesh answers both from the traces you already send, and can block the call before it happens.
+Two questions that come up after every agent incident: **did it talk to anything it shouldn't have?** and **what data did it touch first?** Faultline answers both from the traces you already send, and can block the call before it happens.
 
 ![Access: hosts agents reached and data they read](../dashboard/screenshots/access.png)
 
@@ -17,13 +17,13 @@ Access records are derived when spans are ingested, so any framework that export
 | `memory` | memory spans: the store and key, with the operation (read, write, delete) |
 | `db` | `db.system` / `db.namespace` / `db.collection.name`, with `db.operation.name` as the detail |
 | `file` | `file.path`, `code.file.path` |
-| anything else | `agentmesh.record_access(...)` from your own code |
+| anything else | `faultline.record_access(...)` from your own code |
 
 ```python
-agentmesh.record_access("customers.invoices", kind="db", operation="read", detail="200 rows")
+faultline.record_access("customers.invoices", kind="db", operation="read", detail="200 rows")
 ```
 
-Each record keeps the agent, the service, the trace and span, whether the call failed, and when it happened. With `AGENTMESH_CAPTURE_CONTENT=false`, hosts from span attributes are still recorded, but URLs inside arguments are not — AgentMesh cannot read what it is not allowed to store.
+Each record keeps the agent, the service, the trace and span, whether the call failed, and when it happened. With `FAULTLINE_CAPTURE_CONTENT=false`, hosts from span attributes are still recorded, but URLs inside arguments are not — Faultline cannot read what it is not allowed to store.
 
 ---
 
@@ -46,13 +46,13 @@ rules:
     action: deny
 ```
 
-`host` matches the hosts AgentMesh can see in the call: its span attributes and its arguments. A call with no host (a calculator tool, say) never matches `host`, so `match: {kind: tool, host: "*"}` is what limits an allowlist rule to calls that actually go somewhere.
+`host` matches the hosts Faultline can see in the call: its span attributes and its arguments. A call with no host (a calculator tool, say) never matches `host`, so `match: {kind: tool, host: "*"}` is what limits an allowlist rule to calls that actually go somewhere.
 
-Denied calls raise `agentmesh.PolicyViolation` in the agent and are still recorded on the Access page — with the status `failed` — so you can see what an agent *tried* to reach. See [guardrails.md](guardrails.md).
+Denied calls raise `faultline.PolicyViolation` in the agent and are still recorded on the Access page — with the status `failed` — so you can see what an agent *tried* to reach. See [guardrails.md](guardrails.md).
 
-To be told about a destination instead of blocking it, add a `new_destination` alert rule: it notifies once for each host or store nothing in this AgentMesh had reached before. See [alerts.md](alerts.md#swarm-and-egress-anomalies).
+To be told about a destination instead of blocking it, add a `new_destination` alert rule: it notifies once for each host or store nothing in this Faultline instance had reached before. See [alerts.md](alerts.md#swarm-and-egress-anomalies).
 
-**What this does not do:** it reads the call AgentMesh is given. An agent that builds a URL inside an opaque binary, resolves an IP itself, or uses a tool that never reveals its destination is not covered. For hard network isolation, use a proxy or egress firewall and keep these rules as the in-agent layer.
+**What this does not do:** it reads the call Faultline is given. An agent that builds a URL inside an opaque binary, resolves an IP itself, or uses a tool that never reveals its destination is not covered. For hard network isolation, use a proxy or egress firewall and keep these rules as the in-agent layer.
 
 ---
 
@@ -70,8 +70,8 @@ Elsewhere:
 ## CLI, API, and MCP
 
 ```bash
-agentmesh access summary [--hours 24] [--kind network] [--limit 50]
-agentmesh access list [--kind db] [--target invoices] [--exact] [--trace <id>] [--agent researcher] [--hours 24]
+faultline access summary [--hours 24] [--kind network] [--limit 50]
+faultline access list [--kind db] [--target invoices] [--exact] [--trace <id>] [--agent researcher] [--hours 24]
 ```
 
 | Method | Path | Description |
@@ -81,4 +81,4 @@ agentmesh access list [--kind db] [--target invoices] [--exact] [--trace <id>] [
 
 Trace detail (`GET /api/traces/{trace_id}`) includes `access`, and swarm detail includes it grouped by destination. The MCP server exposes `list_access`, so a coding agent can answer "did anything reach an unexpected domain today?".
 
-Access records are deleted with their traces by `agentmesh traces prune`.
+Access records are deleted with their traces by `faultline traces prune`.

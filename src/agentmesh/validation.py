@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from agentmesh.storage import SQLiteStore
+from agentmesh.tenant import current_workspace_id
 from agentmesh.types import JsonObject
 
 
@@ -145,8 +146,8 @@ def _validate_cost_records(
     if conn is None:
         return
     rows = conn.execute(
-        "select cost_record_id, metadata_json from cost_records where trace_id = ?",
-        (trace_id,),
+        "select cost_record_id, metadata_json from cost_records where workspace_id = ? and trace_id = ?",
+        (current_workspace_id(), trace_id),
     ).fetchall()
     for row in rows:
         metadata = row["metadata_json"] or ""

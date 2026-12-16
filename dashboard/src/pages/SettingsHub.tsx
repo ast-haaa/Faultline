@@ -10,6 +10,7 @@ import { CostsPage } from './CostsPage'
 import { ModelsPage } from './ModelsPage'
 import { SettingsPage } from './SettingsPage'
 import type {
+  AuthMe,
   CostCenterSummary,
   IntegrationInfo,
   JsonRecord,
@@ -37,6 +38,9 @@ export function SettingsHub({
   theme,
   onTheme,
   onApiKey,
+  authMe,
+  onSwitchWorkspace,
+  onLogout,
   models,
   modelCalls,
   onTrace,
@@ -56,6 +60,9 @@ export function SettingsHub({
   theme: ThemeSetting
   onTheme: (t: ThemeSetting) => void
   onApiKey: (key: string) => void
+  authMe?: AuthMe | null
+  onSwitchWorkspace?: (workspaceId: string) => void
+  onLogout?: () => void
   models: ModelUsage[]
   modelCalls: ModelCallRecord[]
   onTrace: (traceId: string) => void
@@ -71,7 +78,7 @@ export function SettingsHub({
 
   return (
     <div className="flex min-w-0 flex-col gap-0">
-      <Tabs value={tab} onChange={setTab} items={TAB_ITEMS} className="mb-5" />
+      <Tabs value={tab} onChange={setTab} items={TAB_ITEMS} className="mb-6" />
       {tab === 'settings'
         ? (
             <SettingsPage
@@ -82,6 +89,9 @@ export function SettingsHub({
               theme={theme}
               onTheme={onTheme}
               onApiKey={onApiKey}
+              authMe={authMe}
+              onSwitchWorkspace={onSwitchWorkspace}
+              onLogout={onLogout}
             />
           )
         : tab === 'models'

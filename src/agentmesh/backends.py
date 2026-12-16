@@ -81,6 +81,13 @@ TABLE_WRITES: dict[str, str] = {
     "provider_health": MUTATE,
     "budget_settings": REPLACE,
     "schema_migrations": REPLACE,
+    # Cloud authentication, workspaces, and API keys.
+    "users": MUTATE,
+    "workspaces": REPLACE,
+    "workspace_members": REPLACE,
+    "auth_sessions": MUTATE,
+    "oauth_states": MUTATE,
+    "api_keys": MUTATE,
 }
 
 # Written once per span or per trace, so the write contract decides whether a backend keeps up.

@@ -15,9 +15,11 @@ import hashlib
 import json
 from typing import Any
 
-from agentmesh.types import JsonObject, JsonValue, dumps_json, loads_json, new_id, utc_now
+from agentmesh.tenant import current_workspace_id
+from agentmesh.types import JsonObject, JsonValue, dumps_json, loads_json, new_id, redact_text, safe_json, utc_now
 
-_MISSING = object()
+UNSET = object()
+_MISSING = UNSET
 
 
 def create_dataset(
@@ -27,11 +29,11 @@ def create_dataset(
     metadata: JsonObject | None = None,
     exist_ok: bool = False,
 ) -> JsonObject:
+    ws = current_workspace_id()
     name = (name or "").strip()
     if not name:
         raise ValueError("dataset name is required")
     if "/" in name:
-        # Names are used as URL path segments by the API, the dashboard, and the SDKs.
         raise ValueError("dataset names cannot contain '/'")
     existing = _dataset_row(conn, name)
     if existing is not None:
@@ -42,16 +44,20 @@ def create_dataset(
     dataset_id = new_id("ds")
     conn.execute(
         """
-        insert into datasets (dataset_id, name, description, created_at, updated_at, metadata_json)
-        values (?, ?, ?, ?, ?, ?)
+        insert into datasets (workspace_id, dataset_id, name, description, created_at, updated_at, metadata_json)
+        values (?, ?, ?, ?, ?, ?, ?)
         """,
-        (dataset_id, name, description, now, now, dumps_json(metadata or {})),
+        (ws, dataset_id, name, description, now, now, dumps_json(metadata or {})),
     )
     return _dataset_to_json(conn, _dataset_row(conn, dataset_id))
 
 
 def list_datasets(conn: Any) -> list[JsonObject]:
-    rows = conn.execute("select * from datasets order by updated_at desc").fetchall()
+    ws = current_workspace_id()
+    rows = conn.execute(
+        "select * from datasets where workspace_id = ? order by updated_at desc",
+        (ws,),
+    ).fetchall()
     return [_dataset_to_json(conn, row) for row in rows]
 
 
@@ -64,36 +70,41 @@ def get_dataset(
         return None
     data = _dataset_to_json(conn, row)
     if include_items:
-        data["items"] = list_dataset_items(conn, str(row["dataset_id"]), limit, offset)
+        items_json: list[JsonValue] = []
+        items_json.extend(list_dataset_items(conn, str(row["dataset_id"]), limit, offset))
+        data["items"] = items_json
     return data
 
 
 def delete_dataset(conn: Any, ref: str) -> bool:
+    ws = current_workspace_id()
     row = _dataset_row(conn, ref)
     if row is None:
         return False
     dataset_id = row["dataset_id"]
     conn.execute(
-        "delete from experiment_results where experiment_id in (select experiment_id from experiments where dataset_id = ?)",
-        (dataset_id,),
+        "delete from experiment_results where workspace_id = ? and experiment_id in (select experiment_id from experiments where workspace_id = ? and dataset_id = ?)",
+        (ws, ws, dataset_id),
     )
-    conn.execute("delete from experiments where dataset_id = ?", (dataset_id,))
-    conn.execute("delete from dataset_items where dataset_id = ?", (dataset_id,))
-    conn.execute("delete from datasets where dataset_id = ?", (dataset_id,))
+    conn.execute("delete from experiments where workspace_id = ? and dataset_id = ?", (ws, dataset_id))
+    conn.execute("delete from dataset_items where workspace_id = ? and dataset_id = ?", (ws, dataset_id))
+    conn.execute("delete from datasets where workspace_id = ? and dataset_id = ?", (ws, dataset_id))
     return True
 
 
 def list_dataset_items(conn: Any, dataset_id: str, limit: int | None = 5000, offset: int = 0) -> list[JsonObject]:
-    query = "select * from dataset_items where dataset_id = ? order by created_at asc, item_id asc"
+    ws = current_workspace_id()
+    query = "select * from dataset_items where workspace_id = ? and dataset_id = ? order by created_at asc, item_id asc"
     offset = max(int(offset), 0)
     if limit is None:
-        rows = conn.execute(query, (dataset_id,)).fetchall()[offset:]
+        rows = conn.execute(query, (ws, dataset_id)).fetchall()[offset:]
     else:
-        rows = conn.execute(f"{query} limit ? offset ?", (dataset_id, max(int(limit), 1), offset)).fetchall()
+        rows = conn.execute(f"{query} limit ? offset ?", (ws, dataset_id, max(int(limit), 1), offset)).fetchall()
     return [_item_to_json(row) for row in rows]
 
 
 def add_dataset_items(conn: Any, ref: str, items: list[JsonObject]) -> list[JsonObject]:
+    ws = current_workspace_id()
     row = _dataset_row(conn, ref)
     if row is None:
         raise KeyError(f"dataset not found: {ref}")
@@ -104,9 +115,11 @@ def add_dataset_items(conn: Any, ref: str, items: list[JsonObject]) -> list[Json
         if not isinstance(item, dict) or "input" not in item:
             raise ValueError("each dataset item needs an 'input'")
         item_id = str(item.get("item_id") or item.get("id") or new_id("item"))
-        owner = conn.execute("select dataset_id from dataset_items where item_id = ?", (item_id,)).fetchone()
+        owner = conn.execute(
+            "select dataset_id from dataset_items where workspace_id = ? and item_id = ?",
+            (ws, item_id),
+        ).fetchone()
         if owner is not None and owner["dataset_id"] != dataset_id:
-            # The id belongs to another dataset (e.g. importing an export of it): copy, never move.
             item_id = new_id("item")
         values = (
             dataset_id,
@@ -119,19 +132,19 @@ def add_dataset_items(conn: Any, ref: str, items: list[JsonObject]) -> list[Json
         conn.execute(
             """
             insert into dataset_items
-            (item_id, dataset_id, input_json, expected_json, metadata_json, source_trace_id, source_span_id, created_at)
-            values (?, ?, ?, ?, ?, ?, ?, ?)
-            on conflict(item_id) do update set
+            (workspace_id, item_id, dataset_id, input_json, expected_json, metadata_json, source_trace_id, source_span_id, created_at)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            on conflict(workspace_id, item_id) do update set
               input_json = excluded.input_json,
               expected_json = excluded.expected_json,
               metadata_json = excluded.metadata_json,
               source_trace_id = excluded.source_trace_id,
               source_span_id = excluded.source_span_id
             """,
-            (item_id, *values, now),
+            (ws, item_id, *values, now),
         )
         created.append({"item_id": item_id, "dataset_id": dataset_id})
-    conn.execute("update datasets set updated_at = ? where dataset_id = ?", (now, dataset_id))
+    conn.execute("update datasets set updated_at = ? where workspace_id = ? and dataset_id = ?", (now, ws, dataset_id))
     return created
 
 
@@ -140,24 +153,21 @@ def add_trace_to_dataset(
     ref: str,
     trace_id: str,
     span_id: str | None = None,
-    expected: Any = _MISSING,
+    expected: object = UNSET,
     metadata: JsonObject | None = None,
 ) -> JsonObject:
-    """Copy a trace's (or one span's) input into a dataset item.
-
-    The recorded output becomes ``expected`` unless ``expected`` is given, which is the usual
-    way to turn a good production answer into a regression test. Pass ``expected=None`` for
-    an item without a reference output (e.g. a failed run you want an LLM judge to grade).
-    """
+    """Copy a trace's (or one span's) input into a dataset item."""
+    ws = current_workspace_id()
     if span_id:
         source = conn.execute(
-            "select input_json, output_json, name, event_type from spans where trace_id = ? and span_id = ?",
-            (trace_id, span_id),
+            "select input_json, output_json, name, event_type from spans where workspace_id = ? and trace_id = ? and span_id = ?",
+            (ws, trace_id, span_id),
         ).fetchone()
         label = (source["name"] or source["event_type"]) if source is not None else None
     else:
         source = conn.execute(
-            "select input_json, output_json, workflow_name from workflow_runs where trace_id = ?", (trace_id,)
+            "select input_json, output_json, workflow_name from workflow_runs where workspace_id = ? and trace_id = ?",
+            (ws, trace_id),
         ).fetchone()
         label = source["workflow_name"] if source is not None else None
     if source is None:
@@ -165,30 +175,27 @@ def add_trace_to_dataset(
     input_value = loads_json(source["input_json"])
     if input_value is None:
         raise ValueError("the trace has no recorded input (content capture may be disabled)")
-    expected_value = loads_json(source["output_json"]) if expected is _MISSING else expected
-    item_metadata = {"source": "trace", "trace_name": label, **(metadata or {})}
-    created = add_dataset_items(
-        conn,
-        ref,
-        [
-            {
-                "input": input_value,
-                "expected": expected_value,
-                "metadata": item_metadata,
-                "source_trace_id": trace_id,
-                "source_span_id": span_id,
-            }
-        ],
-    )
+    expected_value = loads_json(source["output_json"]) if expected is UNSET else safe_json(expected)
+    item_metadata: JsonObject = {"source": "trace", "trace_name": _str(label), **(metadata or {})}
+    item_payload: JsonObject = {
+        "input": input_value,
+        "expected": expected_value,
+        "metadata": item_metadata,
+        "source_trace_id": trace_id,
+        "source_span_id": span_id,
+    }
+    created = add_dataset_items(conn, ref, [item_payload])
     return {**created[0], "input": input_value, "expected": expected_value}
 
 
 def delete_dataset_item(conn: Any, ref: str, item_id: str) -> bool:
+    ws = current_workspace_id()
     row = _dataset_row(conn, ref)
     if row is None:
         return False
     cursor = conn.execute(
-        "delete from dataset_items where dataset_id = ? and item_id = ?", (row["dataset_id"], item_id)
+        "delete from dataset_items where workspace_id = ? and dataset_id = ? and item_id = ?",
+        (ws, row["dataset_id"], item_id),
     )
     return (cursor.rowcount or 0) > 0
 
@@ -203,11 +210,8 @@ def inline_item_id(input_value: JsonValue) -> str:
 
 
 def save_experiment(conn: Any, payload: JsonObject) -> JsonObject:
-    """Create or update an experiment and upsert any results it carries.
-
-    Callers may send the header first (``status='running'``, no results), then results in
-    batches, then the final status. The summary is always recomputed from stored results.
-    """
+    """Create or update an experiment and upsert any results it carries."""
+    ws = current_workspace_id()
     experiment_id = str(payload.get("experiment_id") or new_id("exp"))
     name = _str(payload.get("name")) or experiment_id
     dataset_id = _str(payload.get("dataset_id"))
@@ -220,19 +224,25 @@ def save_experiment(conn: Any, payload: JsonObject) -> JsonObject:
         else:
             dataset_name = dataset_name or dataset_ref
     now = utc_now()
-    existing = conn.execute("select started_at from experiments where experiment_id = ?", (experiment_id,)).fetchone()
+    existing = conn.execute(
+        "select started_at from experiments where workspace_id = ? and experiment_id = ?",
+        (ws, experiment_id),
+    ).fetchone()
     started_at = str(payload.get("started_at") or (existing["started_at"] if existing is not None else now))
     status = str(payload.get("status") or "running")
-    for result in payload.get("results") or []:
-        _upsert_result(conn, experiment_id, result)
+    raw_results = payload.get("results")
+    if isinstance(raw_results, list):
+        for result in raw_results:
+            if isinstance(result, dict):
+                _upsert_result(conn, experiment_id, result)
     summary = _summarize_results(_result_rows(conn, experiment_id))
     conn.execute(
         """
         insert into experiments
-        (experiment_id, dataset_id, dataset_name, name, description, status, started_at, ended_at,
+        (workspace_id, experiment_id, dataset_id, dataset_name, name, description, status, started_at, ended_at,
          evaluators_json, summary_json, metadata_json)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        on conflict(experiment_id) do update set
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        on conflict(workspace_id, experiment_id) do update set
           dataset_id = coalesce(excluded.dataset_id, experiments.dataset_id),
           dataset_name = coalesce(excluded.dataset_name, experiments.dataset_name),
           name = excluded.name,
@@ -244,6 +254,7 @@ def save_experiment(conn: Any, payload: JsonObject) -> JsonObject:
           metadata_json = excluded.metadata_json
         """,
         (
+            ws,
             experiment_id,
             dataset_id,
             dataset_name,
@@ -261,19 +272,20 @@ def save_experiment(conn: Any, payload: JsonObject) -> JsonObject:
 
 
 def list_experiments(conn: Any, dataset: str | None = None, limit: int = 100) -> list[JsonObject]:
-    params: list[Any] = []
-    clause = ""
+    ws = current_workspace_id()
+    params: list[Any] = [ws]
+    clause = "where e.workspace_id = ?"
     if dataset:
         row = _dataset_row(conn, dataset)
-        clause = "where e.dataset_id = ? or e.dataset_name = ?"
+        clause = "where e.workspace_id = ? and (e.dataset_id = ? or e.dataset_name = ?)"
         params.extend([row["dataset_id"] if row is not None else dataset, dataset])
     rows = conn.execute(
         f"""
         select e.*,
           (select coalesce(sum(c.estimated_cost), 0) from cost_records c
-             where c.trace_id in (select r.trace_id from experiment_results r where r.experiment_id = e.experiment_id)) as total_cost,
+             where c.workspace_id = e.workspace_id and c.trace_id in (select r.trace_id from experiment_results r where r.workspace_id = e.workspace_id and r.experiment_id = e.experiment_id)) as total_cost,
           (select coalesce(sum(c.total_tokens), 0) from cost_records c
-             where c.trace_id in (select r.trace_id from experiment_results r where r.experiment_id = e.experiment_id)) as total_tokens
+             where c.workspace_id = e.workspace_id and c.trace_id in (select r.trace_id from experiment_results r where r.workspace_id = e.workspace_id and r.experiment_id = e.experiment_id)) as total_tokens
         from experiments e
         {clause}
         order by e.started_at desc
@@ -285,16 +297,17 @@ def list_experiments(conn: Any, dataset: str | None = None, limit: int = 100) ->
 
 
 def get_experiment(conn: Any, experiment_id: str) -> JsonObject | None:
+    ws = current_workspace_id()
     row = conn.execute(
         """
         select e.*,
           (select coalesce(sum(c.estimated_cost), 0) from cost_records c
-             where c.trace_id in (select r.trace_id from experiment_results r where r.experiment_id = e.experiment_id)) as total_cost,
+             where c.workspace_id = e.workspace_id and c.trace_id in (select r.trace_id from experiment_results r where r.workspace_id = e.workspace_id and r.experiment_id = e.experiment_id)) as total_cost,
           (select coalesce(sum(c.total_tokens), 0) from cost_records c
-             where c.trace_id in (select r.trace_id from experiment_results r where r.experiment_id = e.experiment_id)) as total_tokens
-        from experiments e where e.experiment_id = ?
+             where c.workspace_id = e.workspace_id and c.trace_id in (select r.trace_id from experiment_results r where r.workspace_id = e.workspace_id and r.experiment_id = e.experiment_id)) as total_tokens
+        from experiments e where e.workspace_id = ? and e.experiment_id = ?
         """,
-        (experiment_id,),
+        (ws, experiment_id),
     ).fetchone()
     if row is None:
         return None
@@ -305,13 +318,13 @@ def get_experiment(conn: Any, experiment_id: str) -> JsonObject | None:
             """
             select trace_id, coalesce(sum(estimated_cost), 0) as cost, coalesce(sum(total_tokens), 0) as tokens
             from cost_records
-            where trace_id in (select trace_id from experiment_results where experiment_id = ?)
+            where workspace_id = ? and trace_id in (select trace_id from experiment_results where workspace_id = ? and experiment_id = ?)
             group by trace_id
             """,
-            (experiment_id,),
+            (ws, ws, experiment_id),
         ).fetchall()
     }
-    results = []
+    results: list[JsonValue] = []
     for result in _result_rows(conn, experiment_id):
         cost = costs.get(str(result["trace_id"]))
         result["estimated_cost"] = float(cost["cost"]) if cost is not None else 0.0
@@ -322,8 +335,9 @@ def get_experiment(conn: Any, experiment_id: str) -> JsonObject | None:
 
 
 def delete_experiment(conn: Any, experiment_id: str) -> bool:
-    conn.execute("delete from experiment_results where experiment_id = ?", (experiment_id,))
-    cursor = conn.execute("delete from experiments where experiment_id = ?", (experiment_id,))
+    ws = current_workspace_id()
+    conn.execute("delete from experiment_results where workspace_id = ? and experiment_id = ?", (ws, experiment_id))
+    cursor = conn.execute("delete from experiments where workspace_id = ? and experiment_id = ?", (ws, experiment_id))
     return (cursor.rowcount or 0) > 0
 
 
@@ -334,10 +348,20 @@ def compare_experiments(conn: Any, base_id: str, candidate_id: str) -> JsonObjec
     candidate = get_experiment(conn, candidate_id)
     if base is None or candidate is None:
         return None
-    base_items = {str(item["item_id"]): item for item in base["results"]}
-    candidate_items = {str(item["item_id"]): item for item in candidate["results"]}
+    raw_base_results = base.get("results")
+    raw_cand_results = candidate.get("results")
+    base_items: dict[str, JsonObject] = {
+        str(item["item_id"]): item
+        for item in (raw_base_results if isinstance(raw_base_results, list) else [])
+        if isinstance(item, dict) and "item_id" in item
+    }
+    candidate_items: dict[str, JsonObject] = {
+        str(item["item_id"]): item
+        for item in (raw_cand_results if isinstance(raw_cand_results, list) else [])
+        if isinstance(item, dict) and "item_id" in item
+    }
     rows: list[JsonObject] = []
-    counts = {"improved": 0, "regressed": 0, "unchanged": 0, "added": 0, "removed": 0}
+    counts: dict[str, int] = {"improved": 0, "regressed": 0, "unchanged": 0, "added": 0, "removed": 0}
     for item_id in list(dict.fromkeys([*base_items, *candidate_items])):
         left, right = base_items.get(item_id), candidate_items.get(item_id)
         if left is None:
@@ -347,7 +371,7 @@ def compare_experiments(conn: Any, base_id: str, candidate_id: str) -> JsonObjec
         else:
             change = _item_change(left, right)
         counts[change] += 1
-        source = right or left or {}
+        source: JsonObject = right if right is not None else (left if left is not None else {})
         rows.append(
             {
                 "item_id": item_id,
@@ -360,25 +384,30 @@ def compare_experiments(conn: Any, base_id: str, candidate_id: str) -> JsonObjec
         )
     order = {"regressed": 0, "improved": 1, "added": 2, "removed": 3, "unchanged": 4}
     rows.sort(key=lambda row: order[str(row["change"])])
-    base_scores = base["summary"].get("scores", {})
-    candidate_scores = candidate["summary"].get("scores", {})
-    deltas = {}
+    base_summary = _as_dict(base.get("summary"))
+    candidate_summary = _as_dict(candidate.get("summary"))
+    base_scores = _as_dict(base_summary.get("scores"))
+    candidate_scores = _as_dict(candidate_summary.get("scores"))
+    deltas: JsonObject = {}
     for name in dict.fromkeys([*base_scores, *candidate_scores]):
-        left_mean = (base_scores.get(name) or {}).get("mean")
-        right_mean = (candidate_scores.get(name) or {}).get("mean")
+        left_mean = _num(_as_dict(base_scores.get(name)).get("mean"))
+        right_mean = _num(_as_dict(candidate_scores.get(name)).get("mean"))
         deltas[name] = {
             "base": left_mean,
             "candidate": right_mean,
             "delta": (right_mean - left_mean) if left_mean is not None and right_mean is not None else None,
         }
+    counts_json: JsonObject = {key: value for key, value in counts.items()}
+    items_json: list[JsonValue] = []
+    items_json.extend(rows)
     return {
         "base": {key: value for key, value in base.items() if key != "results"},
         "candidate": {key: value for key, value in candidate.items() if key != "results"},
         "score_deltas": deltas,
-        "cost_delta": float(candidate.get("total_cost") or 0) - float(base.get("total_cost") or 0),
-        "latency_delta_ms": _delta(base["summary"].get("avg_latency_ms"), candidate["summary"].get("avg_latency_ms")),
-        "counts": counts,
-        "items": rows,
+        "cost_delta": (_num(candidate.get("total_cost")) or 0.0) - (_num(base.get("total_cost")) or 0.0),
+        "latency_delta_ms": _delta(base_summary.get("avg_latency_ms"), candidate_summary.get("avg_latency_ms")),
+        "counts": counts_json,
+        "items": items_json,
     }
 
 
@@ -386,18 +415,23 @@ def compare_experiments(conn: Any, base_id: str, candidate_id: str) -> JsonObjec
 
 
 def _dataset_row(conn: Any, ref: str) -> Any:
-    return conn.execute("select * from datasets where dataset_id = ? or name = ?", (ref, ref)).fetchone()
+    ws = current_workspace_id()
+    return conn.execute(
+        "select * from datasets where workspace_id = ? and (dataset_id = ? or name = ?)",
+        (ws, ref, ref),
+    ).fetchone()
 
 
 def _dataset_to_json(conn: Any, row: Any) -> JsonObject:
+    ws = current_workspace_id()
     counts = conn.execute(
         """
         select
-          (select count(*) from dataset_items where dataset_id = ?) as item_count,
-          (select count(*) from experiments where dataset_id = ?) as experiment_count,
-          (select max(started_at) from experiments where dataset_id = ?) as last_experiment_at
+          (select count(*) from dataset_items where workspace_id = ? and dataset_id = ?) as item_count,
+          (select count(*) from experiments where workspace_id = ? and dataset_id = ?) as experiment_count,
+          (select max(started_at) from experiments where workspace_id = ? and dataset_id = ?) as last_experiment_at
         """,
-        (row["dataset_id"], row["dataset_id"], row["dataset_id"]),
+        (ws, row["dataset_id"], ws, row["dataset_id"], ws, row["dataset_id"]),
     ).fetchone()
     return {
         "dataset_id": row["dataset_id"],
@@ -426,16 +460,22 @@ def _item_to_json(row: Any) -> JsonObject:
 
 
 def _upsert_result(conn: Any, experiment_id: str, result: JsonObject) -> None:
+    ws = current_workspace_id()
     item_id = str(result.get("item_id") or inline_item_id(result.get("input")))
     result_id = str(result.get("result_id") or f"{experiment_id}:{item_id}")
-    scores = [score for score in result.get("scores") or [] if isinstance(score, dict) and score.get("name")]
+    raw_scores = result.get("scores")
+    scores = [
+        score
+        for score in (raw_scores if isinstance(raw_scores, list) else [])
+        if isinstance(score, dict) and score.get("name")
+    ]
     conn.execute(
         """
         insert into experiment_results
-        (result_id, experiment_id, item_id, trace_id, status, input_json, expected_json, output_json, error_message,
+        (workspace_id, result_id, experiment_id, item_id, trace_id, status, input_json, expected_json, output_json, error_message,
          duration_ms, scores_json, created_at)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        on conflict(result_id) do update set
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        on conflict(workspace_id, result_id) do update set
           trace_id = excluded.trace_id,
           status = excluded.status,
           input_json = excluded.input_json,
@@ -446,6 +486,7 @@ def _upsert_result(conn: Any, experiment_id: str, result: JsonObject) -> None:
           scores_json = excluded.scores_json
         """,
         (
+            ws,
             result_id,
             experiment_id,
             item_id,
@@ -454,7 +495,7 @@ def _upsert_result(conn: Any, experiment_id: str, result: JsonObject) -> None:
             dumps_json(result.get("input")),
             dumps_json(result.get("expected")) if result.get("expected") is not None else None,
             dumps_json(result.get("output")),
-            _str(result.get("error")),
+            redact_text(_str(result.get("error"))),
             _num(result.get("duration_ms")),
             dumps_json(scores),
             str(result.get("created_at") or utc_now()),
@@ -463,9 +504,10 @@ def _upsert_result(conn: Any, experiment_id: str, result: JsonObject) -> None:
 
 
 def _result_rows(conn: Any, experiment_id: str) -> list[JsonObject]:
+    ws = current_workspace_id()
     rows = conn.execute(
-        "select * from experiment_results where experiment_id = ? order by created_at asc, item_id asc",
-        (experiment_id,),
+        "select * from experiment_results where workspace_id = ? and experiment_id = ? order by created_at asc, item_id asc",
+        (ws, experiment_id),
     ).fetchall()
     return [
         {
@@ -486,25 +528,34 @@ def _result_rows(conn: Any, experiment_id: str) -> list[JsonObject]:
 
 
 def _summarize_results(results: list[JsonObject]) -> JsonObject:
-    by_name: dict[str, dict[str, list[Any]]] = {}
+    values_by_name: dict[str, list[float]] = {}
+    passed_by_name: dict[str, list[bool]] = {}
     for result in results:
-        for score in result.get("scores") or []:
-            bucket = by_name.setdefault(str(score["name"]), {"values": [], "passed": []})
-            if score.get("score") is not None:
-                bucket["values"].append(float(score["score"]))
+        raw_scores = result.get("scores")
+        if not isinstance(raw_scores, list):
+            continue
+        for score in raw_scores:
+            if not isinstance(score, dict) or "name" not in score:
+                continue
+            name = str(score["name"])
+            values_bucket = values_by_name.setdefault(name, [])
+            passed_bucket = passed_by_name.setdefault(name, [])
+            score_val = _num(score.get("score"))
+            if score_val is not None:
+                values_bucket.append(score_val)
             if score.get("passed") is not None:
-                bucket["passed"].append(bool(score["passed"]))
-    scores = {
-        name: {
-            "mean": sum(bucket["values"]) / len(bucket["values"]) if bucket["values"] else None,
-            "min": min(bucket["values"]) if bucket["values"] else None,
-            "max": max(bucket["values"]) if bucket["values"] else None,
-            "count": len(bucket["values"]),
-            "pass_rate": sum(bucket["passed"]) / len(bucket["passed"]) if bucket["passed"] else None,
+                passed_bucket.append(bool(score.get("passed")))
+    scores: JsonObject = {}
+    for name, values in values_by_name.items():
+        passes = passed_by_name.get(name, [])
+        scores[name] = {
+            "mean": sum(values) / len(values) if values else None,
+            "min": min(values) if values else None,
+            "max": max(values) if values else None,
+            "count": len(values),
+            "pass_rate": sum(1 for passed in passes if passed) / len(passes) if passes else None,
         }
-        for name, bucket in by_name.items()
-    }
-    durations = [float(result["duration_ms"]) for result in results if result.get("duration_ms") is not None]
+    durations = [dur for result in results if (dur := _num(result.get("duration_ms"))) is not None]
     errors = sum(1 for result in results if result.get("status") == "failed")
     return {
         "items": len(results),
@@ -534,18 +585,32 @@ def _experiment_to_json(row: Any) -> JsonObject:
 
 
 def _item_change(left: JsonObject, right: JsonObject) -> str:
-    if left["status"] != right["status"]:
-        return "regressed" if right["status"] == "failed" else "improved"
-    left_scores = {str(score["name"]): score for score in left.get("scores") or []}
-    right_scores = {str(score["name"]): score for score in right.get("scores") or []}
+    if left.get("status") != right.get("status"):
+        return "regressed" if right.get("status") == "failed" else "improved"
+    raw_left = left.get("scores")
+    raw_right = right.get("scores")
+    left_scores: dict[str, JsonObject] = {
+        str(score["name"]): score
+        for score in (raw_left if isinstance(raw_left, list) else [])
+        if isinstance(score, dict) and "name" in score
+    }
+    right_scores: dict[str, JsonObject] = {
+        str(score["name"]): score
+        for score in (raw_right if isinstance(raw_right, list) else [])
+        if isinstance(score, dict) and "name" in score
+    }
     shared = [name for name in left_scores if name in right_scores]
     worse = better = False
     for name in shared:
         before, after = left_scores[name], right_scores[name]
-        if before.get("passed") is not None and after.get("passed") is not None and before["passed"] != after["passed"]:
-            worse, better = worse or not after["passed"], better or bool(after["passed"])
-        elif before.get("score") is not None and after.get("score") is not None:
-            delta = float(after["score"]) - float(before["score"])
+        before_passed = before.get("passed")
+        after_passed = after.get("passed")
+        if before_passed is not None and after_passed is not None and before_passed != after_passed:
+            worse, better = worse or not bool(after_passed), better or bool(after_passed)
+        elif (before_score := _num(before.get("score"))) is not None and (
+            after_score := _num(after.get("score"))
+        ) is not None:
+            delta = after_score - before_score
             worse, better = worse or delta < -1e-9, better or delta > 1e-9
     if worse:
         return "regressed"
@@ -556,7 +621,7 @@ def _compact_result(result: JsonObject | None) -> JsonObject | None:
     if result is None:
         return None
     return {
-        "status": result["status"],
+        "status": result.get("status"),
         "output": result.get("output"),
         "error": result.get("error"),
         "trace_id": result.get("trace_id"),
@@ -566,21 +631,29 @@ def _compact_result(result: JsonObject | None) -> JsonObject | None:
     }
 
 
-def _delta(left: Any, right: Any) -> float | None:
-    if left is None or right is None:
+def _as_dict(value: object) -> JsonObject:
+    return value if isinstance(value, dict) else {}
+
+
+def _delta(left: object, right: object) -> float | None:
+    left_num = _num(left)
+    right_num = _num(right)
+    if left_num is None or right_num is None:
         return None
-    return float(right) - float(left)
+    return right_num - left_num
 
 
-def _str(value: Any) -> str | None:
+def _str(value: object) -> str | None:
     if value is None:
         return None
     text = str(value)
     return text if text else None
 
 
-def _num(value: Any) -> float | None:
+def _num(value: object) -> float | None:
+    if value is None or isinstance(value, bool) or not isinstance(value, int | float | str):
+        return None
     try:
-        return float(value) if value is not None else None
+        return float(value)
     except (TypeError, ValueError):
         return None

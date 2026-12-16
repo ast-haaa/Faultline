@@ -13,11 +13,11 @@ const variants: Record<Variant, string> = {
 }
 
 const sizes: Record<Size, string> = {
-  xs: 'h-6 gap-1 rounded-md px-2 text-xs',
-  sm: 'h-7 gap-1.5 rounded-md px-2.5 text-[13px]',
-  md: 'h-8 gap-2 rounded-lg px-3 text-[13px]',
-  icon: 'size-8 rounded-lg',
-  'icon-sm': 'size-7 rounded-md',
+  xs: 'h-7 gap-1.5 rounded-md px-2.5 text-[12px]',
+  sm: 'h-8.5 gap-1.5 rounded-lg px-3 text-[13px]',
+  md: 'h-9.5 gap-2 rounded-lg px-4 text-[14px]',
+  icon: 'size-9.5 rounded-lg',
+  'icon-sm': 'size-8 rounded-lg',
 }
 
 export function Button({
@@ -33,7 +33,7 @@ export function Button({
     <button
       type={type}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center border font-medium whitespace-nowrap transition-colors select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5 [&_svg]:shrink-0',
+        'inline-flex shrink-0 cursor-pointer items-center justify-center border font-medium whitespace-nowrap transition-all duration-150 select-none active:scale-[0.985] disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0',
         variants[variant],
         sizes[size],
         className,
@@ -48,7 +48,7 @@ export function Button({
 
 export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <kbd className={cn('inline-flex h-5 min-w-5 items-center justify-center rounded border border-line bg-surface-2 px-1 font-sans text-[11px] font-medium text-fg-subtle', className)}>
+    <kbd className={cn('inline-flex h-5 min-w-5 items-center justify-center rounded border border-line-strong bg-surface-2 px-1.5 font-mono text-[11px] font-medium text-fg-muted', className)}>
       {children}
     </kbd>
   )

@@ -1,10 +1,9 @@
 import { Bot, Settings2, User, Wrench } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '../../lib/utils'
-import { CopyButton, JsonViewer } from '../ui/Code'
 import { EmptyState } from '../ui/Card'
+import { CopyButton, JsonViewer } from '../ui/Code'
 
-/** A chat message: OpenAI/Anthropic style `content`, or OpenTelemetry GenAI style `parts`. */
 interface Message {
   role: string
   content?: unknown
@@ -23,7 +22,6 @@ function asMessages(value: unknown): Message[] | null {
   return messages.length === list.length ? messages : null
 }
 
-/** Split a message into readable text and any structured parts (tool calls, images) left over. */
 function messageBody(message: Message): { text: string | null; rest: unknown[] } {
   const source = message.parts ?? message.content
   if (typeof source === 'string')
@@ -55,40 +53,36 @@ function partsLabel(parts: unknown[]): string {
 const ROLE_STYLE: Record<string, { icon: ReactNode; label: string; className: string }> = {
   system: { icon: <Settings2 />, label: 'System', className: 'bg-surface-2' },
   user: { icon: <User />, label: 'User', className: 'bg-surface' },
-  assistant: { icon: <Bot />, label: 'Assistant', className: 'bg-accent-soft/50' },
-  tool: { icon: <Wrench />, label: 'Tool', className: 'bg-warning-soft/60' },
+  assistant: { icon: <Bot />, label: 'Assistant', className: 'bg-accent-soft/45' },
+  tool: { icon: <Wrench />, label: 'Tool', className: 'bg-warning-soft/50' },
 }
 
-/**
- * Renders captured input or output the way a person reads it: chat messages as a
- * conversation, plain strings as text, anything else as highlighted JSON.
- */
 export function ContentView({ value, emptyTitle = 'Nothing captured', label = 'JSON' }: { value: unknown; emptyTitle?: string; label?: string }) {
   if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0) || (typeof value === 'object' && !Array.isArray(value) && Object.keys(value as object).length === 0))
-    return <EmptyState className="py-8" title={emptyTitle} detail="Enable content capture in the SDK or exporter to record prompts and responses." />
+    return <EmptyState className="py-10" title={emptyTitle} detail="Enable content capture in the SDK or exporter to record prompts and responses." />
   if (typeof value === 'string') {
     return (
-      <div className="group relative rounded-lg border border-line bg-surface-2/60">
-        <CopyButton text={value} className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100" />
-        <div className="max-h-[480px] overflow-auto p-3 text-[13px] leading-6 whitespace-pre-wrap break-words text-fg">{value}</div>
+      <div className="group relative rounded-xl border border-line bg-surface-2/60">
+        <CopyButton text={value} className="absolute top-2 right-2 opacity-0 transition-opacity group-hover:opacity-100" />
+        <div className="max-h-[480px] overflow-auto p-4 text-[14px] leading-[1.6] whitespace-pre-wrap break-words text-fg">{value}</div>
       </div>
     )
   }
   const messages = asMessages(value)
   if (messages) {
     return (
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-3">
         {messages.map((message, index) => {
           const style = ROLE_STYLE[message.role] ?? { icon: <Bot />, label: message.role, className: 'bg-surface' }
           const { text, rest } = messageBody(message)
           return (
-            <div key={index} className={cn('rounded-lg border border-line', style.className)}>
-              <div className="flex items-center justify-between gap-2 border-b border-line/70 px-3 py-1.5">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-fg-muted [&_svg]:size-3.5">{style.icon}{style.label}</span>
+            <div key={index} className={cn('rounded-xl border border-line', style.className)}>
+              <div className="flex items-center justify-between gap-2 border-b border-line/70 px-4 py-2">
+                <span className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-fg-muted [&_svg]:size-4">{style.icon}{style.label}</span>
                 {text && <CopyButton text={text} />}
               </div>
-              {text !== null && <div className="max-h-80 overflow-auto px-3 py-2 text-[13px] leading-6 whitespace-pre-wrap break-words text-fg">{text}</div>}
-              {rest.length > 0 && <div className="p-2"><JsonViewer value={rest.length === 1 ? rest[0] : rest} label={partsLabel(rest)} maxHeight="max-h-72" /></div>}
+              {text !== null && <div className="max-h-80 overflow-auto px-4 py-3 text-[14px] leading-[1.6] whitespace-pre-wrap break-words text-fg">{text}</div>}
+              {rest.length > 0 && <div className="p-3"><JsonViewer value={rest.length === 1 ? rest[0] : rest} label={partsLabel(rest)} maxHeight="max-h-72" /></div>}
             </div>
           )
         })}

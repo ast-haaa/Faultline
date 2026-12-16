@@ -1,8 +1,8 @@
 # Roadmap
 
-AgentMesh is built around one core thesis: production agent systems need orchestration and observability as one runtime, not bolted on separately.
+Faultline is built around one core thesis: production agent systems need orchestration and observability as one runtime, not bolted on separately.
 
-This roadmap reflects the current plan. Community feedback shapes priorities — open a [GitHub Discussion](https://github.com/raghuece455/AgentMesh/discussions) to influence what we build next.
+This roadmap reflects the current plan. Community feedback shapes priorities — open a [GitHub Discussion](https://github.com/ast-haaa/Faultline/discussions) to influence what we build next.
 
 ---
 
@@ -59,7 +59,7 @@ This roadmap reflects the current plan. Community feedback shapes priorities —
 
 ## Later — Integration & Extensibility
 
-Focus: make AgentMesh easier to drop into existing stacks.
+Focus: make Faultline easier to drop into existing stacks.
 
 - **MCP client transports** — stdio and streamable HTTP client for Model Context Protocol servers.
 - **Plugin discovery** — Python entry points (`agentmesh.plugins`) for community-installable providers, tools, and evaluators.
@@ -71,7 +71,7 @@ Focus: make AgentMesh easier to drop into existing stacks.
 
 ## Later — Scale & Reliability
 
-Focus: make AgentMesh viable for teams and higher-throughput workflows.
+Focus: make Faultline viable for teams and higher-throughput workflows.
 
 - **Distributed workers** — Redis or NATS coordination for multi-process agent execution.
 - **PostgreSQL background job queue** — persistent task scheduling backed by PostgreSQL.
@@ -107,4 +107,4 @@ These are tracked but not yet scheduled:
 
 ## Contributing to the Roadmap
 
-If you're hitting a limitation not listed here, open a [feature request](https://github.com/raghuece455/AgentMesh/issues/new?template=feature_request.md) or start a [discussion](https://github.com/raghuece455/AgentMesh/discussions). Roadmap items with strong community demand get prioritized.
+If you're hitting a limitation not listed here, open a [feature request](https://github.com/ast-haaa/Faultline/issues/new?template=feature_request.md) or start a [discussion](https://github.com/ast-haaa/Faultline/discussions). Roadmap items with strong community demand get prioritized.

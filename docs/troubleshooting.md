@@ -5,21 +5,21 @@
 Run the dashboard on another port:
 
 ```bash
-python -m agentmesh.cli dashboard --host 127.0.0.1 --port 8790
+faultline dashboard --host 127.0.0.1 --port 8790
 ```
 
 ## SQLite Database Locked
 
-Stop any running dashboard using the same `.agentmesh/agentmesh.db`, then retry:
+Stop any running dashboard using the same `.faultline/faultline.db` (or legacy `.agentmesh/agentmesh.db`), then retry:
 
 ```bash
-python -m agentmesh.cli demo seed --reset
+faultline demo seed --reset
 ```
 
 If you want to avoid touching the active database, use a separate path:
 
 ```bash
-python -m agentmesh.cli --db .agentmesh/test.db demo seed --reset
+faultline --db .faultline/test.db demo seed --reset
 ```
 
 ## Dashboard Build Failure
@@ -34,7 +34,7 @@ npm run build
 
 ## Missing Python Version
 
-AgentMesh supports Python 3.11 through 3.13. Confirm with:
+Faultline supports Python 3.11 through 3.13. Confirm with:
 
 ```bash
 python --version
@@ -46,14 +46,14 @@ Ollama examples require a local daemon and model. The test suite mocks Ollama an
 
 ## API Key Not Configured
 
-If `AGENTMESH_AUTH_MODE=api_key`, set `AGENTMESH_API_KEY` and send `Authorization: Bearer <key>`.
+If `FAULTLINE_AUTH_MODE=api_key` (or `AGENTMESH_AUTH_MODE=api_key`), set `FAULTLINE_API_KEY` and send `Authorization: Bearer <key>`.
 
 ## Empty Dashboard
 
 Seed demo data or run an example:
 
 ```bash
-python -m agentmesh.cli demo seed --reset
+faultline demo seed --reset
 python examples/hello_agent.py
 ```
 
@@ -62,6 +62,6 @@ python examples/hello_agent.py
 Reset the local demo database:
 
 ```bash
-python -m agentmesh.cli demo seed --reset
+faultline demo seed --reset
 ```
 

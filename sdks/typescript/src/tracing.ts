@@ -106,7 +106,7 @@ export interface ScoreOptions {
 export function score(name: string, value: number | boolean | string, options: ScoreOptions = {}): void {
   const traceId = options.traceId ?? getCurrentTraceId();
   if (!traceId) {
-    console.warn(`[agentmesh] score("${name}") called outside a trace and without traceId; ignored`);
+    console.warn(`[faultline] score("${name}") called outside a trace and without traceId; ignored`);
     return;
   }
   getClient().score({

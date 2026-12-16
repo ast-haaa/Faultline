@@ -1,12 +1,12 @@
-# Contributing to AgentMesh
+# Contributing to Faultline
 
-Thanks for taking the time to contribute. AgentMesh is an open-source observability and orchestration platform for multi-agent AI systems — every contribution, from a typo fix to a new provider adapter, helps.
+Thanks for taking the time to contribute. Faultline (built on upstream [AgentMesh](https://github.com/raghuece455/AgentMesh)) is an open-source observability and orchestration platform for multi-agent AI systems — every contribution, from a typo fix to a new provider adapter, helps.
 
 ## Quick Start
 
 ```bash
-git clone https://github.com/raghuece455/AgentMesh.git
-cd AgentMesh
+git clone https://github.com/ast-haaa/Faultline.git
+cd Faultline
 python3 -m venv .venv
 source .venv/bin/activate  # Windows: .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
@@ -16,7 +16,7 @@ pytest
 
 # Verify nothing is broken
 python -m compileall -q src
-python -m agentmesh.cli doctor
+faultline doctor
 ```
 
 To also run the PostgreSQL variants of the storage tests (skipped otherwise), point them at an empty database you can drop tables in:
@@ -24,7 +24,7 @@ To also run the PostgreSQL variants of the storage tests (skipped otherwise), po
 ```bash
 pip install -e ".[dev,postgres]"
 docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:17
-AGENTMESH_TEST_POSTGRES_URL=postgresql://postgres:postgres@localhost:5432/postgres pytest
+FAULTLINE_TEST_POSTGRES_URL=postgresql://postgres:postgres@localhost:5432/postgres pytest
 ```
 
 For TypeScript SDK changes:
@@ -46,7 +46,7 @@ npm run test:smoke  # requires a running dashboard
 
 ## Ways to Contribute
 
-**Good first issues** — labeled [`good first issue`](https://github.com/raghuece455/AgentMesh/issues?q=label%3A%22good+first+issue%22):
+**Good first issues** — labeled [`good first issue`](https://github.com/ast-haaa/Faultline/issues?q=label%3A%22good+first+issue%22):
 - Improve error messages or documentation.
 - Add a new runnable example in `examples/`.
 - Fix a typo or expand a doc page in `docs/`.
@@ -111,7 +111,7 @@ PRs are reviewed within a few days. Small, focused PRs merge faster.
 2. If the TypeScript SDK changed, bump `sdks/typescript/package.json` and `sdks/typescript/src/version.ts` to the same version as the tag.
 3. Merge to `main`, then push a tag: `git tag v0.5.0 && git push origin v0.5.0`.
 
-The Release workflow publishes `agentmesh-ai` to PyPI and `agentmesh-sdk` to npm with trusted publishing (no tokens). The npm job skips when that SDK version is already on npm, so Python-only releases don't need an SDK bump, and it fails if the tag doesn't match an unpublished SDK version.
+The Release workflow publishes `faultline-ai` (upstream `agentmesh-ai`) to PyPI and `agentmesh-sdk` to npm with trusted publishing (no tokens). The npm job skips when that SDK version is already on npm, so Python-only releases don't need an SDK bump, and it fails if the tag doesn't match an unpublished SDK version.
 
 ## Adding a Model Provider
 
@@ -151,16 +151,16 @@ TypeScript/React: follow existing component patterns. No additional linter is cu
 
 ## Reporting Bugs
 
-Use the [bug report template](https://github.com/raghuece455/AgentMesh/issues/new?template=bug_report.md). Include:
-- AgentMesh version (`agentmesh version`)
+Use the [bug report template](https://github.com/ast-haaa/Faultline/issues/new?template=bug_report.md). Include:
+- Faultline version (`faultline version`)
 - Python version
 - OS
 - Model provider
-- `agentmesh export <trace_id>` output if the bug happened inside a workflow
+- `faultline export <trace_id>` output if the bug happened inside a workflow
 
 ## Asking Questions
 
-Open a [GitHub Discussion](https://github.com/raghuece455/AgentMesh/discussions) for questions, ideas, or show-and-tell. Issues are for bugs and concrete feature requests.
+Open a [GitHub Discussion](https://github.com/ast-haaa/Faultline/discussions) for questions, ideas, or show-and-tell. Issues are for bugs and concrete feature requests.
 
 ## License
 

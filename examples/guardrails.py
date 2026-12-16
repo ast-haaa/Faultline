@@ -1,22 +1,24 @@
 """Stop a misbehaving agent while it runs: block a dangerous tool, break a loop, wait for approval, halt.
 
 Runs offline with a local database and stand-in tools. With a real agent, the same policy applies to
-@agentmesh.observe tools, instrumented OpenAI/Anthropic calls, and the AgentMesh runtime.
+@faultline.observe tools, instrumented OpenAI/Anthropic calls, and the Faultline runtime.
 
     python examples/guardrails.py
-    agentmesh dashboard      # then open Guardrails and the "support ticket" trace
+    faultline dashboard      # then open Guardrails and the "support ticket" trace
 """
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 
-import agentmesh
-from agentmesh import AgentHalted, ApprovalDenied, PolicyViolation
-from agentmesh.stores import create_store
+import faultline
+from faultline import AgentHalted, ApprovalDenied, PolicyViolation
+from faultline.settings import default_db_path
+from faultline.stores import create_store
 
-DB = ".agentmesh/agentmesh.db"
+DB = os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path()
 POLICY = """
 name: guardrails-example
 mode: enforce
@@ -35,22 +37,22 @@ approval:
 """
 
 
-@agentmesh.observe(kind="tool")
+@faultline.observe(kind="tool")
 def delete_customer(customer_id: str, env: str) -> str:
     return f"deleted {customer_id} in {env}"
 
 
-@agentmesh.observe(kind="tool")
+@faultline.observe(kind="tool")
 def search_orders(query: str) -> list[str]:
     return []  # never finds anything, so a naive agent keeps retrying
 
 
-@agentmesh.observe(kind="tool")
+@faultline.observe(kind="tool")
 def issue_refund(order_id: str, amount: float) -> str:
     return f"refunded ${amount} for {order_id}"
 
 
-@agentmesh.observe(kind="agent")
+@faultline.observe(kind="agent")
 def support_agent(request: str) -> list[str]:
     log = []
     try:
@@ -87,28 +89,28 @@ def main() -> None:
         store.delete_policy("guardrails-example")
     store.create_policy({"text": POLICY})
 
-    agentmesh.init(db_path=DB, service_name="support-bot")
-    agentmesh.get_client().guardrails.approval_poll_seconds = 0.2
+    faultline.init(db_path=DB, service_name="support-bot")
+    faultline.get_client().guardrails.approval_poll_seconds = 0.2
     threading.Thread(target=reviewer, args=(store, [True, False]), daemon=True).start()
 
-    with agentmesh.trace("support ticket") as ticket:
+    with faultline.trace("support ticket") as ticket:
         for line in support_agent("Close my account and refund order 1042"):
             print(line)
 
     halt = store.create_halt({"scope": "service", "value": "support-bot", "reason": "Incident 7: pausing support-bot"})
-    agentmesh.get_client().guardrails.refresh()  # running agents pick this up within a few seconds on their own
+    faultline.get_client().guardrails.refresh()  # running agents pick this up within a few seconds on their own
     try:
-        with agentmesh.trace("next ticket"):
+        with faultline.trace("next ticket"):
             support_agent("Where is my order?")
     except AgentHalted as exc:
         print(f"halted:   {exc.message}")
     store.release_halt(halt["halt_id"])
 
-    agentmesh.flush()
+    faultline.flush()
     blocked = store.list_policy_decisions(trace_id=ticket.trace_id)
     print(f"\n{len(blocked)} guardrail decisions recorded on trace {ticket.trace_id}")
-    print("Open the dashboard with `agentmesh dashboard` and go to Guardrails.")
-    agentmesh.shutdown()
+    print("Open the dashboard with `faultline dashboard` and go to Guardrails.")
+    faultline.shutdown()
 
 
 if __name__ == "__main__":

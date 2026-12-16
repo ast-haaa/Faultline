@@ -1,12 +1,12 @@
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Download, Eye, GitCompare, ListTree, MessagesSquare, MoreHorizontal, Network, OctagonX, RotateCcw, ScrollText, ShieldCheck } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { KindBadge } from '../components/access/KindBadge'
 import { AddToDataset } from '../components/trace/AddToDataset'
 import { InsightsCard } from '../components/trace/InsightsCard'
 import { SpanPanel } from '../components/trace/SpanPanel'
 import { TraceCompare } from '../components/trace/TraceCompare'
 import { TraceTimeline } from '../components/trace/TraceTimeline'
 import { Badge, StatusBadge } from '../components/ui/Badge'
-import { KindBadge } from '../components/access/KindBadge'
 import { Button } from '../components/ui/Button'
 import { Callout, Card, Skeleton } from '../components/ui/Card'
 import { CopyableId } from '../components/ui/Code'
@@ -87,14 +87,14 @@ export function TraceView({
 
   if (!trace) {
     return (
-      <div className="flex flex-col gap-4">
-        <Button variant="ghost" className="self-start" icon={<ArrowLeft />} onClick={onClose}>Traces</Button>
+      <div className="flex flex-col gap-5">
+        <Button variant="ghost" className="self-start" icon={<ArrowLeft />} onClick={onClose}>All traces</Button>
         {loading
           ? (
               <>
-                <Skeleton className="h-10 w-80" />
-                <Skeleton className="h-16 rounded-xl" />
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_440px]"><Skeleton className="h-96 rounded-xl" /><Skeleton className="h-96 rounded-xl" /></div>
+                <Skeleton className="h-12 w-80" />
+                <Skeleton className="h-20 rounded-xl" />
+                <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_480px]"><Skeleton className="h-96 rounded-xl" /><Skeleton className="h-96 rounded-xl" /></div>
               </>
             )
           : <Callout tone="warning" title="Trace not found">It may have been deleted, or the link points at another Faultline server.</Callout>}
@@ -102,7 +102,6 @@ export function TraceView({
     )
   }
 
-  // One row per destination: a trace often touches the same host many times.
   const reached = Object.values((detail?.access ?? []).reduce<Record<string, { kind: AccessKind; target: string; detail: string | null; calls: number }>>((groups, record) => {
     const key = `${record.kind}:${record.target}`
     groups[key] = groups[key] ? { ...groups[key], calls: groups[key].calls + 1 } : { kind: record.kind, target: record.target, detail: record.detail, calls: 1 }
@@ -114,58 +113,60 @@ export function TraceView({
   const traceStart = Date.parse(trace.started_at)
 
   return (
-    <>
-      <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-5 animate-fade-in">
+      <div className="flex flex-col gap-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Button variant="ghost" size="sm" icon={<ArrowLeft />} onClick={onClose}>All traces</Button>
           {position && (
-            <div className="flex items-center gap-1 text-xs text-fg-subtle">
+            <div className="flex items-center gap-1.5 text-[13px] text-fg-subtle">
               <span className="tabular mr-1">{position.index + 1} of {position.total}</span>
               <Button variant="secondary" size="icon-sm" aria-label="Previous trace" title="Previous trace ([)" disabled={!onPrev} onClick={onPrev}><ChevronLeft /></Button>
               <Button variant="secondary" size="icon-sm" aria-label="Next trace" title="Next trace (])" disabled={!onNext} onClick={onNext}><ChevronRight /></Button>
             </div>
           )}
         </div>
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-              <h1 className="truncate text-xl font-semibold tracking-tight text-fg">{trace.workflow_name ?? trace.name}</h1>
+              <h1 className="truncate text-[28px] sm:text-[30px] leading-[1.2] font-semibold tracking-[-0.025em] text-fg">
+                {trace.workflow_name ?? trace.name}
+              </h1>
               <StatusBadge status={trace.status} />
-              {trace.is_demo && <Badge outline>demo</Badge>}
+              {trace.is_demo && <Badge tone="warning">demo</Badge>}
               {trace.source && trace.source !== 'runtime' && <Badge outline>{trace.source}{trace.service_name ? ` · ${trace.service_name}` : ''}</Badge>}
               {(trace.tags ?? []).map(tag => <Badge key={tag} outline>#{tag}</Badge>)}
             </div>
-            <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-fg-muted">
+            <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1.5 text-[13.5px] text-fg-muted">
               <CopyableId value={trace.trace_id} full />
               <span>{formatDateTime(trace.started_at)}</span>
               {trace.session_id && (
-                <button className="inline-flex items-center gap-1 text-fg hover:underline font-mono text-xs" onClick={() => onOpenSession(trace.session_id!)}>
-                  <MessagesSquare className="size-3.5" />{trace.session_id}
+                <button type="button" className="inline-flex cursor-pointer items-center gap-1.5 font-mono text-[13px] text-fg hover:underline" onClick={() => onOpenSession(trace.session_id!)}>
+                  <MessagesSquare className="size-4" />{trace.session_id}
                 </button>
               )}
-              {trace.user_id && <span>user <span className="text-fg font-mono">{trace.user_id}</span></span>}
+              {trace.user_id && <span>user <span className="font-mono text-fg">{trace.user_id}</span></span>}
               {(detail?.swarms ?? []).map(item => (
-                <button key={item.swarm_id} className="inline-flex items-center gap-1 text-fg hover:underline font-mono text-xs" onClick={() => onOpenSwarm(item.swarm_id)}>
-                  <Network className="size-3.5" />{item.name}
+                <button key={item.swarm_id} type="button" className="inline-flex cursor-pointer items-center gap-1.5 font-mono text-[13px] text-fg hover:underline" onClick={() => onOpenSwarm(item.swarm_id)}>
+                  <Network className="size-4" />{item.name}
                 </button>
               ))}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <AddToDataset traceId={trace.trace_id} onDone={message => onNotify(message, 'success')} />
-            <Button icon={<GitCompare />} onClick={() => setComparing(true)}>Compare</Button>
+            <Button size="sm" icon={<GitCompare />} onClick={() => setComparing(true)}>Compare</Button>
             <Menu
-              trigger={({ toggle }) => <Button icon={<Download />} onClick={toggle}>Export<ChevronDown /></Button>}
+              trigger={({ toggle }) => <Button size="sm" icon={<Download />} onClick={toggle}>Export<ChevronDown /></Button>}
               items={[
                 { label: 'Faultline JSON', icon: <Download />, onSelect: () => onExport(trace.trace_id) },
                 { label: 'OpenTelemetry JSON', icon: <Download />, onSelect: () => onExport(trace.trace_id, 'otel-json'), hint: 'OTLP' },
               ]}
             />
             <Menu
-              trigger={({ toggle }) => <Button size="icon" aria-label="More actions" onClick={toggle}><MoreHorizontal /></Button>}
+              trigger={({ toggle }) => <Button size="icon-sm" aria-label="More actions" onClick={toggle}><MoreHorizontal /></Button>}
               items={[{ label: 'Copy validation command', icon: <ShieldCheck />, onSelect: () => onValidate(trace.trace_id) }]}
             />
-            <Button variant="primary" icon={<RotateCcw />} onClick={() => onReplay(trace.trace_id)}>Replay</Button>
+            <Button size="sm" variant="primary" icon={<RotateCcw />} onClick={() => onReplay(trace.trace_id)}>Replay</Button>
           </div>
         </div>
       </div>
@@ -187,13 +188,13 @@ export function TraceView({
       ]} />
 
       {(detail?.access ?? []).length > 0 && (
-        <Card title="Reached" description="Hosts called and data read in this run" icon={<Network />} flush>
-          <ul className="flex flex-wrap gap-x-4 gap-y-2 px-4 py-3">
+        <Card title="Reached Resources" description="Hosts called and data stores accessed during execution" icon={<Network />} flush>
+          <ul className="flex flex-wrap gap-x-5 gap-y-2.5 px-5 py-4">
             {reached.map(item => (
-              <li key={`${item.kind}:${item.target}`} className="flex items-center gap-1.5 text-[13px]">
+              <li key={`${item.kind}:${item.target}`} className="flex items-center gap-2 text-[13.5px]">
                 <KindBadge kind={item.kind} />
-                <span className="font-mono text-xs text-fg" title={item.detail ?? undefined}>{item.target}</span>
-                {item.calls > 1 && <span className="tabular text-xs text-fg-subtle">×{item.calls}</span>}
+                <span className="font-mono text-[13px] text-fg" title={item.detail ?? undefined}>{item.target}</span>
+                {item.calls > 1 && <span className="tabular text-[12px] text-fg-subtle">×{item.calls}</span>}
               </li>
             ))}
           </ul>
@@ -204,9 +205,9 @@ export function TraceView({
 
       {detail && <TraceCompare open={comparing} onClose={() => setComparing(false)} detail={detail} candidates={candidates} onOpenTrace={onOpenTrace} />}
 
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(380px,460px)]">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(420px,500px)]">
         <Card flush bodyClassName="flex flex-col">
-          <div className="flex items-center justify-between gap-2 px-2">
+          <div className="flex items-center justify-between gap-2 px-3">
             <Tabs
               className="flex-1 border-b-0"
               value={tab}
@@ -233,9 +234,9 @@ export function TraceView({
                     }}
                     selectedRow={row => row.span_id === selectedSpan?.span_id}
                     columns={[
-                      { label: 'Offset', align: 'right', width: '90px', sortValue: row => Date.parse(row.timestamp), render: row => <span className="text-fg-muted">+{formatMs(Math.max(Date.parse(row.timestamp) - traceStart, 0))}</span> },
-                      { label: 'Event', sortValue: row => row.event_type, render: row => <span className={row.event_type.includes('fail') || row.event_type.includes('error') ? 'font-mono text-xs text-danger-text' : 'font-mono text-xs text-fg'}>{row.event_type}</span> },
-                      { label: 'Actor', sortValue: row => row.actor, render: row => <span className="text-fg-muted">{row.actor}</span> },
+                      { label: 'Offset', align: 'right', width: '96px', sortValue: row => Date.parse(row.timestamp), render: row => <span className="font-mono text-[13px] text-fg-muted">+{formatMs(Math.max(Date.parse(row.timestamp) - traceStart, 0))}</span> },
+                      { label: 'Event', sortValue: row => row.event_type, render: row => <span className={row.event_type.includes('fail') || row.event_type.includes('error') ? 'font-mono text-[13px] text-danger-text' : 'font-mono text-[13px] text-fg'}>{row.event_type}</span> },
+                      { label: 'Actor', sortValue: row => row.actor, render: row => <span className="text-[13.5px] text-fg-muted">{row.actor}</span> },
                       { label: 'Span', render: row => <CopyableId value={row.span_id} /> },
                     ]}
                   />
@@ -246,11 +247,10 @@ export function TraceView({
           {detail && <SpanPanel detail={detail} span={selectedSpan} onReplay={onReplay} />}
         </div>
       </div>
-    </>
+    </div>
   )
 }
 
-/** Calls that guardrails stopped (or, in monitor mode, would have stopped) in this trace. */
 function PolicyCallout({ decisions, spans, onSelectSpan }: { decisions: PolicyDecision[]; spans: SpanRecord[]; onSelectSpan: (span: SpanRecord) => void }) {
   const stopped = decisions.filter(item => item.enforced && item.action === 'deny')
   const wouldStop = decisions.filter(item => !item.enforced && (item.action === 'deny' || item.action === 'require_approval'))
@@ -262,18 +262,18 @@ function PolicyCallout({ decisions, spans, onSelectSpan }: { decisions: PolicyDe
     : `${wouldStop.length === 1 ? 'A call' : `${wouldStop.length} calls`} would have been stopped (monitor mode)`
   return (
     <Callout tone={stopped.length ? 'danger' : 'warning'} icon={stopped.length ? <OctagonX /> : <Eye />} title={title}>
-      <ul className="mt-1 flex flex-col gap-0.5">
+      <ul className="mt-1.5 flex flex-col gap-1">
         {shown.slice(0, 4).map((item) => {
           const span = spans.find(candidate => candidate.span_id === item.span_id)
           return (
-            <li key={item.decision_id} className="flex min-w-0 items-baseline gap-2">
-              <button className="shrink-0 font-mono text-xs text-fg hover:underline disabled:no-underline" disabled={!span} onClick={() => span && onSelectSpan(span)}>{item.target}</button>
+            <li key={item.decision_id} className="flex min-w-0 items-baseline gap-2.5">
+              <button type="button" className="shrink-0 cursor-pointer font-mono text-[13px] text-fg hover:underline disabled:cursor-default disabled:no-underline" disabled={!span} onClick={() => span && onSelectSpan(span)}>{item.target}</button>
               <span className="min-w-0 truncate" title={item.reason}>{item.reason}</span>
-              <span className="shrink-0 font-mono text-[11px] text-fg-subtle">{item.rule === 'halt' ? 'halt' : `${item.policy_name ?? ''} · ${item.rule}`}</span>
+              <span className="shrink-0 font-mono text-[12px] text-fg-subtle">{item.rule === 'halt' ? 'halt' : `${item.policy_name ?? ''} · ${item.rule}`}</span>
             </li>
           )
         })}
-        {shown.length > 4 && <li className="text-xs text-fg-subtle">and {shown.length - 4} more on the Guardrails page</li>}
+        {shown.length > 4 && <li className="text-[12.5px] text-fg-subtle">and {shown.length - 4} more on the Guardrails page</li>}
       </ul>
     </Callout>
   )

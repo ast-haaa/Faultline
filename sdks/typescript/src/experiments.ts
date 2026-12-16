@@ -71,7 +71,7 @@ export interface ExperimentSummary {
 }
 
 export interface RunExperimentOptions<I = any, O = any> {
-  /** A dataset name or id on the AgentMesh server, or items inline. */
+  /** A dataset name or id on the Faultline server, or items inline. */
   dataset: string | DatasetItem[];
   /** Your agent or prompt under test. Receives each item's input. */
   task: (input: I, item: DatasetItem) => O | Promise<O>;
@@ -83,7 +83,7 @@ export interface RunExperimentOptions<I = any, O = any> {
 }
 
 /**
- * Run `task` over a dataset, score every output, and store the results as an experiment in AgentMesh.
+ * Run `task` over a dataset, score every output, and store the results as an experiment in Faultline.
  * Each item runs inside its own trace (tagged `experiment`).
  */
 export async function runExperiment<I = any, O = any>(options: RunExperimentOptions<I, O>): Promise<ExperimentResult> {
@@ -93,7 +93,7 @@ export async function runExperiment<I = any, O = any>(options: RunExperimentOpti
   let datasetId: string | null = null;
   let items: DatasetItem[];
   if (typeof options.dataset === "string") {
-    if (!exporter) throw new Error("Loading a dataset by name needs the HTTP exporter (an AgentMesh endpoint)");
+    if (!exporter) throw new Error("Loading a dataset by name needs the HTTP exporter (a Faultline endpoint)");
     const path = `/api/datasets/${encodeURIComponent(options.dataset)}`;
     items = [];
     // The server returns items a page at a time; keep reading until item_count is reached.

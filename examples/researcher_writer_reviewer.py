@@ -1,15 +1,16 @@
 import asyncio
 import os
 
-from agentmesh import Agent, MockModelProvider, SQLiteStore, Workflow, WorkflowMode
+from faultline import Agent, MockModelProvider, SQLiteStore, Workflow, WorkflowMode
+from faultline.settings import default_db_path
 
 
 async def main() -> None:
-    store = SQLiteStore(os.getenv("AGENTMESH_DB", ".agentmesh/agentmesh.db"))
+    store = SQLiteStore(os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path())
     provider = MockModelProvider(
         [
             "Research: production teams need traces, retries, cost attribution, and replay.",
-            "Draft: AgentMesh makes multi-agent runs inspectable from workflow to model call.",
+            "Draft: Faultline makes multi-agent runs inspectable from workflow to model call.",
             "Review: the draft is concise and includes observability value.",
         ]
     )

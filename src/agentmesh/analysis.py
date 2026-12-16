@@ -11,9 +11,14 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from typing import Any
 
-from agentmesh.types import JsonObject, dumps_json, stable_hash
+from agentmesh.protocols import (
+    ServiceStore,
+    SupportsModelCalls,
+    SupportsObservableTraces,
+    SupportsToolCalls,
+)
+from agentmesh.types import JsonObject, JsonValue, dumps_json, stable_hash
 
 LOOP_THRESHOLD = 3
 CONTEXT_GROWTH_FACTOR = 3.0
@@ -21,14 +26,17 @@ CONTEXT_GROWTH_MIN_TOKENS = 20_000
 CACHE_HINT_MIN_PROMPT_TOKENS = 50_000
 
 
-def trace_insights(store: Any, trace_id: str) -> JsonObject:
-    getter = getattr(store, "get_observable_trace", None) or store.get_trace
-    trace = getter(trace_id)
+def trace_insights(store: ServiceStore, trace_id: str) -> JsonObject:
+    trace = (
+        store.get_observable_trace(trace_id)
+        if isinstance(store, SupportsObservableTraces)
+        else store.get_trace(trace_id)
+    )
     if trace is None:
         return {"trace_id": trace_id, "found": False, "findings": []}
-    spans: list[JsonObject] = store.list_spans(trace_id) if hasattr(store, "list_spans") else []
-    model_calls: list[JsonObject] = store.list_model_calls(trace_id, 5000) if hasattr(store, "list_model_calls") else []
-    tool_calls: list[JsonObject] = store.list_tool_calls(trace_id, 5000) if hasattr(store, "list_tool_calls") else []
+    spans: list[JsonObject] = store.list_spans(trace_id) if isinstance(store, SupportsObservableTraces) else []
+    model_calls: list[JsonObject] = store.list_model_calls(trace_id, 5000) if isinstance(store, SupportsModelCalls) else []
+    tool_calls: list[JsonObject] = store.list_tool_calls(trace_id, 5000) if isinstance(store, SupportsToolCalls) else []
     model_calls = sorted(model_calls, key=lambda call: str(call.get("started_at") or ""))
 
     by_id = {str(span["span_id"]): span for span in spans}
@@ -68,7 +76,9 @@ def trace_insights(store: Any, trace_id: str) -> JsonObject:
                 }
             )
 
-    stats = {
+    models_json: list[JsonValue] = []
+    models_json.extend(sorted({str(call.get("model")) for call in model_calls if call.get("model")}))
+    stats: JsonObject = {
         "span_count": len(spans),
         "llm_calls": len(model_calls),
         "tool_calls": len(tool_calls),
@@ -79,10 +89,26 @@ def trace_insights(store: Any, trace_id: str) -> JsonObject:
         "total_tokens": sum(int(_num(call.get("total_tokens"))) for call in model_calls),
         "estimated_cost": round(total_cost, 8),
         "duration_ms": trace_duration,
-        "models": sorted({str(call.get("model")) for call in model_calls if call.get("model")}),
+        "models": models_json,
     }
     severity_rank = {"high": 0, "warning": 1, "info": 2}
     findings.sort(key=lambda item: severity_rank.get(str(item.get("severity")), 3))
+    findings_json: list[JsonValue] = []
+    findings_json.extend(findings)
+    slowest_json: list[JsonValue] = []
+    slowest_json.extend(slowest)
+    costliest_json: list[JsonValue] = [
+        {
+            "span_id": call.get("span_id"),
+            "model": call.get("model"),
+            "agent": call.get("agent_name"),
+            "estimated_cost": call.get("estimated_cost"),
+            "prompt_tokens": call.get("prompt_tokens"),
+            "completion_tokens": call.get("completion_tokens"),
+            "duration_ms": call.get("duration_ms"),
+        }
+        for call in costliest
+    ]
     return {
         "trace_id": trace_id,
         "found": True,
@@ -90,20 +116,9 @@ def trace_insights(store: Any, trace_id: str) -> JsonObject:
         "name": trace.get("workflow_name") or trace.get("name"),
         "summary": _summary(trace, stats, findings),
         "stats": stats,
-        "findings": findings,
-        "slowest_spans": slowest,
-        "costliest_calls": [
-            {
-                "span_id": call.get("span_id"),
-                "model": call.get("model"),
-                "agent": call.get("agent_name"),
-                "estimated_cost": call.get("estimated_cost"),
-                "prompt_tokens": call.get("prompt_tokens"),
-                "completion_tokens": call.get("completion_tokens"),
-                "duration_ms": call.get("duration_ms"),
-            }
-            for call in costliest
-        ],
+        "findings": findings_json,
+        "slowest_spans": slowest_json,
+        "costliest_calls": costliest_json,
     }
 
 
@@ -139,13 +154,15 @@ def _root_cause(
         parent = cursor.get("parent_span_id")
         cursor = by_id.get(str(parent)) if parent else None
     error = first.get("error_message") or first.get("error_type") or "no error message recorded"
+    path_json: list[JsonValue] = []
+    path_json.extend(reversed(path))
     return {
         "kind": "root_cause",
         "severity": "high",
         "message": f"First failure: {span_label(first)} -> {error}",
         "span_id": first.get("span_id"),
         "error_type": first.get("error_type"),
-        "path": list(reversed(path)),
+        "path": path_json,
         "failed_span_count": len(failed),
     }
 
@@ -250,12 +267,14 @@ def _pricing_gaps(model_calls: list[JsonObject]) -> list[JsonObject]:
     )
     if not unknown:
         return []
+    unknown_json: list[JsonValue] = []
+    unknown_json.extend(unknown)
     return [
         {
             "kind": "unpriced_models",
             "severity": "info",
-            "message": f"No pricing for {', '.join(unknown[:5])}; costs are under-reported. Run `agentmesh pricing sync` or set AGENTMESH_PRICING_JSON.",
-            "models": unknown,
+            "message": f"No pricing for {', '.join(unknown[:5])}; costs are under-reported. Run `faultline pricing sync` or set FAULTLINE_PRICING_JSON.",
+            "models": unknown_json,
         }
     ]
 
@@ -280,25 +299,28 @@ def _slowest_spans(
                 "share_of_trace": round(self_time / trace_duration, 4) if trace_duration else None,
             }
         )
-    return sorted(rows, key=lambda row: row["self_time_ms"], reverse=True)[:5]
+    return sorted(rows, key=lambda row: _num(row.get("self_time_ms")), reverse=True)[:5]
 
 
 def _summary(trace: JsonObject, stats: JsonObject, findings: list[JsonObject]) -> str:
     parts = [
         f"{trace.get('status', 'unknown')} trace",
-        f"{stats['llm_calls']} LLM call(s)",
-        f"{stats['tool_calls']} tool call(s)",
-        f"{stats['total_tokens']:,} tokens",
-        f"${stats['estimated_cost']:.4f}",
+        f"{int(_num(stats.get('llm_calls')))} LLM call(s)",
+        f"{int(_num(stats.get('tool_calls')))} tool call(s)",
+        f"{int(_num(stats.get('total_tokens'))):,} tokens",
+        f"${_num(stats.get('estimated_cost')):.4f}",
     ]
-    if stats.get("duration_ms"):
-        parts.append(f"{float(stats['duration_ms']) / 1000:.2f}s")
+    duration_val = _num(stats.get("duration_ms"))
+    if duration_val:
+        parts.append(f"{duration_val / 1000:.2f}s")
     headline = next((item["message"] for item in findings if item.get("severity") in {"high", "warning"}), None)
     return ", ".join(parts) + (f". {headline}" if headline else ".")
 
 
-def _num(value: Any) -> float:
+def _num(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        return 0.0
     try:
         return float(value)
-    except (TypeError, ValueError):
+    except ValueError:
         return 0.0

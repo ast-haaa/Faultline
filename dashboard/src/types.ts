@@ -136,11 +136,78 @@ export interface SessionDetail extends SessionSummary {
 
 export interface IntegrationInfo {
   version: string
+  mode?: string
+  workspace_id?: string
+  workspace_name?: string
   otlp_traces_endpoint: string
   otlp_base_endpoint: string
   protobuf_supported: boolean
   auth_mode: string
   capture_content: string
+  cloud_ingest_enabled?: boolean
+  ingested_trace_count?: number
+  external_trace_count?: number
+  demo_trace_count?: number
+  last_ingested_at?: string | null
+  telemetry_connected?: boolean
+  external_ingest_connected?: boolean
+}
+
+export interface AuthConfig {
+  mode: 'local' | 'cloud' | string
+  auth_mode: string
+  oauth_enabled: boolean
+  github_login_url: string | null
+  cloud_ingest_enabled: boolean
+}
+
+export interface AuthUser {
+  user_id: string
+  github_id: string
+  github_login: string
+  name?: string | null
+  email?: string | null
+  avatar_url?: string | null
+}
+
+export interface WorkspaceSummary {
+  workspace_id: string
+  slug: string
+  name: string
+  owner_user_id?: string | null
+  is_personal?: boolean
+  role: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface AuthMe {
+  authenticated: boolean
+  mode: string
+  auth_mode: string
+  auth_type?: string
+  user: AuthUser | null
+  workspace: WorkspaceSummary | null
+  workspaces: WorkspaceSummary[]
+  csrf_token: string | null
+}
+
+export interface WorkspaceApiKey {
+  key_id: string
+  workspace_id: string
+  name: string
+  key_prefix: string
+  scopes: string[]
+  created_by_user_id?: string | null
+  expires_at?: string | null
+  last_used_at?: string | null
+  revoked_at?: string | null
+  created_at: string
+  is_active: boolean
+}
+
+export interface WorkspaceApiKeyCreated extends WorkspaceApiKey {
+  api_key: string
 }
 
 export interface TraceDetail {

@@ -1,6 +1,6 @@
 # Workflows
 
-A workflow orchestrates agents and tasks. Every `workflow.run()` automatically creates a trace ID and records everything — you write the business logic, AgentMesh handles the observability.
+A workflow orchestrates agents and tasks. Every `workflow.run()` automatically creates a trace ID and records everything — you write the business logic, Faultline handles the observability.
 
 ---
 
@@ -8,7 +8,7 @@ A workflow orchestrates agents and tasks. Every `workflow.run()` automatically c
 
 ```python
 import asyncio
-from agentmesh import Agent, MockModelProvider, Workflow, WorkflowMode, SQLiteStore
+from faultline import Agent, MockModelProvider, Workflow, WorkflowMode, SQLiteStore
 
 async def main():
     store    = SQLiteStore()
@@ -75,7 +75,7 @@ workflow.add_step("report",    "Combine into report",    step_id="r",  depends_o
 Steps are triggered by named events. Useful for reactive pipelines and alert systems.
 
 ```python
-from agentmesh import AsyncEventBus, Workflow, WorkflowMode
+from faultline import AsyncEventBus, Workflow, WorkflowMode
 
 bus = AsyncEventBus()
 workflow = Workflow("alerts", mode=WorkflowMode.EVENT_DRIVEN, event_bus=bus)
@@ -92,7 +92,7 @@ await bus.publish("system.alert", {"severity": "critical", "message": "Memory sp
 Stop runaway workflows before they burn through your API budget.
 
 ```python
-from agentmesh import BudgetLimiter, Workflow
+from faultline import BudgetLimiter, Workflow
 
 budget = BudgetLimiter(
     max_cost_usd=2.00,         # hard stop at $2 total spend
@@ -107,10 +107,10 @@ When the budget is exceeded, `BudgetExceeded` is raised, the workflow stops, and
 
 ## Retry Policy
 
-Configure how AgentMesh retries failing steps. Uses exponential backoff with full jitter to avoid thundering-herd problems.
+Configure how Faultline retries failing steps. Uses exponential backoff with full jitter to avoid thundering-herd problems.
 
 ```python
-from agentmesh import Task, RetryPolicy
+from faultline import Task, RetryPolicy
 
 task = Task(
     "Fetch and summarise data",
@@ -135,8 +135,8 @@ result = await workflow.run_from_checkpoint("ckpt_abc123")
 ```
 
 ```bash
-agentmesh checkpoints list <trace_id>
-agentmesh checkpoints show <checkpoint_id>
+faultline checkpoints list <trace_id>
+faultline checkpoints show <checkpoint_id>
 ```
 
 ---

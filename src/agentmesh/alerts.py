@@ -35,10 +35,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
+import ipaddress
 import json
 import logging
-import os
 import re
+import socket
+import ssl
 import threading
 import time
 import urllib.error
@@ -50,8 +53,11 @@ from typing import Any
 from agentmesh.access import CHUNK
 from agentmesh.access import KINDS as ACCESS_KINDS
 from agentmesh.policy import glob_match
+from agentmesh.protocols import SupportsAlertScheduling, SupportsKnownWorkspaces, SupportsWorkspaceScope
+from agentmesh.settings import env_flag, env_get, is_cloud_mode
 from agentmesh.swarm_limits import swarm_usage
 from agentmesh.swarms import SWARM_ROLLUP
+from agentmesh.tenant import current_workspace_id
 from agentmesh.types import JsonObject, dumps_json, loads_json, new_id, utc_now
 
 logger = logging.getLogger("agentmesh.alerts")
@@ -106,10 +112,11 @@ def parse_minutes(value: Any, default: int) -> int:
 
 
 def create_rule(conn: Any, payload: JsonObject) -> JsonObject:
+    ws = current_workspace_id()
     name = str(payload.get("name") or "").strip()
     if not name:
         raise ValueError("alert rule name is required")
-    if conn.execute("select 1 from alert_rules where name = ?", (name,)).fetchone() is not None:
+    if conn.execute("select 1 from alert_rules where workspace_id = ? and name = ?", (ws, name)).fetchone() is not None:
         raise ValueError(f"alert rule already exists: {name}")
     values = _validated(payload, partial=False)
     now = utc_now()
@@ -117,11 +124,12 @@ def create_rule(conn: Any, payload: JsonObject) -> JsonObject:
     conn.execute(
         """
         insert into alert_rules
-        (rule_id, name, kind, threshold, window_minutes, cooldown_minutes, filters_json, channel_json, enabled,
+        (workspace_id, rule_id, name, kind, threshold, window_minutes, cooldown_minutes, filters_json, channel_json, enabled,
          state, state_json, created_at, updated_at)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?)
         """,
         (
+            ws,
             rule_id,
             name,
             values["kind"],
@@ -140,6 +148,7 @@ def create_rule(conn: Any, payload: JsonObject) -> JsonObject:
 
 
 def update_rule(conn: Any, ref: str, payload: JsonObject) -> JsonObject | None:
+    ws = current_workspace_id()
     row = _rule_row(conn, ref)
     if row is None:
         return None
@@ -149,7 +158,6 @@ def update_rule(conn: Any, ref: str, payload: JsonObject) -> JsonObject | None:
         if payload.get(short) is not None and payload.get(column) is None:
             merged.pop(column, None)
     if isinstance(payload.get("channel"), dict):
-        # Keep the stored URL/secret when the client omits them or echoes back the masked values.
         incoming = dict(payload["channel"])
         if incoming.get("url") is None or "/***" in str(incoming.get("url")):
             incoming["url"] = current["channel"].get("url")
@@ -157,7 +165,6 @@ def update_rule(conn: Any, ref: str, payload: JsonObject) -> JsonObject | None:
             incoming["secret"] = current["channel"].get("secret")
         merged["channel"] = {**current["channel"], **incoming}
         if incoming["url"] != current["channel"].get("url") and not payload["channel"].get("format"):
-            # A new URL without an explicit format: detect it again (Slack -> Discord needs a different payload).
             merged["channel"].pop("format", None)
     values = _validated(merged, partial=True)
     channel = values["channel"]
@@ -165,7 +172,7 @@ def update_rule(conn: Any, ref: str, payload: JsonObject) -> JsonObject | None:
         """
         update alert_rules set kind = ?, threshold = ?, window_minutes = ?, cooldown_minutes = ?, filters_json = ?,
           channel_json = ?, enabled = ?, updated_at = ?
-        where rule_id = ?
+        where workspace_id = ? and rule_id = ?
         """,
         (
             values["kind"],
@@ -176,6 +183,7 @@ def update_rule(conn: Any, ref: str, payload: JsonObject) -> JsonObject | None:
             json.dumps(channel, sort_keys=True),
             1 if values["enabled"] else 0,
             utc_now(),
+            ws,
             row["rule_id"],
         ),
     )
@@ -183,10 +191,11 @@ def update_rule(conn: Any, ref: str, payload: JsonObject) -> JsonObject | None:
 
 
 def delete_rule(conn: Any, ref: str) -> bool:
+    ws = current_workspace_id()
     row = _rule_row(conn, ref)
     if row is None:
         return False
-    conn.execute("delete from alert_rules where rule_id = ?", (row["rule_id"],))
+    conn.execute("delete from alert_rules where workspace_id = ? and rule_id = ?", (ws, row["rule_id"]))
     return True
 
 
@@ -196,15 +205,17 @@ def get_rule(conn: Any, ref: str, reveal: bool = False) -> JsonObject | None:
 
 
 def list_rules(conn: Any, reveal: bool = False) -> list[JsonObject]:
-    rows = conn.execute("select * from alert_rules order by created_at asc").fetchall()
+    ws = current_workspace_id()
+    rows = conn.execute("select * from alert_rules where workspace_id = ? order by created_at asc", (ws,)).fetchall()
     return [_rule_to_json(row, reveal) for row in rows]
 
 
 def list_events(conn: Any, limit: int = 100, rule: str | None = None) -> list[JsonObject]:
-    params: list[Any] = []
-    clause = ""
+    ws = current_workspace_id()
+    params: list[Any] = [ws]
+    clause = "where workspace_id = ?"
     if rule:
-        clause = "where rule_id = ? or rule_name = ?"
+        clause = "where workspace_id = ? and (rule_id = ? or rule_name = ?)"
         params.extend([rule, rule])
     rows = conn.execute(
         f"select * from alert_events {clause} order by created_at desc limit ?",
@@ -214,16 +225,19 @@ def list_events(conn: Any, limit: int = 100, rule: str | None = None) -> list[Js
 
 
 def check_rules(conn: Any, now: datetime | None = None) -> list[JsonObject]:
-    """Evaluate every enabled rule once. Records alert events and returns them, each with its rule's
-    unmasked channel and whether to notify. Delivery happens outside so no lock is held during I/O."""
+    """Evaluate every enabled rule in the active workspace once."""
+    ws = current_workspace_id()
     now = now or datetime.now(UTC)
     fired: list[JsonObject] = []
-    for row in conn.execute("select * from alert_rules where enabled = 1 order by created_at asc").fetchall():
+    for row in conn.execute(
+        "select * from alert_rules where workspace_id = ? and enabled = 1 order by created_at asc",
+        (ws,),
+    ).fetchall():
         rule = _rule_to_json(row, reveal=True)
         state = loads_json(row["state_json"]) or {}
         try:
             value, details, offenders = _measure(conn, rule, now)
-        except Exception as exc:  # a broken rule must not stop the others
+        except Exception as exc:
             logger.warning("alert rule %s failed to evaluate: %s", rule["name"], exc)
             continue
         last_triggered = _parse_time(row["last_triggered_at"])
@@ -251,7 +265,7 @@ def check_rules(conn: Any, now: datetime | None = None) -> list[JsonObject]:
             """
             update alert_rules set state = ?, state_json = ?, last_value = ?, last_evaluated_at = ?,
               last_triggered_at = ?
-            where rule_id = ?
+            where workspace_id = ? and rule_id = ?
             """,
             (
                 new_state,
@@ -259,6 +273,7 @@ def check_rules(conn: Any, now: datetime | None = None) -> list[JsonObject]:
                 value,
                 now.isoformat(),
                 now.isoformat() if event is not None and event["status"] == "firing" else row["last_triggered_at"],
+                ws,
                 row["rule_id"],
             ),
         )
@@ -270,9 +285,10 @@ def check_rules(conn: Any, now: datetime | None = None) -> list[JsonObject]:
 
 
 def mark_delivered(conn: Any, alert_id: str, error: str | None) -> None:
+    ws = current_workspace_id()
     conn.execute(
-        "update alert_events set delivered = ?, delivery_error = ? where alert_id = ?",
-        (0 if error else 1, error, alert_id),
+        "update alert_events set delivered = ?, delivery_error = ? where workspace_id = ? and alert_id = ?",
+        (0 if error else 1, error, ws, alert_id),
     )
 
 
@@ -297,6 +313,145 @@ def test_payload(rule: JsonObject) -> JsonObject:
 # -- delivery -----------------------------------------------------------------------------
 
 
+_METADATA_HOSTS = {"metadata.google.internal", "metadata.goog", "metadata", "instance-data"}
+_CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+
+
+def _allow_loopback_webhooks() -> bool:
+    if is_cloud_mode():
+        return False
+    explicit = env_get("FAULTLINE_WEBHOOK_ALLOW_LOCALHOST", "AGENTMESH_WEBHOOK_ALLOW_LOCALHOST")
+    if explicit is not None:
+        return env_flag("FAULTLINE_WEBHOOK_ALLOW_LOCALHOST", "AGENTMESH_WEBHOOK_ALLOW_LOCALHOST", False)
+    auth_mode = (env_get("FAULTLINE_AUTH_MODE", "AGENTMESH_AUTH_MODE", "none") or "none").strip().lower()
+    return auth_mode in {"", "none", "off", "disabled"}
+
+
+def _check_ip_allowed(raw_ip: str, *, allow_private: bool, allow_loopback: bool) -> str | None:
+    if "%" in raw_ip:
+        return f"Webhook target IP with zone identifier is blocked: {raw_ip}"
+    ip = ipaddress.ip_address(raw_ip)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if ip.is_link_local or (isinstance(ip, ipaddress.IPv6Address) and ip.is_site_local):
+        return f"Webhook target link-local IP is blocked: {ip}"
+    if ip.is_multicast:
+        return f"Webhook target multicast IP is blocked: {ip}"
+    if ip.is_unspecified:
+        return f"Webhook target unspecified IP is blocked: {ip}"
+    if ip.is_loopback:
+        if not allow_loopback:
+            return f"Webhook target loopback IP is blocked: {ip}"
+        return None
+    if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT_NETWORK and not allow_private:
+        return f"Webhook target CGNAT/metadata IP is blocked: {ip}"
+    if (ip.is_private or ip.is_reserved) and not allow_private:
+        return f"Webhook target non-public IP is blocked: {ip}"
+    return None
+
+
+def validate_webhook_url(
+    url: str, *, resolve_dns: bool = False
+) -> tuple[urllib.parse.SplitResult, str, int, list[tuple[int, tuple[Any, ...], str]]]:
+    """Validate an outbound webhook URL against cloud-mode disablement and SSRF/DNS-rebinding rules."""
+    if is_cloud_mode():
+        raise ValueError("Outbound webhooks are disabled in cloud mode")
+    parsed = urllib.parse.urlsplit(str(url or "").strip())
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("webhook url must be an http(s) URL")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("webhook url must not include credentials")
+    if env_flag("FAULTLINE_WEBHOOK_REQUIRE_HTTPS", "AGENTMESH_WEBHOOK_REQUIRE_HTTPS", False) and scheme != "https":
+        raise ValueError("webhook url must use https")
+    port = parsed.port or (443 if scheme == "https" else 80)
+    host = parsed.hostname.strip().rstrip(".").lower()
+    allow_private = env_flag("FAULTLINE_WEBHOOK_ALLOW_PRIVATE", "AGENTMESH_WEBHOOK_ALLOW_PRIVATE", False)
+    allow_loopback = _allow_loopback_webhooks()
+    if host in _METADATA_HOSTS or (host.endswith(".internal") and not allow_private):
+        raise ValueError(f"Webhook host is blocked: {host}")
+    if (host == "localhost" or host.endswith(".localhost") or host == "localhost.localdomain") and not allow_loopback:
+        raise ValueError(f"Webhook loopback host is blocked: {host}")
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        ip_obj = None
+    if ip_obj is not None:
+        reason = _check_ip_allowed(str(ip_obj), allow_private=allow_private, allow_loopback=allow_loopback)
+        if reason:
+            raise ValueError(reason)
+        if ip_obj.version == 6:
+            return parsed, host, port, [(int(socket.AF_INET6), (str(ip_obj), port, 0, 0), str(ip_obj))]
+        return parsed, host, port, [(int(socket.AF_INET), (str(ip_obj), port), str(ip_obj))]
+
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        if resolve_dns:
+            raise ValueError(f"Could not resolve webhook host {host}: {exc}") from exc
+        return parsed, host, port, []
+
+    targets: list[tuple[int, tuple[Any, ...], str]] = []
+    seen_ips: set[str] = set()
+    for family, _socktype, _proto, _canonname, sockaddr in infos:
+        ip_str = str(sockaddr[0])
+        if ip_str not in seen_ips:
+            seen_ips.add(ip_str)
+            targets.append((int(family), tuple(sockaddr), ip_str))
+    for _family, _sockaddr, ip_str in targets:
+        reason = _check_ip_allowed(ip_str, allow_private=allow_private, allow_loopback=allow_loopback)
+        if reason:
+            raise ValueError(reason)
+    if resolve_dns and not targets:
+        raise ValueError(f"Could not resolve webhook host {host}")
+    return parsed, host, port, targets
+
+
+def _open_pinned_socket(family: int, sockaddr: tuple[Any, ...], timeout: float) -> socket.socket:
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(timeout)
+        sock.connect(sockaddr)
+        return sock
+    except Exception:
+        sock.close()
+        raise
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host: str, port: int, *, family: int, sockaddr: tuple[Any, ...], timeout: float) -> None:
+        super().__init__(host, port=port, timeout=timeout)
+        self._family = family
+        self._sockaddr = sockaddr
+
+    def connect(self) -> None:
+        self.sock = _open_pinned_socket(self._family, self._sockaddr, self.timeout)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        *,
+        family: int,
+        sockaddr: tuple[Any, ...],
+        timeout: float,
+        context: ssl.SSLContext | None = None,
+    ) -> None:
+        super().__init__(host, port=port, timeout=timeout, context=context)
+        self._family = family
+        self._sockaddr = sockaddr
+
+    def connect(self) -> None:
+        raw_sock = _open_pinned_socket(self._family, self._sockaddr, self.timeout)
+        try:
+            self.sock = self._context.wrap_socket(raw_sock, server_hostname=self.host)
+        except Exception:
+            raw_sock.close()
+            raise
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args: Any, **kwargs: Any) -> None:  # never follow redirects to other hosts
         return None
@@ -304,41 +459,61 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def deliver(event: JsonObject, timeout: float = 10.0) -> str | None:
     """POST an alert to its webhook. Returns None on success or an error message."""
+    if is_cloud_mode():
+        return "Outbound webhooks are disabled in cloud mode"
     channel = event.get("channel") or {}
     url = str(channel.get("url") or "")
     if not url:
         return None
     body = json.dumps(render_payload(event, str(channel.get("format") or "json"))).encode("utf-8")
-    headers = {"Content-Type": "application/json", "User-Agent": "agentmesh-alerts"}
+    headers = {"Content-Type": "application/json", "User-Agent": "faultline-alerts"}
     secret = channel.get("secret")
     if secret:
         timestamp = str(int(time.time()))
         digest = hmac.new(str(secret).encode("utf-8"), timestamp.encode("utf-8") + b"." + body, hashlib.sha256).hexdigest()
+        headers["X-Faultline-Timestamp"] = timestamp
+        headers["X-Faultline-Signature"] = f"sha256={digest}"
         headers["X-AgentMesh-Timestamp"] = timestamp
         headers["X-AgentMesh-Signature"] = f"sha256={digest}"
-    opener = urllib.request.build_opener(_NoRedirect)
     error: str | None = None
     for attempt in range(2):
-        request = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
-            with opener.open(request, timeout=timeout) as response:
-                response.read(4096)
+            parsed, host, port, targets = validate_webhook_url(url, resolve_dns=True)
+        except ValueError as exc:
+            return str(exc)
+        family, sockaddr, _ip = targets[0]
+        path = parsed.path or "/"
+        if parsed.query:
+            path = f"{path}?{parsed.query}"
+        conn: http.client.HTTPConnection
+        if parsed.scheme.lower() == "https":
+            conn = _PinnedHTTPSConnection(host, port, family=family, sockaddr=sockaddr, timeout=timeout)
+        else:
+            conn = _PinnedHTTPConnection(host, port, family=family, sockaddr=sockaddr, timeout=timeout)
+        try:
+            conn.request("POST", path, body=body, headers=headers)
+            response = conn.getresponse()
+            response.read(4096)
+            if 200 <= response.status < 300:
                 return None
-        except urllib.error.HTTPError as exc:
-            error = f"HTTP {exc.code}"
-            if exc.code < 500 and exc.code != 429:
+            error = f"HTTP {response.status}"
+            if response.status < 500 and response.status != 429:
                 return error
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (http.client.HTTPException, TimeoutError, OSError, ssl.SSLError) as exc:
             error = f"{type(exc).__name__}: {getattr(exc, 'reason', exc)}"
+        finally:
+            conn.close()
         if attempt == 0:
             time.sleep(1.0)
     return error
 
 
 def render_payload(event: JsonObject, fmt: str) -> JsonObject:
+    from agentmesh.settings import env_get
+
     rule = event.get("rule") or {}
     status = str(event.get("status"))
-    base_url = os.getenv("AGENTMESH_PUBLIC_URL", "").rstrip("/")
+    base_url = (env_get("FAULTLINE_PUBLIC_URL", "AGENTMESH_PUBLIC_URL", "") or "").rstrip("/")
     details = event.get("details") or {}
     traces = [item["trace_id"] for item in details.get("traces", [])][:5]
     swarms = [item["swarm_id"] for item in details.get("items", []) if item.get("swarm_id")][:5]
@@ -378,7 +553,7 @@ def render_payload(event: JsonObject, fmt: str) -> JsonObject:
 class AlertScheduler:
     """Background thread that runs ``store.check_alerts()`` every ``interval`` seconds."""
 
-    def __init__(self, store: Any, interval: float) -> None:
+    def __init__(self, store: SupportsAlertScheduling, interval: float) -> None:
         self.store = store
         self.interval = interval
         self._stop = threading.Event()
@@ -399,22 +574,26 @@ class AlertScheduler:
     def _run(self) -> None:
         while not self._stop.wait(self.interval):
             try:
-                self.store.check_alerts()
+                if isinstance(self.store, SupportsKnownWorkspaces) and isinstance(self.store, SupportsWorkspaceScope):
+                    for ws_id in self.store.list_known_workspaces():
+                        self.store.for_workspace(ws_id).check_alerts()
+                else:
+                    self.store.check_alerts()
             except Exception:
                 logger.exception("alert check failed")
 
 
 def scheduler_interval() -> float:
-    try:
-        return float(os.getenv("AGENTMESH_ALERT_INTERVAL_SECONDS", "60"))
-    except ValueError:
-        return 60.0
+    from agentmesh.settings import env_float
+
+    return env_float("FAULTLINE_ALERT_INTERVAL_SECONDS", "AGENTMESH_ALERT_INTERVAL_SECONDS", 60.0)
 
 
 # -- measurement ------------------------------------------------------------------------------
 
 
 def _measure(conn: Any, rule: JsonObject, now: datetime) -> tuple[float | None, JsonObject, list[JsonObject]]:
+    ws = current_workspace_id()
     kind = str(rule["kind"])
     since = (now - timedelta(minutes=int(rule["window_minutes"]))).isoformat()
     filters = rule["filters"]
@@ -428,9 +607,9 @@ def _measure(conn: Any, rule: JsonObject, now: datetime) -> tuple[float | None, 
         row = conn.execute(
             f"""
             select count(*) as total, coalesce(sum(case when wr.status = 'failed' then 1 else 0 end), 0) as failed
-            from workflow_runs wr where wr.started_at >= ? {run_where}
+            from workflow_runs wr where wr.workspace_id = ? and wr.started_at >= ? {run_where}
             """,
-            (since, *run_params),
+            (ws, since, *run_params),
         ).fetchone()
         total, failed = int(row["total"] or 0), int(row["failed"] or 0)
         details = {"runs": total, "failed": failed}
@@ -439,49 +618,55 @@ def _measure(conn: Any, rule: JsonObject, now: datetime) -> tuple[float | None, 
         return (failed / total if total >= min_runs else None), details, []
     if kind == "latency_p95":
         rows = conn.execute(
-            f"select wr.duration_ms from workflow_runs wr where wr.started_at >= ? and wr.duration_ms is not null {run_where}",
-            (since, *run_params),
+            f"select wr.duration_ms from workflow_runs wr where wr.workspace_id = ? and wr.started_at >= ? and wr.duration_ms is not null {run_where}",
+            (ws, since, *run_params),
         ).fetchall()
         durations = sorted(float(row["duration_ms"]) for row in rows)
         if len(durations) < min_runs:
             return None, {"runs": len(durations)}, []
         index = min(len(durations) - 1, int(round((len(durations) - 1) * 0.95)))
         return durations[index], {"runs": len(durations)}, []
-    scope = f"and cr.trace_id in (select wr.trace_id from workflow_runs wr where 1 = 1 {run_where})" if run_where else ""
+    scope = f"and cr.trace_id in (select wr.trace_id from workflow_runs wr where wr.workspace_id = ? {run_where})" if run_where else ""
     if kind == "cost":
+        cost_params: list[Any] = [ws, since]
+        if run_where:
+            cost_params.extend([ws, *run_params])
         row = conn.execute(
-            f"select coalesce(sum(cr.estimated_cost), 0) as cost, count(distinct cr.trace_id) as traces from cost_records cr where cr.timestamp >= ? {scope}",
-            (since, *run_params),
+            f"select coalesce(sum(cr.estimated_cost), 0) as cost, count(distinct cr.trace_id) as traces from cost_records cr where cr.workspace_id = ? and cr.timestamp >= ? {scope}",
+            tuple(cost_params),
         ).fetchone()
         return float(row["cost"] or 0), {"traces": int(row["traces"] or 0)}, []
     if kind == "trace_cost":
         rows = conn.execute(
             f"""
             select wr.trace_id, wr.workflow_name, coalesce(sum(cr.estimated_cost), 0) as cost
-            from workflow_runs wr join cost_records cr on cr.trace_id = wr.trace_id
-            where wr.started_at >= ? {run_where}
+            from workflow_runs wr join cost_records cr on cr.workspace_id = wr.workspace_id and cr.trace_id = wr.trace_id
+            where wr.workspace_id = ? and wr.started_at >= ? {run_where}
             group by wr.trace_id, wr.workflow_name
             having coalesce(sum(cr.estimated_cost), 0) >= ?
             order by cost desc
             limit 50
             """,
-            (since, *run_params, float(rule["threshold"])),
+            (ws, since, *run_params, float(rule["threshold"])),
         ).fetchall()
         offenders = [{"trace_id": row["trace_id"], "workflow_name": row["workflow_name"], "cost": float(row["cost"])} for row in rows]
         return (max((item["cost"] for item in offenders), default=0.0)), {}, offenders
     if kind == "loop_detected":
-        scope = f"and tc.trace_id in (select wr.trace_id from workflow_runs wr where 1 = 1 {run_where})" if run_where else ""
+        tc_scope = f"and tc.trace_id in (select wr.trace_id from workflow_runs wr where wr.workspace_id = ? {run_where})" if run_where else ""
+        tc_params: list[Any] = [ws, since]
+        if run_where:
+            tc_params.extend([ws, *run_params])
         rows = conn.execute(
             f"""
             select tc.trace_id, tc.tool_name, count(*) as repeats
             from tool_calls tc
-            where tc.started_at >= ? and tc.input_json is not null {scope}
+            where tc.workspace_id = ? and tc.started_at >= ? and tc.input_json is not null {tc_scope}
             group by tc.trace_id, tc.tool_name, tc.input_json
             having count(*) >= ?
             order by repeats desc
             limit 50
             """,
-            (since, *run_params, int(float(rule["threshold"]))),
+            (*tc_params, int(float(rule["threshold"]))),
         ).fetchall()
         offenders: list[JsonObject] = []
         for row in rows:
@@ -504,7 +689,8 @@ def _offender_key(item: JsonObject) -> str:
 
 
 def _new_destinations(conn: Any, rule: JsonObject, since: str) -> tuple[float | None, JsonObject, list[JsonObject]]:
-    """Hosts and resources reached in the window that this AgentMesh had never recorded before."""
+    """Hosts and resources reached in the window that this workspace had never recorded before."""
+    ws = current_workspace_id()
     filters = rule["filters"]
     clauses: list[str] = []
     params: list[Any] = []
@@ -517,25 +703,22 @@ def _new_destinations(conn: Any, rule: JsonObject, since: str) -> tuple[float | 
         if not swarm_ids:
             return 0.0, {"destinations": 0}, []
         marks = ", ".join("?" for _ in swarm_ids)
-        clauses.append(f"and ra.trace_id in (select st.trace_id from swarm_traces st where st.swarm_id in ({marks}))")
-        params.extend(swarm_ids)
-    # The busiest 500 destinations in the window: more distinct destinations than that is a traffic
-    # pattern, not an anomaly, and the rest surface on later checks as they keep being reached.
+        clauses.append(f"and ra.trace_id in (select st.trace_id from swarm_traces st where st.workspace_id = ? and st.swarm_id in ({marks}))")
+        params.extend([ws, *swarm_ids])
     rows = conn.execute(
         f"""
         select ra.kind, ra.target, count(*) as accesses, count(distinct ra.agent) as agents,
           min(ra.trace_id) as trace_id, min(ra.created_at) as first_seen
-        from resource_access ra where ra.created_at >= ? {' '.join(clauses)}
+        from resource_access ra where ra.workspace_id = ? and ra.created_at >= ? {' '.join(clauses)}
         group by ra.kind, ra.target
         order by accesses desc
         limit 500
         """,
-        (since, *params),
+        (ws, since, *params),
     ).fetchall()
     candidates = [dict(row) for row in rows if int(row["accesses"] or 0) >= int(float(rule["threshold"]))]
     if not candidates:
         return 0.0, {"destinations": 0}, []
-    # "New" means never seen before anywhere, not just inside this rule's scope.
     earlier: set[tuple[str, str]] = set()
     targets = [str(item["target"]) for item in candidates]
     for start in range(0, len(targets), CHUNK):
@@ -544,8 +727,8 @@ def _new_destinations(conn: Any, rule: JsonObject, since: str) -> tuple[float | 
         earlier.update(
             (row["kind"], row["target"])
             for row in conn.execute(
-                f"select distinct kind, target from resource_access where created_at < ? and target in ({marks})",
-                (since, *chunk),
+                f"select distinct kind, target from resource_access where workspace_id = ? and created_at < ? and target in ({marks})",
+                (ws, since, *chunk),
             ).fetchall()
         )
     new_targets = [
@@ -555,7 +738,7 @@ def _new_destinations(conn: Any, rule: JsonObject, since: str) -> tuple[float | 
             "target": item["target"],
             "accesses": int(item["accesses"] or 0),
             "agents": int(item["agents"] or 0),
-            "trace_id": item["trace_id"],  # one of the traces that reached it, for the link
+            "trace_id": item["trace_id"],
             "first_seen": item["first_seen"],
         }
         for item in candidates
@@ -603,6 +786,7 @@ def _swarm_anomalies(conn: Any, rule: JsonObject, since: str, now: datetime) -> 
 
 def _active_swarms(conn: Any, rule: JsonObject, since: str) -> list[JsonObject]:
     """Swarms with activity in the window, most recent first, narrowed by the rule's filters."""
+    ws = current_workspace_id()
     filters = rule["filters"]
     clauses: list[str] = []
     params: list[Any] = []
@@ -611,8 +795,8 @@ def _active_swarms(conn: Any, rule: JsonObject, since: str) -> list[JsonObject]:
             clauses.append(f"and {column} = ?")
             params.append(str(filters[key]))
     rows = conn.execute(
-        f"select s.swarm_id, s.name, s.service_name, s.environment from {SWARM_ROLLUP} s where s.last_seen_at >= ? {' '.join(clauses)} order by s.last_seen_at desc limit ?",
-        (since, *params, MAX_SWARMS),
+        f"select s.swarm_id, s.name, s.service_name, s.environment from {SWARM_ROLLUP} s where s.workspace_id = ? and s.last_seen_at >= ? {' '.join(clauses)} order by s.last_seen_at desc limit ?",
+        (ws, since, *params, MAX_SWARMS),
     ).fetchall()
     swarms = [dict(row) for row in rows]
     pattern = filters.get("swarm")
@@ -624,6 +808,7 @@ def _active_swarms(conn: Any, rule: JsonObject, since: str) -> list[JsonObject]:
 
 def _message_loops(conn: Any, swarm_ids: list[str], since: str) -> dict[str, tuple[float, JsonObject]]:
     """The busiest pair of agents in each swarm that sent work *both* ways: delegation going in circles."""
+    ws = current_workspace_id()
     worst: dict[str, tuple[float, JsonObject]] = {}
     for start in range(0, len(swarm_ids), CHUNK):
         chunk = swarm_ids[start : start + CHUNK]
@@ -632,12 +817,12 @@ def _message_loops(conn: Any, swarm_ids: list[str], since: str) -> dict[str, tup
         for row in conn.execute(
             f"""
             select st.swarm_id, m.from_agent, m.to_agent, count(*) as messages
-            from agent_messages_log m join swarm_traces st on st.trace_id = m.trace_id
-            where m.created_at >= ? and m.from_agent is not null and m.to_agent is not null
+            from agent_messages_log m join swarm_traces st on st.workspace_id = m.workspace_id and st.trace_id = m.trace_id
+            where m.workspace_id = ? and m.created_at >= ? and m.from_agent is not null and m.to_agent is not null
               and st.swarm_id in ({marks})
             group by st.swarm_id, m.from_agent, m.to_agent
             """,
-            (since, *chunk),
+            (ws, since, *chunk),
         ).fetchall():
             sender, receiver = str(row["from_agent"]), str(row["to_agent"])
             if sender == receiver:
@@ -647,7 +832,7 @@ def _message_loops(conn: Any, swarm_ids: list[str], since: str) -> dict[str, tup
             entry["messages"] += int(row["messages"] or 0)
             entry["directions"] += 1
         for (swarm_id, first, second), entry in pairs.items():
-            if entry["directions"] < 2:  # one-way fan-out is delegation, not a loop
+            if entry["directions"] < 2:
                 continue
             messages = float(entry["messages"])
             if messages > worst.get(swarm_id, (0.0, {}))[0]:
@@ -657,6 +842,7 @@ def _message_loops(conn: Any, swarm_ids: list[str], since: str) -> dict[str, tup
 
 def _failed_traces(conn: Any, swarm_ids: list[str]) -> dict[str, tuple[float, JsonObject]]:
     """Failed traces per swarm, over the whole swarm rather than just the window."""
+    ws = current_workspace_id()
     counts: dict[str, tuple[float, JsonObject]] = {}
     for start in range(0, len(swarm_ids), CHUNK):
         chunk = swarm_ids[start : start + CHUNK]
@@ -664,11 +850,11 @@ def _failed_traces(conn: Any, swarm_ids: list[str]) -> dict[str, tuple[float, Js
         for row in conn.execute(
             f"""
             select st.swarm_id, sum(case when wr.status = 'failed' then 1 else 0 end) as failed, count(*) as runs
-            from swarm_traces st join workflow_runs wr on wr.trace_id = st.trace_id
-            where st.swarm_id in ({marks})
+            from swarm_traces st join workflow_runs wr on wr.workspace_id = st.workspace_id and wr.trace_id = st.trace_id
+            where st.workspace_id = ? and st.swarm_id in ({marks})
             group by st.swarm_id
             """,
-            chunk,
+            (ws, *chunk),
         ).fetchall():
             counts[str(row["swarm_id"])] = (float(row["failed"] or 0), {"failed": int(row["failed"] or 0), "runs": int(row["runs"] or 0)})
     return counts
@@ -741,15 +927,16 @@ def _window_text(minutes: int) -> str:
 def _record_event(
     conn: Any, rule: JsonObject, status: str, value: float | None, message: str, details: JsonObject, now: datetime
 ) -> JsonObject:
+    ws = current_workspace_id()
     alert_id = new_id("alertev")
     created_at = now.isoformat()
     conn.execute(
         """
         insert into alert_events
-        (alert_id, rule_id, rule_name, kind, status, value, threshold, message, details_json, delivered, created_at)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+        (workspace_id, alert_id, rule_id, rule_name, kind, status, value, threshold, message, details_json, delivered, created_at)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
         """,
-        (alert_id, rule["rule_id"], rule["name"], rule["kind"], status, value, rule["threshold"], message, dumps_json(details), created_at),
+        (ws, alert_id, rule["rule_id"], rule["name"], rule["kind"], status, value, rule["threshold"], message, dumps_json(details), created_at),
     )
     return {
         "alert_id": alert_id,
@@ -796,9 +983,7 @@ def _validated(payload: JsonObject, partial: bool) -> JsonObject:
     channel = dict(payload.get("channel")) if isinstance(payload.get("channel"), dict) else {}
     url = str(channel.get("url") or "").strip()
     if url:
-        parsed = urllib.parse.urlparse(url)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError("webhook url must be an http(s) URL")
+        validate_webhook_url(url, resolve_dns=False)
     fmt = str(channel.get("format") or _guess_format(url))
     if fmt not in WEBHOOK_FORMATS:
         raise ValueError(f"webhook format must be one of: {', '.join(sorted(WEBHOOK_FORMATS))}")
@@ -828,7 +1013,11 @@ def _guess_format(url: str) -> str:
 
 
 def _rule_row(conn: Any, ref: str) -> Any:
-    return conn.execute("select * from alert_rules where rule_id = ? or name = ?", (ref, ref)).fetchone()
+    ws = current_workspace_id()
+    return conn.execute(
+        "select * from alert_rules where workspace_id = ? and (rule_id = ? or name = ?)",
+        (ws, ref, ref),
+    ).fetchone()
 
 
 def _rule_to_json(row: Any, reveal: bool = False) -> JsonObject:

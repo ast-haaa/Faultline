@@ -1,6 +1,6 @@
 # Integrations: trace any agent framework
 
-You don't need to rewrite your agent on top of AgentMesh to observe it. AgentMesh runs an
+You don't need to rewrite your agent on top of Faultline to observe it. Faultline runs an
 **OTLP/HTTP trace receiver** at `POST /v1/traces`, and understands the
 [OpenTelemetry GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai)
 plus the attribute styles used by the most common instrumentation libraries.
@@ -9,25 +9,25 @@ There are four ways in:
 
 | Path | Best for | Setup |
 |---|---|---|
-| **OpenTelemetry exporter** | Frameworks that already emit OTel spans (OpenAI Agents SDK, Pydantic AI, LangGraph/LangChain, CrewAI, Google ADK, Strands, Vercel AI SDK, ...) | Point `OTEL_EXPORTER_OTLP_ENDPOINT` at AgentMesh |
-| **AgentMesh Python SDK** | Your own agent loop, scripts, notebooks | `@agentmesh.observe`, `agentmesh.trace(...)` — see [sdk.md](sdk.md) |
-| **AgentMesh TypeScript SDK** | Node.js agents and services | `npm install agentmesh-sdk`, `observe()`, `trace()` — see [typescript-sdk.md](typescript-sdk.md) |
-| **Auto-instrumentation** | Direct use of the `openai` / `anthropic` clients | Python: `agentmesh.instrument_openai()` / `instrument_anthropic()`; TypeScript: `instrumentOpenAI(client)` / `instrumentAnthropic(client)` |
+| **OpenTelemetry exporter** | Frameworks that already emit OTel spans (OpenAI Agents SDK, Pydantic AI, LangGraph/LangChain, CrewAI, Google ADK, Strands, Vercel AI SDK, ...) | Point `OTEL_EXPORTER_OTLP_ENDPOINT` at Faultline |
+| **Faultline Python SDK** | Your own agent loop, scripts, notebooks | `@faultline.observe`, `faultline.trace(...)` — see [sdk.md](sdk.md) |
+| **Faultline TypeScript SDK** | Node.js agents and services | `npm install agentmesh-sdk`, `observe()`, `trace()` — see [typescript-sdk.md](typescript-sdk.md) |
+| **Auto-instrumentation** | Direct use of the `openai` / `anthropic` clients | Python: `faultline.instrument_openai()` / `instrument_anthropic()`; TypeScript: `instrumentOpenAI(client)` / `instrumentAnthropic(client)` |
 
 All of them produce the same traces: span tree, waterfall, model calls with token and cost
 accounting, tool calls, retrieval, sessions, scores, and automatic insights.
 
 ---
 
-## 1. Start AgentMesh
+## 1. Start Faultline
 
 ```bash
-pip install "agentmesh-ai[otlp]"      # [otlp] adds protobuf decoding
-agentmesh dashboard --port 8787
+pip install -e ".[otlp]"      # [otlp] adds protobuf decoding (upstream PyPI: agentmesh-ai[otlp])
+faultline dashboard --port 8787
 ```
 
 ```
-AgentMesh dashboard:   http://127.0.0.1:8787
+Faultline dashboard:   http://127.0.0.1:8787
 OTLP trace endpoint:   http://127.0.0.1:8787/v1/traces
 ```
 
@@ -47,21 +47,21 @@ in code, pass the full URL: `OTLPSpanExporter(endpoint="http://127.0.0.1:8787/v1
 | Wire format | Content-Type | Requirement |
 |---|---|---|
 | OTLP/HTTP JSON | `application/json` | always available |
-| OTLP/HTTP protobuf | `application/x-protobuf` | `pip install "agentmesh-ai[otlp]"` (the default format of the Python, Go and Java exporters) |
+| OTLP/HTTP protobuf | `application/x-protobuf` | `pip install -e ".[otlp]"` (the default format of the Python, Go and Java exporters) |
 | gzip / deflate bodies | `Content-Encoding: gzip` | always available |
 
 gRPC (port 4317) is not served directly. If your stack only speaks gRPC, run an
-[OpenTelemetry Collector](otel-collector.yaml) with an `otlphttp` exporter pointing at AgentMesh.
+[OpenTelemetry Collector](otel-collector.yaml) with an `otlphttp` exporter pointing at Faultline.
 
 ### Authentication
 
-When the server runs with `AGENTMESH_AUTH_MODE=api_key`, send the key as a bearer token:
+When the server runs with `FAULTLINE_AUTH_MODE=api_key`, send the key as a bearer token:
 
 ```bash
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20${AGENTMESH_API_KEY}"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20${FAULTLINE_API_KEY}"
 ```
 
-`X-AgentMesh-Api-Key: <key>` is accepted as well.
+`X-Faultline-Api-Key: <key>` (or legacy `X-AgentMesh-Api-Key`) is accepted as well.
 
 ---
 
@@ -115,7 +115,7 @@ LangChainInstrumentor().instrument(tracer_provider=provider)
 
 Register OpenTelemetry (for example with `@vercel/otel`) and enable the AI SDK telemetry
 integration as described in the [AI SDK telemetry docs](https://ai-sdk.dev/docs/ai-sdk-core/telemetry),
-then set `OTEL_EXPORTER_OTLP_ENDPOINT` to your AgentMesh server. Both the current GenAI-convention
+then set `OTEL_EXPORTER_OTLP_ENDPOINT` to your Faultline server. Both the current GenAI-convention
 spans and the older `ai.*` attributes are understood. For code outside the AI SDK (tools, agent loops,
 other clients), add the [TypeScript SDK](typescript-sdk.md).
 
@@ -129,7 +129,7 @@ attributes all work the same way: export OTLP/HTTP to `/v1/traces`.
 Saved an `ExportTraceServiceRequest` as JSON (for example from a collector's file exporter or a CI run)?
 
 ```bash
-agentmesh ingest trace.otlp.json
+faultline ingest trace.otlp.json
 ```
 
 ---
@@ -138,7 +138,7 @@ agentmesh ingest trace.otlp.json
 
 Each span is classified, first match wins:
 
-| AgentMesh category | Recognized by |
+| Faultline category | Recognized by |
 |---|---|
 | LLM call | `gen_ai.operation.name` in `chat`, `text_completion`, `generate_content`; `openinference.span.kind=LLM`; Vercel `ai.*.doGenerate` / `ai.*.doStream`; any span carrying `gen_ai.request.model` or `gen_ai.usage.input_tokens` |
 | Embeddings | `gen_ai.operation.name=embeddings`; `openinference.span.kind=EMBEDDING` |
@@ -161,27 +161,27 @@ Wrapper spans that only aggregate usage (for example Vercel's outer `ai.generate
 | Input / output tokens | `gen_ai.usage.input_tokens` / `output_tokens`, `llm.token_count.prompt` / `completion`, `ai.usage.*` |
 | Cache tokens | `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_write.input_tokens` (and `cache_creation` variants), `llm.token_count.prompt_details.cache_read` |
 | Reasoning tokens | `gen_ai.usage.reasoning.output_tokens`, `llm.token_count.completion_details.reasoning` |
-| Reported cost | `agentmesh.cost_usd`, `gen_ai.usage.cost`, `llm.cost.total` (otherwise estimated, see [cost-tracking.md](cost-tracking.md)) |
+| Reported cost | `faultline.cost_usd`, `agentmesh.cost_usd`, `gen_ai.usage.cost`, `llm.cost.total` (otherwise estimated, see [cost-tracking.md](cost-tracking.md)) |
 | Prompt / completion | `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`, `llm.input_messages.N.*`, `gen_ai.prompt.N.*`, `input.value` / `output.value`, and GenAI content events |
 | Agent | `gen_ai.agent.name` (child spans inherit the nearest agent ancestor) |
 | Tool | `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result` |
 | Session | `gen_ai.conversation.id`, `session.id`, `langfuse.session.id`, `ai.telemetry.metadata.sessionId` |
 | User | `user.id`, `enduser.id`, `langfuse.user.id`, `ai.telemetry.metadata.userId` |
-| Tags | `tag.tags`, `agentmesh.tags` |
+| Tags | `tag.tags`, `faultline.tags`, `agentmesh.tags` |
 | Workflow name | `gen_ai.workflow.name`, `traceloop.workflow.name`; otherwise the root agent name or root span name |
 | Environment | resource `deployment.environment.name` |
 | Errors | span status `ERROR`, `error.type`, `exception` events |
 | Scores | span events named `gen_ai.evaluation.result` (`gen_ai.evaluation.name`, `score.value`, `score.label`, `explanation`) |
-| Access | `url.full`, `http.url`, `server.address`, `net.peer.name`, `http.host`, `peer.service` (hosts), `db.system` / `db.namespace`, `file.path`, and `agentmesh.resource.access` span events. See [access.md](access.md) |
-| Swarm | `agentmesh.swarm.id` / `agentmesh.swarm.name` (resource or span; `swarm.id` also works), span links with `agentmesh.link.type` (`spawned_by`, `handoff`), and `agentmesh.agent.message` span events. See [swarms.md](swarms.md) |
+| Access | `url.full`, `http.url`, `server.address`, `net.peer.name`, `http.host`, `peer.service` (hosts), `db.system` / `db.namespace`, `file.path`, and `faultline.resource.access` / `agentmesh.resource.access` span events. See [access.md](access.md) |
+| Swarm | `faultline.swarm.id` / `faultline.swarm.name` (or legacy `agentmesh.swarm.*` / `swarm.id`), span links with `faultline.link.type` / `agentmesh.link.type` (`spawned_by`, `handoff`), and `faultline.agent.message` / `agentmesh.agent.message` span events. See [swarms.md](swarms.md) |
 
 Token semantics follow the conventions: input tokens **include** cached tokens and output tokens
 include reasoning tokens. If an instrumentation reports cache tokens larger than input tokens
-(Anthropic-style usage), AgentMesh adds them to the input total.
+(Anthropic-style usage), Faultline adds them to the input total.
 
 ### Out-of-order and repeated delivery
 
-Batch exporters send children before their parents. AgentMesh creates the trace on the first
+Batch exporters send children before their parents. Faultline creates the trace on the first
 span it sees (shown as `running`, named after `service.name`) and fills in the final name, status,
 input/output and duration when the root span arrives. Re-sending a span is idempotent.
 
@@ -191,8 +191,8 @@ input/output and duration when the root span arrives. Re-sending a span is idemp
 
 | Setting | Effect |
 |---|---|
-| `AGENTMESH_CAPTURE_CONTENT=false` (server) | Drop prompts, completions, tool arguments/results and document content at ingest. Tokens, costs, timings and errors are kept. |
-| `agentmesh.init(capture_content=False)` (SDK) | Never record content in the first place |
-| `AGENTMESH_MAX_CONTENT_CHARS` | Truncate stored content (default 100,000 characters per field) |
+| `FAULTLINE_CAPTURE_CONTENT=false` (server) | Drop prompts, completions, tool arguments/results and document content at ingest. Tokens, costs, timings and errors are kept. |
+| `faultline.init(capture_content=False)` (SDK) | Never record content in the first place |
+| `FAULTLINE_MAX_CONTENT_CHARS` | Truncate stored content (default 100,000 characters per field) |
 | Secret redaction | API keys, bearer tokens, private keys and credentials in URLs are redacted before storage |
-| `agentmesh traces prune --older-than 30d` | Retention: delete old traces and everything attached to them |
+| `faultline traces prune --older-than 30d` | Retention: delete old traces and everything attached to them |

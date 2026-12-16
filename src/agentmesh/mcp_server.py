@@ -1,12 +1,12 @@
-"""Model Context Protocol server for AgentMesh traces.
+"""Model Context Protocol server for Faultline traces.
 
 Lets a coding agent (Claude Code, Cursor, VS Code, ...) debug your agents:
 "why did the last support-bot run fail?", "which model call was most expensive
 today?", "is my planner looping?". Runs over stdio with no extra dependencies:
 
-    agentmesh mcp --db .agentmesh/agentmesh.db
+    faultline mcp --db .faultline/faultline.db
 
-Claude Code:  claude mcp add agentmesh -- agentmesh mcp --db /abs/path/agentmesh.db
+Claude Code:  claude mcp add faultline -- faultline mcp --db /abs/path/.faultline/faultline.db
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from agentmesh.types import JsonObject
 
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 SERVER_INSTRUCTIONS = (
-    "AgentMesh stores traces of AI agent runs. Start with list_traces (filter status='failed' to find problems), "
+    "Faultline stores traces of AI agent runs. Start with list_traces (filter status='failed' to find problems), "
     "then get_trace for the span tree and diagnose_trace for root cause, loops, context growth, and cost hotspots. "
     "Use get_span to read the full prompt/response of one step."
 )
@@ -100,7 +100,7 @@ class AgentMeshMCPServer:
         return {
             "protocolVersion": version,
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "agentmesh", "title": "AgentMesh traces", "version": self.version},
+            "serverInfo": {"name": "agentmesh", "title": "Faultline traces", "version": self.version},
             "instructions": SERVER_INSTRUCTIONS,
         }
 
@@ -297,7 +297,7 @@ class AgentMeshMCPServer:
     def _require(self, method: str) -> Callable[..., Any]:
         function = getattr(self.store, method, None)
         if function is None:
-            raise _ToolError(f"The configured store does not support {method}; use an AgentMesh SQLite or PostgreSQL store.")
+            raise _ToolError(f"The configured store does not support {method}; use a Faultline SQLite or PostgreSQL store.")
         return function
 
     def _list_access(self, args: JsonObject) -> JsonObject:
@@ -564,3 +564,6 @@ def run_stdio_server(db_path: str) -> None:
     from agentmesh.stores import create_store
 
     AgentMeshMCPServer(create_store(db_path)).serve_stdio()
+
+
+FaultlineMCPServer = AgentMeshMCPServer

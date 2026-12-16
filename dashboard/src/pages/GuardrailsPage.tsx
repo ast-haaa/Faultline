@@ -9,7 +9,7 @@ import { CopyableId } from '../components/ui/Code'
 import { DataTable } from '../components/ui/DataTable'
 import { Switch, TextField, Textarea } from '../components/ui/Field'
 import { ConfirmDialog, Drawer, Menu, Toast } from '../components/ui/Overlay'
-import { StatStrip } from '../components/ui/Stat'
+import { StatCard } from '../components/ui/Stat'
 import { Segmented, Tabs } from '../components/ui/Tabs'
 import type { GuardrailsSummary, HaltRecord, PolicyDecision, PolicyRecord, PolicySimulation, PolicyValidation } from '../types'
 import { errorText, formatDateTime, formatNumber, formatRelative } from '../utils/format'
@@ -175,32 +175,23 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
 
   const counts = summary?.decisions
   const enforcing = summary?.enforcing_policies ?? policies.filter(p => p.enabled && p.mode === 'enforce').length
-  const monitoring = policies.filter(p => p.enabled && p.mode === 'monitor').length
-
-  const statItems: Array<{ label: string; value: React.ReactNode; tone?: 'danger' | 'success' | 'warning' }> = [
-    { label: 'Blocked (24h)', value: formatNumber(counts?.blocked ?? 0), tone: counts?.blocked ? 'danger' : undefined },
-    { label: 'Sent for approval (24h)', value: formatNumber(counts?.approvals ?? 0), tone: counts?.approvals ? 'warning' : undefined },
-    { label: 'Would block (24h)', value: formatNumber(counts?.would_block ?? 0), tone: counts?.would_block ? 'warning' : undefined },
-    { label: 'Enforcing policies', value: `${enforcing} / ${policies.length}` },
-    { label: 'Active halts', value: halts.length, tone: halts.length ? 'danger' : undefined },
-  ]
 
   return (
-    <>
+    <div className="flex flex-col gap-6 animate-fade-in">
       <PageHeader
         title="Guardrails"
-        description="Block, pause, or stop what agents do. Policies are checked before every tool call, LLM call, and agent start."
+        description="Enforce runtime safety policies before every tool call, LLM invocation, and agent spawn."
         actions={(
           <>
-            <Button variant="danger" icon={<OctagonX />} onClick={() => setHalting(true)}>Stop agents</Button>
-            <Button variant="primary" icon={<Plus />} onClick={() => setEditing({ policy: null })}>New policy</Button>
+            <Button variant="danger" size="sm" icon={<OctagonX />} onClick={() => setHalting(true)}>Stop agents</Button>
+            <Button variant="primary" size="sm" icon={<Plus />} onClick={() => setEditing({ policy: null })}>New policy</Button>
           </>
         )}
       />
       <Toast message={notice.message} tone={notice.tone} onDone={clearNotice} />
-      
+
       <HaltDrawer open={halting} onClose={() => setHalting(false)} onCreated={(halt) => { setHalting(false); setNotice({ message: `Stopped ${haltLabel(halt)}.`, tone: 'success' }); reload() }} />
-      
+
       <PolicyEditor
         key={editing ? `${editing.policy?.policy_id ?? 'new'}-${editing.simulate ? 's' : 'e'}` : 'closed'}
         open={Boolean(editing)}
@@ -230,7 +221,7 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
       <ConfirmDialog
         open={Boolean(policyToDelete)}
         title={`Delete policy "${policyToDelete?.name}"?`}
-        description="This will permanently remove this policy and stop enforcing its rules and limits."
+        description="This permanently removes this policy and stops enforcing its rules and limits."
         confirmLabel="Delete policy"
         confirmVariant="danger"
         onClose={() => setPolicyToDelete(null)}
@@ -246,7 +237,7 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
       <ConfirmDialog
         open={Boolean(haltToRelease)}
         title={`Release halt on ${haltToRelease ? haltLabel(haltToRelease) : ''}?`}
-        description="Agents affected by this halt will be allowed to resume execution on their next call."
+        description="Agents affected by this halt will resume executing on their next call."
         confirmLabel="Release halt"
         confirmVariant="primary"
         onClose={() => setHaltToRelease(null)}
@@ -261,19 +252,19 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
       />
 
       {halts.length > 0 && (
-        <section className="mb-4 overflow-hidden rounded-xl border border-danger/40 bg-danger-soft">
-          <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2.5 text-danger-text">
-            <OctagonX className="size-4 text-danger-text" />
-            <h2 className="text-[13.5px] font-semibold whitespace-nowrap">{halts.length === 1 ? 'Agents are stopped' : `${halts.length} halts are active`}</h2>
-            <span className="basis-full text-xs text-fg-muted sm:basis-auto">Blocked calls raise AgentHalted in the agent. Running SDKs pick up changes within seconds.</span>
+        <section className="overflow-hidden rounded-xl border border-danger/40 bg-danger-soft">
+          <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3.5 text-danger-text">
+            <OctagonX className="size-4.5 text-danger-text" />
+            <h2 className="text-[16px] font-semibold whitespace-nowrap">{halts.length === 1 ? 'Agents are currently stopped' : `${halts.length} active halts in effect`}</h2>
+            <span className="basis-full text-[13px] text-fg-muted sm:basis-auto">Blocked calls raise AgentHalted in connected SDK runtimes.</span>
           </header>
           <ul className="divide-y divide-danger/20 border-t border-danger/20 bg-surface">
             {halts.map(halt => (
-              <li key={halt.halt_id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
+              <li key={halt.halt_id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
                 <Badge tone="danger">{scopeLabel(halt.scope)}</Badge>
-                <span className="font-mono text-[13px] font-medium text-fg">{halt.scope === 'all' ? 'every agent' : halt.value}</span>
-                {halt.reason && <span className="min-w-0 flex-1 truncate text-[13px] text-fg-muted">{halt.reason}</span>}
-                <span className="ml-auto text-xs whitespace-nowrap text-fg-subtle" title={formatDateTime(halt.created_at)}>{formatRelative(halt.created_at)}{halt.created_by ? ` by ${halt.created_by}` : ''}</span>
+                <span className="font-mono text-[14px] font-medium text-fg">{halt.scope === 'all' ? 'every agent' : halt.value}</span>
+                {halt.reason && <span className="min-w-0 flex-1 truncate text-[14px] text-fg-muted">{halt.reason}</span>}
+                <span className="ml-auto text-[13px] whitespace-nowrap text-fg-subtle" title={formatDateTime(halt.created_at)}>{formatRelative(halt.created_at)}{halt.created_by ? ` · ${halt.created_by}` : ''}</span>
                 <Button size="sm" variant="secondary" icon={<Play />} onClick={() => setHaltToRelease(halt)}>Release</Button>
               </li>
             ))}
@@ -281,11 +272,17 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
         </section>
       )}
 
-      {/* Compact Horizontal Summary Strip */}
-      <StatStrip items={statItems} className="mb-4" />
+      {/* Individual Spacious KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <StatCard label="Blocked (24h)" icon={<CircleSlash />} value={formatNumber(counts?.blocked ?? 0)} tone={counts?.blocked ? 'danger' : 'neutral'} sub="Enforced policy denials" />
+        <StatCard label="Sent to Approval" icon={<UserCheck />} value={formatNumber(counts?.approvals ?? 0)} tone={counts?.approvals ? 'warning' : 'neutral'} sub="Last 24 hours" />
+        <StatCard label="Would Block (24h)" icon={<Eye />} value={formatNumber(counts?.would_block ?? 0)} tone={counts?.would_block ? 'warning' : 'neutral'} sub="Monitor mode dry-runs" />
+        <StatCard label="Enforcing Policies" icon={<ShieldHalf />} value={`${enforcing} / ${policies.length}`} sub="Active rule bundles" />
+        <StatCard label="Active Halts" icon={<OctagonX />} value={formatNumber(halts.length)} tone={halts.length ? 'danger' : 'neutral'} sub="Runtime kill switches" />
+      </div>
 
       <Card flush bodyClassName="flex flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4">
           <Tabs
             className="flex-1 border-b-0"
             value={tab}
@@ -293,7 +290,7 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
             items={[
               { value: 'policies', label: 'Policies', icon: <ShieldHalf />, count: policies.length },
               { value: 'decisions', label: 'Decisions', icon: <ShieldAlert />, count: decisions.length },
-              { value: 'halts', label: 'Halt history', icon: <History />, count: haltHistory.length },
+              { value: 'halts', label: 'Halt History', icon: <History />, count: haltHistory.length },
             ]}
           />
           {tab === 'decisions' && (
@@ -404,7 +401,7 @@ export function GuardrailsPage({ refreshKey, onTrace, onHaltsChanged }: { refres
               ))}
         </div>
       </Card>
-    </>
+    </div>
   )
 }
 

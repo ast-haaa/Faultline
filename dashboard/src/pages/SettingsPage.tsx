@@ -1,24 +1,18 @@
 import {
   Check,
-  CheckCircle2,
-  CircleDollarSign,
-  Cpu,
   Eye,
   EyeOff,
-  History,
   KeyRound,
-  Lock,
+  LogOut,
   Monitor,
   Moon,
-  Radio,
-  Server,
-  ShieldCheck,
   Sun,
   Trash2,
 } from 'lucide-react'
 import { useState } from 'react'
 import { getApiKey } from '../api'
 import type { ThemeSetting } from '../components/layout/Topbar'
+import { WorkspaceApiKeyManager } from '../components/settings/WorkspaceApiKeyManager'
 import { Badge, StatusBadge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { PageHeader } from '../components/ui/Card'
@@ -28,7 +22,13 @@ import { Input } from '../components/ui/Field'
 import { ConfirmDialog } from '../components/ui/Overlay'
 import { Segmented } from '../components/ui/Tabs'
 import { cn } from '../lib/utils'
-import type { CostCenterSummary, IntegrationInfo, JsonRecord, ProviderHealth } from '../types'
+import type {
+  AuthMe,
+  CostCenterSummary,
+  IntegrationInfo,
+  JsonRecord,
+  ProviderHealth,
+} from '../types'
 import { formatDateTime, formatMoney, formatNumber, formatRelative, stringValue } from '../utils/format'
 
 export function SettingsPage({
@@ -39,6 +39,9 @@ export function SettingsPage({
   theme,
   onTheme,
   onApiKey,
+  authMe,
+  onSwitchWorkspace,
+  onLogout,
 }: {
   auditLogs: JsonRecord[]
   providers: ProviderHealth[]
@@ -47,6 +50,9 @@ export function SettingsPage({
   theme: ThemeSetting
   onTheme: (theme: ThemeSetting) => void
   onApiKey: (key: string) => void
+  authMe?: AuthMe | null
+  onSwitchWorkspace?: (workspaceId: string) => void
+  onLogout?: () => void
 }) {
   const [keyInput, setKeyInput] = useState('')
   const [showKey, setShowKey] = useState(false)
@@ -56,7 +62,9 @@ export function SettingsPage({
   const currentKey = getApiKey()
   const hasKey = Boolean(currentKey)
   const budget = costs?.budget_settings ?? {}
-  const authMode = integrations?.auth_mode === 'api_key'
+  const serverAuthMode = integrations?.auth_mode ?? authMe?.auth_mode ?? 'none'
+  const oauthMode = serverAuthMode === 'oauth' || serverAuthMode === 'github'
+  const authMode = serverAuthMode === 'api_key'
 
   const handleSaveKey = (event: React.FormEvent) => {
     event.preventDefault()
@@ -75,53 +83,53 @@ export function SettingsPage({
   }
 
   const money = (value: unknown) =>
-    value === null || value === undefined ? <span className="text-fg-subtle">not configured</span> : formatMoney(value)
+    value === null || value === undefined ? <span className="font-sans text-[13px] font-normal text-fg-subtle">not configured</span> : formatMoney(value)
 
   return (
-    <div className="max-w-5xl space-y-10 pb-12">
+    <div className="flex max-w-5xl flex-col gap-10 pb-12 animate-fade-in">
       <PageHeader
         title="Settings"
-        description="Application preferences, authentication credentials, server endpoints, cost budgets, and security audit logs."
+        description="Application appearance, browser authentication credentials, server ingestion configuration, budgets, and audit history."
       />
 
       <ConfirmDialog
         open={confirmForget}
         title="Forget saved API key?"
-        description="This will remove the API key from this browser's local storage. You will need to re-enter it to make authenticated requests if API key mode is enabled on the server."
+        description="This removes the API key from local browser storage. Re-enter it anytime if server API key auth is active."
         confirmLabel="Forget key"
         confirmVariant="danger"
         onClose={() => setConfirmForget(false)}
         onConfirm={handleForgetKey}
       />
 
-      {/* SECTION 1: General & Appearance */}
-      <section className="space-y-3">
+      {/* Section 1: Appearance */}
+      <section className="space-y-3.5">
         <div>
-          <h2 className="text-sm font-semibold tracking-tight text-fg">Appearance & Interface</h2>
-          <p className="text-xs text-fg-subtle">Manage theme display and presentation preferences stored in your browser.</p>
+          <h2 className="text-[19px] font-semibold tracking-tight text-fg">Appearance & Interface</h2>
+          <p className="mt-0.5 text-[13.5px] text-fg-muted">Theme display and capture preferences active for this workspace.</p>
         </div>
 
         <div className="divide-y divide-line rounded-xl border border-line bg-surface shadow-card">
-          <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="text-xs font-medium text-fg">Theme mode</div>
-              <div className="text-xs text-fg-subtle">Choose between dark, light, or automatic system appearance.</div>
+              <div className="text-[14.5px] font-medium text-fg">Theme Mode</div>
+              <div className="mt-0.5 text-[13px] text-fg-muted">Choose dark monochrome, clean light, or follow your OS preference.</div>
             </div>
             <Segmented
               value={theme}
               onChange={onTheme}
               options={[
-                { value: 'light', label: <><Sun className="size-3.5" />Light</> },
-                { value: 'dark', label: <><Moon className="size-3.5" />Dark</> },
-                { value: 'system', label: <><Monitor className="size-3.5" />System</> },
+                { value: 'light', label: <><Sun className="size-4" />Light</> },
+                { value: 'dark', label: <><Moon className="size-4" />Dark</> },
+                { value: 'system', label: <><Monitor className="size-4" />System</> },
               ]}
             />
           </div>
 
-          <div className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="text-xs font-medium text-fg">Prompt & payload capture</div>
-              <div className="text-xs text-fg-subtle">Controls whether full prompt texts and LLM completions are logged.</div>
+              <div className="text-[14.5px] font-medium text-fg">Prompt & Payload Capture</div>
+              <div className="mt-0.5 text-[13px] text-fg-muted">Controls whether full prompt texts and LLM responses are persisted.</div>
             </div>
             <div>
               {integrations?.capture_content === 'false' ? (
@@ -134,28 +142,63 @@ export function SettingsPage({
         </div>
       </section>
 
-      {/* SECTION 2: Authentication & API Key */}
-      <section className="space-y-3">
+      {/* Section 2: Authentication */}
+      <section className="space-y-3.5">
         <div>
-          <h2 className="text-sm font-semibold tracking-tight text-fg">Authentication & Credentials</h2>
-          <p className="text-xs text-fg-subtle">
-            API key authorization for server requests and browser session management.
-          </p>
+          <h2 className="text-[19px] font-semibold tracking-tight text-fg">Authentication & Credentials</h2>
+          <p className="mt-0.5 text-[13.5px] text-fg-muted">API key authorization mode and browser token settings.</p>
         </div>
 
         <div className="divide-y divide-line rounded-xl border border-line bg-surface shadow-card">
-          {/* Server Auth Mode Status */}
-          <div className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
+          {authMe?.authenticated && authMe.user && authMe.workspace && (
+            <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="text-[14.5px] font-medium text-fg">
+                  @{authMe.user.github_login} · {authMe.workspace.name}
+                </div>
+                <div className="mt-0.5 text-[13px] text-fg-muted">
+                  Workspace role: {authMe.workspace.role} · ID {authMe.workspace.workspace_id}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {authMe.workspaces.length > 1 && onSwitchWorkspace && (
+                  <select
+                    aria-label="Switch workspace"
+                    className="h-8 rounded-lg border border-line bg-surface-2 px-2.5 text-[12.5px] text-fg"
+                    value={authMe.workspace.workspace_id}
+                    onChange={event => onSwitchWorkspace(event.target.value)}
+                  >
+                    {authMe.workspaces.map(ws => (
+                      <option key={ws.workspace_id} value={ws.workspace_id}>
+                        {ws.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {onLogout && (
+                  <Button type="button" variant="ghost" size="sm" icon={<LogOut />} onClick={onLogout}>
+                    Sign out
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="text-xs font-medium text-fg">Server authentication mode</div>
-              <div className="text-xs text-fg-subtle">
-                {authMode
-                  ? 'The server requires a valid Bearer token for OTLP ingest and API calls.'
-                  : 'Open mode: requests are accepted without authorization (recommended for local development).'}
+              <div className="text-[14.5px] font-medium text-fg">Server Authentication Mode</div>
+              <div className="mt-0.5 text-[13px] text-fg-muted">
+                {oauthMode
+                  ? 'GitHub OAuth session active; remote ingestion requires a workspace API key.'
+                  : authMode
+                    ? 'A valid Bearer token is required for API calls and OTLP ingest.'
+                    : 'Open mode: requests are accepted locally without Bearer authentication.'}
               </div>
             </div>
             <div>
-              {authMode ? (
+              {oauthMode ? (
+                <Badge tone="success" dot>GitHub OAuth + Workspace Keys</Badge>
+              ) : authMode ? (
                 <Badge tone="warning" dot>API key required</Badge>
               ) : (
                 <Badge outline>Open (local mode)</Badge>
@@ -163,25 +206,32 @@ export function SettingsPage({
             </div>
           </div>
 
-          {/* Browser Key Entry */}
-          <div className="p-4 space-y-3">
+          {authMe?.authenticated && authMe.workspace && (
+            <div className="p-5">
+              <WorkspaceApiKeyManager
+                workspaceId={authMe.workspace.workspace_id}
+                workspaceName={authMe.workspace.name}
+              />
+            </div>
+          )}
+
+          {!oauthMode && (
+            <div className="space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-xs font-medium text-fg">Browser API key</div>
-                <div className="text-xs text-fg-subtle">
-                  Saved exclusively in your browser's local storage. Never logged or sent elsewhere.
-                </div>
+                <div className="text-[14.5px] font-medium text-fg">Browser API Key</div>
+                <div className="mt-0.5 text-[13px] text-fg-muted">Stored strictly in local browser storage and masked by default.</div>
               </div>
               <div>
                 {hasKey ? (
                   <Badge tone="success" dot>Key stored in browser</Badge>
                 ) : (
-                  <Badge outline>No key saved</Badge>
+                  <Badge outline>No key stored</Badge>
                 )}
               </div>
             </div>
 
-            <form onSubmit={handleSaveKey} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <form onSubmit={handleSaveKey} className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
               <div className="relative flex-1">
                 <Input
                   type={showKey ? 'text' : 'password'}
@@ -189,16 +239,16 @@ export function SettingsPage({
                   placeholder={hasKey ? '••••••••••••••••••••••••' : 'Enter FAULTLINE_API_KEY...'}
                   value={keyInput}
                   onChange={event => setKeyInput(event.target.value)}
-                  className="font-mono text-xs pr-10"
+                  className="pr-10 font-mono text-[13px]"
                 />
                 <button
                   type="button"
                   tabIndex={-1}
                   onClick={() => setShowKey(prev => !prev)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-fg-subtle hover:text-fg transition-colors p-1"
-                  aria-label={showKey ? 'Mask API key' : 'Reveal API key'}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer p-1 text-fg-subtle transition-colors hover:text-fg"
+                  aria-label={showKey ? 'Hide API key' : 'Reveal API key'}
                 >
-                  {showKey ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                  {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
               </div>
 
@@ -206,9 +256,10 @@ export function SettingsPage({
                 <Button
                   type="submit"
                   variant="primary"
-                  icon={saveSuccess ? <Check className="size-3.5 text-success" /> : <KeyRound className="size-3.5" />}
+                  size="sm"
+                  icon={saveSuccess ? <Check className="text-success" /> : <KeyRound />}
                   disabled={!keyInput.trim()}
-                  className={cn(saveSuccess && 'border-success/40 text-success')}
+                  className={cn(saveSuccess && 'border-success/40')}
                 >
                   {saveSuccess ? 'Saved!' : 'Save key'}
                 </Button>
@@ -216,7 +267,8 @@ export function SettingsPage({
                   <Button
                     type="button"
                     variant="ghost"
-                    icon={<Trash2 className="size-3.5" />}
+                    size="sm"
+                    icon={<Trash2 />}
                     onClick={() => setConfirmForget(true)}
                   >
                     Forget
@@ -224,105 +276,93 @@ export function SettingsPage({
                 )}
               </div>
             </form>
-          </div>
+            </div>
+          )}
         </div>
       </section>
 
-      {/* SECTION 3: Server Endpoints & Ingestion */}
-      <section className="space-y-3">
+      {/* Section 3: Server Endpoints */}
+      <section className="space-y-3.5">
         <div>
-          <h2 className="text-sm font-semibold tracking-tight text-fg">Server Configuration & Endpoints</h2>
-          <p className="text-xs text-fg-subtle">Runtime telemetry ingestion targets and protocol specifications.</p>
+          <h2 className="text-[19px] font-semibold tracking-tight text-fg">Server Configuration & Endpoints</h2>
+          <p className="mt-0.5 text-[13.5px] text-fg-muted">Runtime version, ingestion targets, and protocol capabilities.</p>
         </div>
 
         <div className="divide-y divide-line rounded-xl border border-line bg-surface shadow-card">
-          <div className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-xs text-fg-muted">Server version</span>
-            <span className="font-mono text-xs text-fg">{integrations?.version ?? '0.5.0'}</span>
+          <div className="flex flex-col gap-1 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-[14px] text-fg-muted">Server Version</span>
+            <span className="font-mono text-[13.5px] font-medium text-fg">{integrations?.version ?? '0.5.0'}</span>
           </div>
 
-          <div className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-xs text-fg-muted">OTLP traces endpoint</span>
+          <div className="flex flex-col gap-1 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-[14px] text-fg-muted">OTLP Traces Endpoint</span>
             <CopyableId
               value={integrations?.otlp_traces_endpoint ?? `${window.location.origin}/v1/traces`}
               full
-              className="text-xs font-mono text-fg"
+              className="font-mono text-[13px] text-fg"
             />
           </div>
 
-          <div className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-xs text-fg-muted">OTLP base endpoint</span>
+          <div className="flex flex-col gap-1 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-[14px] text-fg-muted">OTLP Base Endpoint</span>
             <CopyableId
               value={integrations?.otlp_base_endpoint ?? window.location.origin}
               full
-              className="text-xs font-mono text-fg"
+              className="font-mono text-[13px] text-fg"
             />
           </div>
 
-          <div className="flex flex-col gap-1 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-xs text-fg-muted">Protobuf decoder status</span>
+          <div className="flex flex-col gap-1 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-[14px] text-fg-muted">Protobuf Decoder Status</span>
             <div>
               {integrations?.protobuf_supported ? (
                 <Badge tone="success" dot>Active</Badge>
               ) : (
-                <span className="text-xs text-fg-subtle">JSON only · pip install "agentmesh-ai[otlp]"</span>
+                <span className="text-[13px] text-fg-subtle">JSON only · pip install -e ".[otlp]"</span>
               )}
             </div>
           </div>
         </div>
       </section>
 
-      {/* SECTION 4: Budgets & Cost Controls */}
-      <section className="space-y-3">
-        <div>
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold tracking-tight text-fg">Budgets & Cost Governance</h2>
-            <Badge outline>Scope: {stringValue(budget.scope) || 'workspace'}</Badge>
+      {/* Section 4: Budgets */}
+      <section className="space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[19px] font-semibold tracking-tight text-fg">Budgets & Cost Governance</h2>
+            <p className="mt-0.5 text-[13.5px] text-fg-muted">Configured workspace spend thresholds and run constraints.</p>
           </div>
-          <p className="text-xs text-fg-subtle">Configured spending thresholds and run constraints.</p>
+          <Badge outline>Scope: {stringValue(budget.scope) || 'workspace'}</Badge>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
-            <div className="text-xs text-fg-subtle">Daily budget</div>
-            <div className="mt-1 font-mono text-sm font-semibold text-fg">{money(budget.daily_budget)}</div>
-          </div>
-          <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
-            <div className="text-xs text-fg-subtle">Monthly budget</div>
-            <div className="mt-1 font-mono text-sm font-semibold text-fg">{money(budget.monthly_budget)}</div>
-          </div>
-          <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
-            <div className="text-xs text-fg-subtle">Max cost per run</div>
-            <div className="mt-1 font-mono text-sm font-semibold text-fg">{money(budget.max_cost_per_run)}</div>
-          </div>
-          <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
-            <div className="text-xs text-fg-subtle">Max tokens per run</div>
-            <div className="mt-1 font-mono text-sm font-semibold text-fg">
-              {budget.max_tokens_per_run == null ? <span className="text-fg-subtle font-sans text-xs">not set</span> : formatNumber(budget.max_tokens_per_run)}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
+          {[
+            ['Daily Budget', money(budget.daily_budget)],
+            ['Monthly Budget', money(budget.monthly_budget)],
+            ['Max Cost per Run', money(budget.max_cost_per_run)],
+            ['Max Tokens per Run', budget.max_tokens_per_run == null ? <span className="font-sans text-[13px] font-normal text-fg-subtle">not set</span> : formatNumber(budget.max_tokens_per_run)],
+            ['Workflow Budget', money(budget.workflow_budget)],
+            ['Agent Budget', money(budget.agent_budget)],
+          ].map(([label, val]) => (
+            <div key={String(label)} className="rounded-xl border border-line bg-surface p-4 shadow-card">
+              <div className="text-[12.5px] font-medium text-fg-muted">{label}</div>
+              <div className="tabular mt-1.5 font-mono text-[18px] font-semibold text-fg">{val}</div>
             </div>
-          </div>
-          <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
-            <div className="text-xs text-fg-subtle">Workflow budget</div>
-            <div className="mt-1 font-mono text-sm font-semibold text-fg">{money(budget.workflow_budget)}</div>
-          </div>
-          <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
-            <div className="text-xs text-fg-subtle">Agent budget</div>
-            <div className="mt-1 font-mono text-sm font-semibold text-fg">{money(budget.agent_budget)}</div>
-          </div>
+          ))}
         </div>
 
         {Boolean(budget.updated_at) && (
-          <div className="text-right text-[11px] text-fg-subtle">
+          <div className="text-right text-[12px] text-fg-subtle">
             Budgets updated {formatRelative(stringValue(budget.updated_at))}
           </div>
         )}
       </section>
 
-      {/* SECTION 5: Model Providers */}
-      <section className="space-y-3">
+      {/* Section 5: Model Providers */}
+      <section className="space-y-3.5">
         <div>
-          <h2 className="text-sm font-semibold tracking-tight text-fg">Connected Model Providers</h2>
-          <p className="text-xs text-fg-subtle">Provider status, availability, and recorded model invocations.</p>
+          <h2 className="text-[19px] font-semibold tracking-tight text-fg">Connected Model Providers</h2>
+          <p className="mt-0.5 text-[13.5px] text-fg-muted">Provider availability and recorded invocation counts.</p>
         </div>
 
         <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
@@ -336,8 +376,8 @@ export function SettingsPage({
                 sortValue: row => row.display_name,
                 render: row => (
                   <div className="flex flex-col">
-                    <span className="font-medium text-xs text-fg">{row.display_name}</span>
-                    <span className="font-mono text-[11px] text-fg-subtle">{row.provider}</span>
+                    <span className="text-[14px] font-medium text-fg">{row.display_name}</span>
+                    <span className="font-mono text-[12px] text-fg-subtle">{row.provider}</span>
                   </div>
                 ),
               },
@@ -347,21 +387,21 @@ export function SettingsPage({
                 render: row => <StatusBadge status={row.status} />,
               },
               {
-                label: 'Calls recorded',
+                label: 'Calls Recorded',
                 align: 'right',
                 sortValue: row => row.calls,
-                render: row => <span className="tabular font-mono text-xs text-fg">{formatNumber(row.calls)}</span>,
+                render: row => <span className="tabular font-mono text-[13.5px] text-fg">{formatNumber(row.calls)}</span>,
               },
             ]}
           />
         </div>
       </section>
 
-      {/* SECTION 6: Audit Log */}
-      <section className="space-y-3">
+      {/* Section 6: Audit Log */}
+      <section className="space-y-3.5">
         <div>
-          <h2 className="text-sm font-semibold tracking-tight text-fg">Security & System Audit Log</h2>
-          <p className="text-xs text-fg-subtle">Audit trail for policy changes, approvals, halt operations, and trace exports.</p>
+          <h2 className="text-[19px] font-semibold tracking-tight text-fg">Security & System Audit Log</h2>
+          <p className="mt-0.5 text-[13.5px] text-fg-muted">Chronological log of policy changes, approvals, halts, and exports.</p>
         </div>
 
         <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
@@ -369,7 +409,7 @@ export function SettingsPage({
             rows={auditLogs}
             minWidth={720}
             empty={
-              <div className="p-8 text-center text-xs text-fg-subtle">
+              <div className="p-10 text-center text-[14px] text-fg-muted">
                 No administrative or audit events recorded yet.
               </div>
             }
@@ -378,7 +418,7 @@ export function SettingsPage({
                 label: 'Action',
                 sortValue: row => stringValue(row.action),
                 render: row => (
-                  <span className="font-mono text-xs font-medium text-fg">
+                  <span className="font-mono text-[13px] font-medium text-fg">
                     {stringValue(row.action)}
                   </span>
                 ),
@@ -386,19 +426,19 @@ export function SettingsPage({
               {
                 label: 'Actor',
                 sortValue: row => stringValue(row.actor),
-                render: row => <span className="text-xs text-fg-muted">{stringValue(row.actor) || 'system'}</span>,
+                render: row => <span className="text-[13.5px] text-fg-muted">{stringValue(row.actor) || 'system'}</span>,
               },
               {
                 label: 'Resource',
-                render: row => <span className="text-xs text-fg-muted">{stringValue(row.resource) || '-'}</span>,
+                render: row => <span className="text-[13.5px] text-fg-muted">{stringValue(row.resource) || '-'}</span>,
               },
               {
                 label: 'Trace ID',
                 render: row =>
                   row.trace_id ? (
-                    <CopyableId value={stringValue(row.trace_id)} className="text-xs font-mono" />
+                    <CopyableId value={stringValue(row.trace_id)} />
                   ) : (
-                    <span className="text-xs text-fg-subtle">-</span>
+                    <span className="text-fg-subtle">-</span>
                   ),
               },
               {
@@ -406,7 +446,7 @@ export function SettingsPage({
                 align: 'right',
                 sortValue: row => Date.parse(stringValue(row.timestamp)) || 0,
                 render: row => (
-                  <span className="whitespace-nowrap text-xs text-fg-muted" title={formatDateTime(stringValue(row.timestamp))}>
+                  <span className="whitespace-nowrap text-[13px] text-fg-muted" title={formatDateTime(stringValue(row.timestamp))}>
                     {formatRelative(stringValue(row.timestamp))}
                   </span>
                 ),

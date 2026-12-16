@@ -46,7 +46,7 @@ export function FaultlineLogo({
       </svg>
 
       {showWordmark && (
-        <span className="font-sans text-[13.5px] font-black tracking-[0.06em] text-white uppercase">
+        <span className="font-sans text-[13.5px] font-semibold tracking-[0.06em] text-[#F5F5F5] uppercase">
           Faultline
         </span>
       )}

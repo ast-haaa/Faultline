@@ -1,10 +1,10 @@
 import asyncio
 
-from agentmesh import Agent, MockModelProvider, SQLiteStore, TimeTravelDebugger, Workflow
+from faultline import Agent, MockModelProvider, SQLiteStore, TimeTravelDebugger, Workflow
 
 
 async def main() -> None:
-    store = SQLiteStore(".agentmesh/examples.db")
+    store = SQLiteStore(".faultline/examples.db")
     provider = MockModelProvider(["first pass plan", "first pass final", "replayed final"])
     workflow = Workflow("time-travel-debugging", store=store)
     workflow.add_agent(Agent("planner", "Planner", "Plan.", provider))

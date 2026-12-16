@@ -1,10 +1,10 @@
-"""Send standard OpenTelemetry GenAI spans to AgentMesh. No AgentMesh code in the app.
+"""Send standard OpenTelemetry GenAI spans to Faultline. No Faultline code in the app.
 
 This is exactly what OpenTelemetry-instrumented frameworks (OpenAI Agents SDK via OpenInference,
 Pydantic AI, LangGraph, CrewAI, Vercel AI SDK, ...) do under the hood.
 
-    pip install "agentmesh-ai[otlp]" opentelemetry-sdk opentelemetry-exporter-otlp-proto-http
-    agentmesh dashboard --port 8787          # terminal 1
+    pip install -e ".[otlp]" opentelemetry-sdk opentelemetry-exporter-otlp-proto-http
+    faultline dashboard --port 8787          # terminal 1
     python examples/otel_genai_export.py     # terminal 2
 """
 
@@ -18,7 +18,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace import Status, StatusCode
 
-endpoint = os.getenv("AGENTMESH_OTLP_ENDPOINT", "http://127.0.0.1:8787/v1/traces")
+endpoint = os.getenv("FAULTLINE_OTLP_ENDPOINT") or os.getenv("AGENTMESH_OTLP_ENDPOINT") or "http://127.0.0.1:8787/v1/traces"
 provider = TracerProvider(resource=Resource.create({"service.name": "research-bot", "deployment.environment.name": "dev"}))
 provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint)))
 tracer = provider.get_tracer("example")

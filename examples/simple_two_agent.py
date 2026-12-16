@@ -1,10 +1,10 @@
 import asyncio
 
-from agentmesh import Agent, MockModelProvider, SQLiteStore, Workflow, WorkflowMode
+from faultline import Agent, MockModelProvider, SQLiteStore, Workflow, WorkflowMode
 
 
 async def main() -> None:
-    store = SQLiteStore(".agentmesh/examples.db")
+    store = SQLiteStore(".faultline/examples.db")
     provider = MockModelProvider(["Plan: define scope, build, verify.", "Final: the demo is ready to ship."])
     workflow = Workflow("simple-two-agent", WorkflowMode.SEQUENTIAL, store=store)
     workflow.add_agent(Agent("planner", "Planner", "Break the request into a short implementation plan.", provider))
@@ -12,7 +12,7 @@ async def main() -> None:
     workflow.add_step("planner", "Plan a one-day agent framework demo")
     workflow.add_step("writer", "Write the final update from the planner output")
 
-    result = await workflow.run({"goal": "demo AgentMesh"})
+    result = await workflow.run({"goal": "demo Faultline"})
     print(f"trace_id={result.trace_id}")
     print(result.output)
 

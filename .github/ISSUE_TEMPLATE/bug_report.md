@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a reproducible AgentMesh issue
+about: Report a reproducible Faultline issue
 title: "[Bug]: "
 labels: bug
 ---
@@ -27,7 +27,7 @@ labels: bug
 
 ## Environment
 
-- AgentMesh version: <!-- run `agentmesh version` -->
+- Faultline version: <!-- run `faultline version` -->
 - Python version: <!-- run `python --version` -->
 - OS: <!-- e.g. Ubuntu 22.04, macOS 14, Windows 11 -->
 - Model provider: <!-- e.g. OpenAI, Anthropic, Ollama, Mock -->
@@ -37,7 +37,7 @@ labels: bug
 ## Trace export
 
 <!-- If the bug happened inside a workflow run, attach the trace export:
-     agentmesh export <trace_id> --out trace.json
+     faultline export <trace_id> --out trace.json
      Then attach trace.json or paste the relevant portion. -->
 
 ## Additional context

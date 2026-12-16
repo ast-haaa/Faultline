@@ -1,13 +1,13 @@
-# How AgentMesh Works — A Complete Guide
+# How Faultline Works — A Complete Guide
 
-This document explains AgentMesh from the ground up: the problem it solves, how every piece works, and how they all connect. Diagrams are included at every step. No prior AI framework experience required.
+This document explains Faultline from the ground up: the problem it solves, how every piece works, and how they all connect. Diagrams are included at every step. No prior AI framework experience required.
 
 ---
 
 ## Table of Contents
 
-1. [The Problem AgentMesh Solves](#1-the-problem-agentmesh-solves)
-2. [What is AgentMesh? (Simple Explanation)](#2-what-is-agentmesh-simple-explanation)
+1. [The Problem Faultline Solves](#1-the-problem-faultline-solves)
+2. [What is Faultline? (Simple Explanation)](#2-what-is-faultline-simple-explanation)
 3. [Core Concepts — Explained Simply](#3-core-concepts--explained-simply)
 4. [System Architecture](#4-system-architecture)
 5. [How a Workflow Run Works — Step by Step](#5-how-a-workflow-run-works--step-by-step)
@@ -24,23 +24,23 @@ This document explains AgentMesh from the ground up: the problem it solves, how 
 16. [Observing Agents Built with Any Framework](#16-observing-agents-built-with-any-framework)
     - [Testing changes with datasets and experiments](#testing-changes-with-datasets-and-experiments)
     - [Alerts](#alerts)
-17. [What Makes AgentMesh Different](#17-what-makes-agentmesh-different)
+17. [What Makes Faultline Different](#17-what-makes-faultline-different)
 18. [Glossary](#18-glossary)
 
 ---
 
-## 1. The Problem AgentMesh Solves
+## 1. The Problem Faultline Solves
 
 Imagine you asked a group of AI assistants to research a topic, write an article, and review it — all working together. Something goes wrong. The final article is wrong. Now you ask yourself:
 
 > *Which AI made the mistake? What did it say? What information did it have? How much did it cost? Can I run it again safely?*
 
-Without a tool like AgentMesh, you have **no answers**. You only see the final output. Everything that happened in between — which model was called, what it received, what tools were used, what it cost — is invisible.
+Without a tool like Faultline, you have **no answers**. You only see the final output. Everything that happened in between — which model was called, what it received, what tools were used, what it cost — is invisible.
 
 This is the **observability gap** in AI agent systems.
 
 ```
-Without AgentMesh                    With AgentMesh
+Without Faultline                    With Faultline
 ─────────────────────                ─────────────────────────────────────
 Input ──► [Black Box] ──► Output     Input ──► [Every step recorded] ──► Output
              ?                              ↕ (inspectable, replayable,
@@ -48,9 +48,9 @@ Input ──► [Black Box] ──► Output     Input ──► [Every step rec
              ?
 ```
 
-**The specific problems AgentMesh solves:**
+**The specific problems Faultline solves:**
 
-| Problem | What happens today | AgentMesh solution |
+| Problem | What happens today | Faultline solution |
 |---|---|---|
 | No visibility into agent steps | You see output, nothing else | Every step is a recorded trace |
 | Can't debug failures | Guess why it went wrong | Trace shows the exact failing event |
@@ -62,9 +62,9 @@ Input ──► [Black Box] ──► Output     Input ──► [Every step rec
 
 ---
 
-## 2. What is AgentMesh? (Simple Explanation)
+## 2. What is Faultline? (Simple Explanation)
 
-**AgentMesh is open-source observability for AI agents. It:**
+**Faultline is open-source observability for AI agents. It:**
 1. Records everything that happens during each agent run — model calls, tool calls, agent steps, retrieval, costs, errors
 2. Works with agents built on **any framework** (through OpenTelemetry, a Python SDK, or OpenAI/Anthropic client instrumentation) and with its own built-in multi-agent runtime
 3. Lets you inspect, debug, replay, and measure those runs from a local dashboard, the CLI, or your coding agent over MCP
@@ -75,7 +75,7 @@ Think of it like **a flight data recorder (black box) + air traffic control towe
 - The **air traffic control tower** (dashboard) shows you what's happening in real time and lets you investigate past flights.
 
 ```
- Agents on any framework                AgentMesh runtime
+ Agents on any framework                Faultline runtime
  (OpenTelemetry / SDK / clients)        (Workflow, Agent, Tool)
           │                                      │
           │ OTLP  POST /v1/traces                │ every event recorded
@@ -123,7 +123,7 @@ A **Tool** is a function an agent can call to interact with the world. Like a re
 A **Trace** is the complete recording of one workflow run — every event, from start to finish. Like a video recording of everything that happened.
 
 ### 💰 Cost
-AgentMesh tracks how many tokens each model call used and estimates the dollar cost, so you know exactly what each run costs.
+Faultline tracks how many tokens each model call used and estimates the dollar cost, so you know exactly what each run costs.
 
 ### ⏪ Replay
 **Replay** lets you re-run a previous workflow using the recorded inputs and outputs — without calling real APIs. Like watching a replay in a sports game, but you can also fork from any point.
@@ -132,16 +132,16 @@ AgentMesh tracks how many tokens each model call used and estimates the dollar c
 
 ## 4. System Architecture
 
-This is the full picture of AgentMesh. Every box is a component; every arrow is how they communicate.
+This is the full picture of Faultline. Every box is a component; every arrow is how they communicate.
 
 ```mermaid
 flowchart TD
     subgraph USER["👤 Your Code / CLI"]
         CODE["workflow.run()"]
-        CLI["agentmesh CLI"]
+        CLI["faultline CLI"]
     end
 
-    subgraph RUNTIME["⚙️ AgentMesh Runtime"]
+    subgraph RUNTIME["⚙️ Faultline Runtime"]
         direction TB
         WF["Workflow\n(orchestrator)"]
         SCHED["WorkflowScheduler\n(sequential / parallel /\nhierarchical / event-driven)"]
@@ -297,7 +297,7 @@ sequenceDiagram
 
 ## 7. Parallel vs Sequential Execution
 
-AgentMesh supports 4 workflow modes. Here's how they look:
+Faultline supports 4 workflow modes. Here's how they look:
 
 ### Sequential — one after another
 
@@ -470,12 +470,12 @@ sequenceDiagram
     participant DB as SQLiteStore
 
     Note over A,DB: Step 1 — Ingest documents (done once)
-    A->>RE: ingest({"docs/guide.md": "AgentMesh traces..."})
+    A->>RE: ingest({"docs/guide.md": "Faultline traces..."})
     RE->>VS: embed text → store vectors
     VS->>DB: INSERT documents (content, embedding)
 
     Note over A,DB: Step 2 — Retrieve during a run
-    A->>RE: retrieve("How does AgentMesh trace RAG?", top_k=3)
+    A->>RE: retrieve("How does Faultline trace RAG?", top_k=3)
     RE->>VS: similarity_search(query_embedding)
     VS-->>RE: [chunk1 score=0.91, chunk2 score=0.87, ...]
     RE->>TR: event("rag.retrieved", query, chunks, scores)
@@ -497,7 +497,7 @@ sequenceDiagram
 
 ## 11. Cost Tracking Flow
 
-AgentMesh automatically measures what every LLM call costs and accumulates it into a budget.
+Faultline automatically measures what every LLM call costs and accumulates it into a budget.
 
 ```mermaid
 flowchart TD
@@ -537,7 +537,7 @@ The moment an agent exceeds $0.50 total, the workflow raises `BudgetExceeded` an
 
 ## 12. Replay and Time-Travel Debugging
 
-This is one of AgentMesh's most powerful features. Because every prompt, response, tool call, and memory state is recorded, you can:
+This is one of Faultline's most powerful features. Because every prompt, response, tool call, and memory state is recorded, you can:
 
 1. **Replay** a past run without calling real LLMs (deterministic)
 2. **Fork** from any checkpoint and change the memory
@@ -570,21 +570,21 @@ flowchart TD
 
 ```bash
 # Safe replay — no API costs
-agentmesh replay abc123 --mode deterministic
+faultline replay abc123 --mode deterministic
 
 # Fork from a checkpoint and patch memory
-agentmesh checkpoints list abc123
-agentmesh checkpoints patch-memory ckpt_456 --set '{"draft": "shorter version"}'
+faultline checkpoints list abc123
+faultline checkpoints patch-memory ckpt_456 --set '{"draft": "shorter version"}'
 
 # Diagnose what went wrong
-agentmesh diagnose abc123
+faultline diagnose abc123
 ```
 
 ---
 
 ## 13. Dashboard Request-Response Flow
 
-This shows exactly what happens when you open the AgentMesh dashboard in your browser.
+This shows exactly what happens when you open the Faultline dashboard in your browser.
 
 ```mermaid
 sequenceDiagram
@@ -668,7 +668,7 @@ flowchart LR
 
 ## 14. Storage and Data Model
 
-AgentMesh stores everything in SQLite (default) or PostgreSQL. Here is the data model:
+Faultline stores everything in SQLite (default) or PostgreSQL. Here is the data model:
 
 ```mermaid
 erDiagram
@@ -768,7 +768,7 @@ workflow.run() called
       └─► UPDATE workflows (status=succeeded/failed)
 ```
 
-All of this happens automatically — you write `workflow.run()`, AgentMesh handles the rest.
+All of this happens automatically — you write `workflow.run()`, Faultline handles the rest.
 
 ---
 
@@ -785,13 +785,13 @@ flowchart LR
     A2 --> A3["Response Agent\n(writes customer reply)"]
     A3 --> R["'Your order ships tomorrow.\nTracking: UPS-789'"]
 
-    A1 -.->|"AgentMesh records"| DB[(Trace DB)]
+    A1 -.->|"Faultline records"| DB[(Trace DB)]
     A2 -.->|"every DB query"| DB
     A3 -.->|"every API call"| DB
     A3 -.->|"full cost + latency"| DB
 ```
 
-**What AgentMesh gives you:**
+**What Faultline gives you:**
 - Which step caused slow responses (latency by span)
 - What the DB query returned (tool call inspector)
 - How much each customer interaction costs (cost per trace)
@@ -808,7 +808,7 @@ sequenceDiagram
     participant R as Researcher
     participant W2 as Writer
     participant Rev as Reviewer
-    participant DB as AgentMesh DB
+    participant DB as Faultline DB
 
     U->>W: run("Write a report on AI trends")
 
@@ -827,7 +827,7 @@ sequenceDiagram
     W-->>U: Final report + trace_id
 
     Note over U,DB: Later — someone questions a fact
-    U->>DB: agentmesh replay trace_id
+    U->>DB: faultline replay trace_id
     DB-->>U: Exact prompt + sources used + model answer
 ```
 
@@ -854,7 +854,7 @@ flowchart TD
     style COM fill:#f59e0b,color:#fff
 ```
 
-**With AgentMesh:**
+**With Faultline:**
 - The `send_comment` tool requires `requires_approval=True` when security issues are critical
 - A human reviews the findings before the comment is posted
 - The entire decision trail is in the audit log
@@ -889,12 +889,12 @@ flowchart LR
 
 ## 16. Observing Agents Built with Any Framework
 
-Most teams already have an agent — built with the OpenAI Agents SDK, Pydantic AI, LangGraph, CrewAI, the Vercel AI SDK, or plain Python. They don't need to rewrite it. Almost all of these frameworks can emit **OpenTelemetry spans that follow the GenAI semantic conventions** (`gen_ai.operation.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, ...). AgentMesh receives those spans and turns them into the same traces the built-in runtime produces.
+Most teams already have an agent — built with the OpenAI Agents SDK, Pydantic AI, LangGraph, CrewAI, the Vercel AI SDK, or plain Python. They don't need to rewrite it. Almost all of these frameworks can emit **OpenTelemetry spans that follow the GenAI semantic conventions** (`gen_ai.operation.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, ...). Faultline receives those spans and turns them into the same traces the built-in runtime produces.
 
 ```mermaid
 sequenceDiagram
     participant App as Your agent
-    participant Exp as OTel exporter or AgentMesh SDK
+    participant Exp as OTel exporter or Faultline SDK
     participant RX as POST /v1/traces
     participant Map as Semantic mapping
     participant DB as SQLite or PostgreSQL
@@ -912,23 +912,23 @@ sequenceDiagram
 
 What happens along the way:
 
-1. **Three ways in.** An OpenTelemetry exporter pointed at `/v1/traces`; the AgentMesh Python SDK (`@agentmesh.observe`, `agentmesh.trace(...)`), which writes locally or sends OTLP, or the TypeScript SDK (`agentmesh-sdk`), which sends OTLP; or `instrument_openai()` / `instrument_anthropic()` (in either SDK), which record every client call.
+1. **Three ways in.** An OpenTelemetry exporter pointed at `/v1/traces`; the Faultline Python SDK (`@faultline.observe`, `faultline.trace(...)`), which writes locally or sends OTLP, or the TypeScript SDK (`agentmesh-sdk`), which sends OTLP; or `instrument_openai()` / `instrument_anthropic()` (in either SDK), which record every client call.
 2. **Classification.** Each span becomes a model call, tool call, agent step, retrieval, memory operation, or generic step based on its attributes. Aggregate wrapper spans are not counted twice.
 3. **Enrichment.** Token usage (including cache reads/writes and reasoning tokens) is priced per model; child spans inherit the nearest agent; session, user, and tags attach to the trace.
 4. **Out-of-order delivery.** Exporters send children before parents. The trace starts as `running` and is finalized when its root arrives — or its top-most span, if the true parent lives in another service. Re-sending a span is harmless.
-5. **Analysis.** `trace_insights` finds the first failing span and its path, identical tool calls, repeated prompts, context growth, cache hit rate, and self-time/cost hotspots — shown in the dashboard and available to coding agents through `agentmesh mcp`.
+5. **Analysis.** `trace_insights` finds the first failing span and its path, identical tool calls, repeated prompts, context growth, cache hit rate, and self-time/cost hotspots — shown in the dashboard and available to coding agents through `faultline mcp`.
 
 ```python
 # Plain Python, no framework
-import agentmesh
+import faultline
 
-agentmesh.init(service_name="support-bot")
-agentmesh.instrument_anthropic()
+faultline.init(service_name="support-bot")
+faultline.instrument_anthropic()
 
-@agentmesh.observe(kind="tool")
+@faultline.observe(kind="tool")
 def lookup_order(order_id: str) -> dict: ...
 
-with agentmesh.trace("support-turn", session_id="chat-42", user_id="u-7"):
+with faultline.trace("support-turn", session_id="chat-42", user_id="u-7"):
     ...
 ```
 
@@ -963,7 +963,7 @@ The server re-evaluates alert rules on a timer against the same tables the dashb
 
 ---
 
-## 17. What Makes AgentMesh Different
+## 17. What Makes Faultline Different
 
 ```mermaid
 flowchart LR
@@ -972,10 +972,10 @@ flowchart LR
         OT["OpenTelemetry frameworks"]
         SDK["Python SDK"]
         CL["OpenAI / Anthropic clients"]
-        RT["AgentMesh runtime"]
+        RT["Faultline runtime"]
     end
 
-    subgraph AM["AgentMesh (local)"]
+    subgraph AM["Faultline (local)"]
         direction TB
         STORE["Traces · sessions · scores · costs"]
         INS["Insights + replay"]
@@ -1035,13 +1035,13 @@ flowchart LR
 | **Embedding** | A numeric representation of text used for similarity comparisons |
 | **MockModelProvider** | A fake AI model that returns preset answers — used for testing |
 | **OTEL / OpenTelemetry** | An industry standard for traces and metrics that tools like Jaeger and Datadog understand |
-| **OTLP** | The OpenTelemetry wire protocol; AgentMesh receives it at `POST /v1/traces` |
+| **OTLP** | The OpenTelemetry wire protocol; Faultline receives it at `POST /v1/traces` |
 | **GenAI semantic conventions** | The standard OpenTelemetry attribute names for model calls, agents, and tools (`gen_ai.*`) |
 | **Session** | A group of traces from one conversation, identified by `session_id` / `gen_ai.conversation.id` |
 | **Score** | A number, boolean, or label attached to a trace — user feedback, an eval result, or a reviewer's verdict |
 | **Insight** | An automatic finding on a trace, such as the first failure, a tool-call loop, or context growth |
-| **MCP** | Model Context Protocol — how coding agents like Claude Code call AgentMesh's trace tools |
-| **SQLite** | A local file-based database — AgentMesh's default storage |
+| **MCP** | Model Context Protocol — how coding agents like Claude Code call Faultline's trace tools |
+| **SQLite** | A local file-based database — Faultline's default storage |
 | **Trace ID** | A unique ID for one workflow run — use it to find anything in the dashboard |
 | **Dashboard** | The local web UI that shows traces, costs, tools, memory, and replays |
 | **SSE** | Server-Sent Events — how the dashboard receives live updates from running workflows |
@@ -1052,8 +1052,9 @@ flowchart LR
 ## Quick Reference: Key Files
 
 ```
-AgentMesh/
-├── src/agentmesh/
+Faultline/
+├── src/faultline/         # Faultline public package and `faultline` CLI entry point
+├── src/agentmesh/         # Core engine and backward-compatible module layout
 │   ├── ingest.py          # Span ingestion — GenAI/OpenInference/Vercel attribute mapping into the store
 │   ├── otlp.py            # OTLP/HTTP JSON + protobuf decoding and encoding
 │   ├── sdk.py             # Tracing SDK — init, @observe, trace(), span(), score()
@@ -1089,4 +1090,4 @@ AgentMesh/
 
 ---
 
-*This document was written to be understandable to someone new to AI agent systems. If something is still unclear, please open a [GitHub Discussion](https://github.com/raghuece455/AgentMesh/discussions) — feedback improves this guide for everyone.*
+*This document was written to be understandable to someone new to AI agent systems. If something is still unclear, please open a [GitHub Discussion](https://github.com/ast-haaa/Faultline/discussions) — feedback improves this guide for everyone.*

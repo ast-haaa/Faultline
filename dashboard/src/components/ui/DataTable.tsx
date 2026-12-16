@@ -28,8 +28,7 @@ interface ColumnMeta {
 }
 
 /**
- * Dense, sortable table in the style of Linear and Datadog lists: hairline rows, sticky
- * header, hover and selection states. Columns sort when they define `sortValue`.
+ * Clean, sortable developer data table with comfortable row breathing room and accessible selection.
  */
 export function DataTable<T>({
   rows,
@@ -85,7 +84,7 @@ export function DataTable<T>({
     return <>{empty ?? <EmptyState title="No records" detail="Nothing matches the current filters." />}</>
   return (
     <div className={cn('min-w-0 overflow-auto', maxHeight, className)}>
-      <table className="w-full border-collapse text-left text-[13px]" style={{ minWidth }}>
+      <table className="w-full border-collapse text-left text-[14px]" style={{ minWidth }}>
         <thead className="sticky top-0 z-10 bg-surface">
           {table.getHeaderGroups().map(group => (
             <tr key={group.id}>
@@ -97,13 +96,13 @@ export function DataTable<T>({
                   <th
                     key={header.id}
                     style={{ width: meta?.width }}
-                    className={cn('h-9 border-b border-line px-3 text-[11.5px] font-medium whitespace-nowrap text-fg-subtle first:pl-4 last:pr-4', meta?.align === 'right' && 'text-right', meta?.align === 'center' && 'text-center')}
+                    className={cn('h-11 border-b border-line bg-surface-2/40 px-4 text-[12px] font-medium tracking-[0.04em] uppercase whitespace-nowrap text-fg-subtle first:pl-5 last:pr-5', meta?.align === 'right' && 'text-right', meta?.align === 'center' && 'text-center')}
                   >
                     {canSort
                       ? (
-                          <button className={cn('inline-flex items-center gap-1 hover:text-fg', sorted && 'text-fg')} onClick={header.column.getToggleSortingHandler()}>
+                          <button type="button" className={cn('inline-flex cursor-pointer items-center gap-1.5 uppercase hover:text-fg', sorted && 'text-fg')} onClick={header.column.getToggleSortingHandler()}>
                             {flexRender(header.column.columnDef.header, header.getContext())}
-                            {sorted === 'asc' ? <ArrowUp className="size-3" /> : sorted === 'desc' ? <ArrowDown className="size-3" /> : <ChevronsUpDown className="size-3 opacity-40" />}
+                            {sorted === 'asc' ? <ArrowUp className="size-3.5" /> : sorted === 'desc' ? <ArrowDown className="size-3.5" /> : <ChevronsUpDown className="size-3.5 opacity-45" />}
                           </button>
                         )
                       : flexRender(header.column.columnDef.header, header.getContext())}
@@ -122,9 +121,9 @@ export function DataTable<T>({
                 aria-selected={selected || undefined}
                 tabIndex={onRow ? 0 : undefined}
                 className={cn(
-                  'group border-b border-line last:border-b-0 transition-colors',
-                  onRow && 'cursor-pointer hover:bg-surface-2/70 focus-visible:bg-surface-2',
-                  selected && 'bg-accent-soft/60 hover:bg-accent-soft',
+                  'group border-b border-line/70 last:border-b-0 transition-colors duration-100',
+                  onRow && 'cursor-pointer hover:bg-surface-2/65 focus-visible:bg-surface-2 focus-visible:outline-none',
+                  selected && 'bg-surface-2 shadow-[inset_2px_0_0_var(--accent)] hover:bg-surface-2',
                   rowClassName?.(row.original),
                 )}
                 onClick={() => onRow?.(row.original)}
@@ -138,7 +137,7 @@ export function DataTable<T>({
                 {row.getVisibleCells().map(cell => {
                   const meta = cell.column.columnDef.meta as ColumnMeta | undefined
                   return (
-                    <td key={cell.id} className={cn('h-10 px-3 py-2 align-middle text-fg first:pl-4 last:pr-4', meta?.align === 'right' && 'tabular text-right', meta?.align === 'center' && 'text-center', meta?.className)}>
+                    <td key={cell.id} className={cn('min-h-13 px-4 py-3 align-middle text-fg first:pl-5 last:pr-5', meta?.align === 'right' && 'tabular text-right', meta?.align === 'center' && 'text-center', meta?.className)}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>
                   )

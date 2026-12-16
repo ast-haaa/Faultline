@@ -2,7 +2,7 @@
 
 A swarm is many agents working as one run: a planner fanning research out to dozens of workers, a crawler fleet, a debate between models, a coding agent that starts sub-agents. The agents usually run in different processes or machines, so each one produces its own trace. Trace by trace, the run is invisible.
 
-AgentMesh groups those traces into one swarm and shows it as a whole:
+Faultline groups those traces into one swarm and shows it as a whole:
 
 - **who started whom**: the spawn tree, across traces and processes;
 - **who talked to whom**: agent-to-agent messages and handoffs;
@@ -18,13 +18,13 @@ AgentMesh groups those traces into one swarm and shows it as a whole:
 ## Python SDK
 
 ```python
-import agentmesh
+import faultline
 
-agentmesh.init(service_name="research-swarm")
+faultline.init(service_name="research-swarm")
 
-with agentmesh.swarm("market research"):          # every span inside belongs to the swarm
-    with agentmesh.trace("orchestrator"):
-        planner()                                  # @agentmesh.observe(kind="agent")
+with faultline.swarm("market research"):          # every span inside belongs to the swarm
+    with faultline.trace("orchestrator"):
+        planner()                                  # @faultline.observe(kind="agent")
 ```
 
 Agents in the same process need nothing else: agent spans nested under other agent spans become the spawn tree.
@@ -35,27 +35,27 @@ Pass the swarm context with the task, and start the worker's work from it:
 
 ```python
 # planner (inside the swarm)
-context = agentmesh.swarm_context()               # JSON: swarm id and name, plus this trace and span
+context = faultline.swarm_context()               # JSON: swarm id and name, plus this trace and span
 queue.publish({"topic": topic, "context": context})
 
 # worker process
 task = queue.receive()
-with agentmesh.trace("research", spawned_by=task["context"]):
+with faultline.trace("research", spawned_by=task["context"]):
     researcher(task["topic"])
 ```
 
-`spawned_by` starts a new trace, joins the worker to the swarm, and links the trace to the planner's span (an OpenTelemetry span link with `agentmesh.link.type = spawned_by`), which is how the planner → researcher edge is drawn.
+`spawned_by` starts a new trace, joins the worker to the swarm, and links the trace to the planner's span (an OpenTelemetry span link with `faultline.link.type = spawned_by` / `agentmesh.link.type = spawned_by`), which is how the planner → researcher edge is drawn.
 
-For a worker launched with a whole process per swarm, set `AGENTMESH_SWARM_ID` (and optionally `AGENTMESH_SWARM_NAME`) in its environment instead: every trace the process starts joins that swarm.
+For a worker launched with a whole process per swarm, set `FAULTLINE_SWARM_ID` (and optionally `FAULTLINE_SWARM_NAME`) in its environment instead: every trace the process starts joins that swarm.
 
 ### Messages and handoffs
 
 ```python
-agentmesh.send_message("writer", {"topic": topic, "notes": notes})   # inside the sending agent
-agentmesh.handoff("reviewer", "Draft ready")
+faultline.send_message("writer", {"topic": topic, "notes": notes})   # inside the sending agent
+faultline.handoff("reviewer", "Draft ready")
 ```
 
-The recipient is matched by agent name; pass `to_context=` (the recipient's `swarm_context()`) when several agents share a name. Message content is recorded only when content capture is on (`AGENTMESH_CAPTURE_CONTENT`), and is truncated to 2,000 characters.
+The recipient is matched by agent name; pass `to_context=` (the recipient's `swarm_context()`) when several agents share a name. Message content is recorded only when content capture is on (`FAULTLINE_CAPTURE_CONTENT`), and is truncated to 2,000 characters.
 
 Run `python examples/agent_swarm.py` for an offline walkthrough.
 
@@ -67,10 +67,10 @@ Swarms need no SDK. Send spans to `POST /v1/traces` with:
 
 | What | How |
 |---|---|
-| Swarm membership | `agentmesh.swarm.id` (and optionally `agentmesh.swarm.name`) as a **resource** attribute or on any span of the trace. `swarm.id` / `swarm.name` also work. |
+| Swarm membership | `faultline.swarm.id` (or legacy `agentmesh.swarm.id` / `swarm.id`) and optional `faultline.swarm.name` as a **resource** attribute or on any span of the trace |
 | Agent | an `invoke_agent` span with `gen_ai.agent.name`, as usual |
-| Started by | a span link from the worker's span to the span that started it, with link attribute `agentmesh.link.type = spawned_by`. A trace whose span links to a trace already in a swarm joins that swarm, so workers only need the link. |
-| Message / handoff | a span event named `agentmesh.agent.message` with `agentmesh.message.to`, optionally `agentmesh.message.kind` (`message` or `handoff`), `agentmesh.message.content`, and `agentmesh.message.to_trace_id` / `to_span_id` |
+| Started by | a span link from the worker's span to the span that started it, with link attribute `faultline.link.type = spawned_by` (or `agentmesh.link.type`). A trace whose span links to a trace already in a swarm joins that swarm, so workers only need the link. |
+| Message / handoff | a span event named `faultline.agent.message` (or `agentmesh.agent.message`) with `faultline.message.to`, optionally `faultline.message.kind` (`message` or `handoff`), `faultline.message.content`, and `faultline.message.to_trace_id` / `to_span_id` |
 
 ```python
 from opentelemetry import trace
@@ -79,9 +79,9 @@ from opentelemetry.trace import Link
 tracer = trace.get_tracer("worker")
 parent = trace.SpanContext(trace_id=int(task["trace_id"], 16), span_id=int(task["span_id"], 16), is_remote=True)
 
-with tracer.start_as_current_span("research", links=[Link(parent, {"agentmesh.link.type": "spawned_by"})]):
+with tracer.start_as_current_span("research", links=[Link(parent, {"faultline.link.type": "spawned_by"})]):
     with tracer.start_as_current_span("invoke_agent researcher", attributes={"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "researcher"}) as span:
-        span.add_event("agentmesh.agent.message", {"agentmesh.message.to": "writer"})
+        span.add_event("faultline.agent.message", {"faultline.message.to": "writer"})
 ```
 
 ---
@@ -94,7 +94,7 @@ with tracer.start_as_current_span("research", links=[Link(parent, {"agentmesh.li
 - **Depth** counts agents started by agents; **fan-out** is how many agents one agent started.
 - **Status**: a swarm is running while any of its traces runs; otherwise it takes the outcome of the traces that started it (not spawned by another trace). A worker that failed does not fail a swarm that recovered from it; failed agents are counted separately.
 - The graph is computed when a swarm is opened, from what has been stored so far, so spans may arrive in any order. Up to 200,000 spans per swarm are analyzed; larger swarms show a notice.
-- Retention follows traces: `agentmesh traces prune` removes a pruned trace's swarm membership, links, and messages, and a swarm with no traces left disappears.
+- Retention follows traces: `faultline traces prune` removes a pruned trace's swarm membership, links, and messages, and a swarm with no traces left disappears.
 
 ---
 
@@ -119,7 +119,7 @@ A trace that belongs to a swarm links to it from the trace header.
 
 ## Stopping a swarm
 
-**Stop swarm** on the dashboard, `agentmesh halt create --swarm <swarm_id>`, or `POST /api/halts` with `{"scope": "swarm", "value": "<swarm_id>"}` stops every agent in the swarm at its next tool call, LLM call, or agent start, in every process that traces with the Python SDK, until the halt is released on the Guardrails page.
+**Stop swarm** on the dashboard, `faultline halt create --swarm <swarm_id>`, or `POST /api/halts` with `{"scope": "swarm", "value": "<swarm_id>"}` stops every agent in the swarm at its next tool call, LLM call, or agent start, in every process that traces with the Python SDK, until the halt is released on the Guardrails page.
 
 A swarm can also stop itself. A policy's `swarm:` block limits the swarm as a whole — agents started, agents running at once, agents started per minute, spend, tokens, and how long it has run — counted across every process, because per-trace limits cannot see the rest of the swarm:
 
@@ -142,24 +142,24 @@ The server checks these every few seconds and halts a swarm that breaks one; the
 Limits stop a swarm. Alerts tell a person — in Slack, Discord, or any webhook — and they fire on the shapes of trouble a swarm gets into even when nothing is over a hard limit:
 
 ```bash
-agentmesh alerts add --name "swarm runaway"    --kind swarm_agents     --threshold 500 --swarm "research-*"
-agentmesh alerts add --name "spawn spike"      --kind swarm_spawn_rate --threshold 120
-agentmesh alerts add --name "swarm spend"      --kind swarm_cost       --threshold 50
-agentmesh alerts add --name "swarm failing"    --kind swarm_errors     --threshold 10
-agentmesh alerts add --name "agents in circles" --kind swarm_loop     --threshold 10
-agentmesh alerts add --name "unknown egress"   --kind new_destination  --threshold 1 --access-kind network
+faultline alerts add --name "swarm runaway"    --kind swarm_agents     --threshold 500 --swarm "research-*"
+faultline alerts add --name "spawn spike"      --kind swarm_spawn_rate --threshold 120
+faultline alerts add --name "swarm spend"      --kind swarm_cost       --threshold 50
+faultline alerts add --name "swarm failing"    --kind swarm_errors     --threshold 10
+faultline alerts add --name "agents in circles" --kind swarm_loop     --threshold 10
+faultline alerts add --name "unknown egress"   --kind new_destination  --threshold 1 --access-kind network
 ```
 
-`swarm_loop` fires only when two agents send work *both* ways — a coordinator messaging fifty workers is delegation, not a loop. `new_destination` fires for a host or store nothing in this AgentMesh had ever reached, which is how a swarm that wandered onto the open internet announces itself. Notifications link straight to the swarm. See [alerts.md](alerts.md#swarm-and-egress-anomalies).
+`swarm_loop` fires only when two agents send work *both* ways — a coordinator messaging fifty workers is delegation, not a loop. `new_destination` fires for a host or store nothing in this Faultline instance had ever reached, which is how a swarm that wandered onto the open internet announces itself. Notifications link straight to the swarm. See [alerts.md](alerts.md#swarm-and-egress-anomalies).
 
 ---
 
 ## CLI, API, and MCP
 
 ```bash
-agentmesh swarms list [--query research] [--limit 20]
-agentmesh swarms show <swarm_id> [--full]      # summary, roles, insights; --full adds every agent, edge, and message
-agentmesh swarms check [--no-enforce]         # evaluate swarm limits once (the server also does this on a schedule)
+faultline swarms list [--query research] [--limit 20]
+faultline swarms show <swarm_id> [--full]      # summary, roles, insights; --full adds every agent, edge, and message
+faultline swarms check [--no-enforce]         # evaluate swarm limits once (the server also does this on a schedule)
 ```
 
 | Method | Path | Description |

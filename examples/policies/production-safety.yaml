@@ -1,7 +1,7 @@
 # Guardrails for a customer-support agent swarm. See docs/guardrails.md.
 #
-#   agentmesh policy simulate examples/policies/production-safety.yaml --hours 24
-#   agentmesh policy apply examples/policies/production-safety.yaml
+#   faultline policy simulate examples/policies/production-safety.yaml --hours 24
+#   faultline policy apply examples/policies/production-safety.yaml
 
 name: production-safety
 description: Stop loops and runaway spend; destructive and money-moving tools need a person.

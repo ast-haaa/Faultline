@@ -6,12 +6,12 @@ export type Tone = 'neutral' | 'success' | 'danger' | 'warning' | 'info' | 'acce
 
 const soft: Record<Tone, string> = {
   neutral: 'bg-surface-2 text-fg-muted border-line',
-  success: 'bg-success-soft text-success-text border-transparent',
-  danger: 'bg-danger-soft text-danger-text border-transparent',
-  warning: 'bg-warning-soft text-warning-text border-transparent',
-  info: 'bg-info-soft text-info-text border-transparent',
-  accent: 'bg-accent-soft text-accent-text border-transparent',
-  violet: 'bg-violet-soft text-violet-text border-transparent',
+  success: 'bg-success-soft text-success-text border-success/20',
+  danger: 'bg-danger-soft text-danger-text border-danger/20',
+  warning: 'bg-warning-soft text-warning-text border-warning/20',
+  info: 'bg-info-soft text-info-text border-line/60',
+  accent: 'bg-accent-soft text-accent-text border-line',
+  violet: 'bg-violet-soft text-violet-text border-line/60',
 }
 
 const dots: Record<Tone, string> = {
@@ -24,19 +24,32 @@ const dots: Record<Tone, string> = {
   violet: 'bg-violet',
 }
 
-export function Badge({ children, tone = 'neutral', outline = false, dot = false, className, title }: { children: ReactNode; tone?: Tone; outline?: boolean; dot?: boolean; className?: string; title?: string }) {
+export function Badge({
+  children,
+  tone = 'neutral',
+  outline = false,
+  dot = false,
+  className,
+  title,
+}: {
+  children: ReactNode
+  tone?: Tone
+  outline?: boolean
+  dot?: boolean
+  className?: string
+  title?: string
+}) {
   return (
     <span
       title={title}
       className={cn(
-        'inline-flex h-5 max-w-full items-center gap-1 rounded-md border px-1.5 text-[11.5px] font-medium whitespace-nowrap [&_svg]:size-3 [&_svg]:shrink-0',
+        'inline-flex h-6 max-w-full items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium whitespace-nowrap [&_svg]:size-3.5 [&_svg]:shrink-0',
         outline ? 'border-line bg-transparent text-fg-muted' : soft[tone],
         className,
       )}
     >
       {dot && <span className={cn('size-1.5 shrink-0 rounded-full', dots[tone])} />}
-      {/* Preflight makes svg display:block, which would break the line inside the truncating span. */}
-      <span className="flex min-w-0 items-center gap-1 truncate [&_svg]:inline-block">{children}</span>
+      <span className="flex min-w-0 items-center gap-1.5 truncate [&_svg]:inline-block">{children}</span>
     </span>
   )
 }
@@ -59,7 +72,7 @@ export function statusTone(status: string | null | undefined): Tone {
 const STATUS_LABELS: Record<string, string> = {
   succeeded: 'Success',
   completed: 'Completed',
-  failed: 'Error',
+  failed: 'Failed',
   running: 'Running',
   waiting_approval: 'Awaiting approval',
   healthy: 'Healthy',
@@ -72,23 +85,23 @@ export function StatusBadge({ status, label }: { status: string | null | undefin
   const value = status || 'unknown'
   const tone = statusTone(value)
   const icon = tone === 'success'
-    ? <CheckCircle2 />
+    ? <CheckCircle2 strokeWidth={1.75} />
     : tone === 'danger'
-      ? <XCircle />
+      ? <XCircle strokeWidth={1.75} />
       : tone === 'info'
-        ? <Loader2 className="animate-spin" />
+        ? <Loader2 className="animate-spin" strokeWidth={1.75} />
         : tone === 'warning'
-          ? <PauseCircle />
-          : value === 'planned' ? <CircleDashed /> : <Clock />
+          ? <PauseCircle strokeWidth={1.75} />
+          : value === 'planned' ? <CircleDashed strokeWidth={1.75} /> : <Clock strokeWidth={1.75} />
   return <Badge tone={tone}>{icon}{label ?? STATUS_LABELS[value] ?? value.replaceAll('_', ' ')}</Badge>
 }
 
 export function StatusDot({ status, pulse = false, className }: { status: string | null | undefined; pulse?: boolean; className?: string }) {
   const tone = statusTone(status)
   return (
-    <span className={cn('relative inline-flex size-2 shrink-0', className)}>
+    <span className={cn('relative inline-flex size-2.5 shrink-0', className)}>
       {pulse && <span className={cn('absolute inset-0 rounded-full opacity-60 animate-live', dots[tone])} />}
-      <span className={cn('relative inline-flex size-2 rounded-full', dots[tone])} />
+      <span className={cn('relative inline-flex size-2.5 rounded-full', dots[tone])} />
     </span>
   )
 }

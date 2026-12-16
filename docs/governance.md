@@ -1,6 +1,6 @@
 # Governance
 
-Governance in AgentMesh is the set of controls that let you understand, audit, and limit what agents are allowed to do — especially in production environments.
+Governance in Faultline is the set of controls that let you understand, audit, and limit what agents are allowed to do — especially in production environments.
 
 ---
 
@@ -11,7 +11,7 @@ Governance in AgentMesh is the set of controls that let you understand, audit, a
 Every tool declares the minimum permission level required to call it. Agents only receive the permissions you explicitly grant them — any attempt to call a tool above their permission level is blocked and recorded.
 
 ```python
-from agentmesh import Agent, PermissionLevel, tool
+from faultline import Agent, PermissionLevel, tool
 
 @tool("delete_records", "Delete DB records.", {"table": "string"},
       permission=PermissionLevel.SENSITIVE)
@@ -71,8 +71,8 @@ Every significant action writes a permanent audit event to the trace. These even
 Query audit events via the CLI or API:
 
 ```bash
-agentmesh traces show <trace_id>          # includes all audit events
-agentmesh traces export <trace_id>        # full event log as JSON
+faultline traces show <trace_id>          # includes all audit events
+faultline traces export <trace_id>        # full event log as JSON
 ```
 
 ---

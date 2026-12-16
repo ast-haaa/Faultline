@@ -1,6 +1,6 @@
 # MCP server: let your coding agent debug your agents
 
-AgentMesh ships a [Model Context Protocol](https://modelcontextprotocol.io) server so Claude Code,
+Faultline ships a [Model Context Protocol](https://modelcontextprotocol.io) server so Claude Code,
 Cursor, VS Code, or any MCP client can read your traces directly:
 
 > "Why did the last support-bot run fail?"
@@ -10,7 +10,7 @@ Cursor, VS Code, or any MCP client can read your traces directly:
 It runs locally over stdio, reads the same database as the dashboard, and needs no extra packages.
 
 ```bash
-agentmesh mcp --db /absolute/path/to/.agentmesh/agentmesh.db
+faultline mcp --db /absolute/path/to/.faultline/faultline.db
 ```
 
 ## Setup
@@ -18,7 +18,7 @@ agentmesh mcp --db /absolute/path/to/.agentmesh/agentmesh.db
 **Claude Code**
 
 ```bash
-claude mcp add agentmesh -- agentmesh mcp --db /absolute/path/to/.agentmesh/agentmesh.db
+claude mcp add faultline -- faultline mcp --db /absolute/path/to/.faultline/faultline.db
 ```
 
 **Cursor / VS Code / other clients** (JSON config)
@@ -26,17 +26,17 @@ claude mcp add agentmesh -- agentmesh mcp --db /absolute/path/to/.agentmesh/agen
 ```json
 {
   "mcpServers": {
-    "agentmesh": {
-      "command": "agentmesh",
-      "args": ["mcp", "--db", "/absolute/path/to/.agentmesh/agentmesh.db"]
+    "faultline": {
+      "command": "faultline",
+      "args": ["mcp", "--db", "/absolute/path/to/.faultline/faultline.db"]
     }
   }
 }
 ```
 
-If `agentmesh` is installed in a virtual environment, use the full path to that environment's
-`agentmesh` executable (or `python -m agentmesh.cli`). You can also set `AGENTMESH_DB_URL`
-instead of passing `--db`.
+If `faultline` is installed in a virtual environment, use the full path to that environment's
+`faultline` executable (or `python -m faultline.cli`). You can also set `FAULTLINE_DB_URL`
+(or `AGENTMESH_DB_URL`) instead of passing `--db`.
 
 ## Tools
 

@@ -4,7 +4,7 @@
  * The trace list and TraceView are the default tab; others surface existing pages under sub-tabs.
  */
 import { Database, MessagesSquare, Waypoints, Wrench, Code2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Tabs } from '../components/ui/Tabs'
 import { MemoryRagPage } from './MemoryRagPage'
 import { PromptsPage } from './PromptsPage'
@@ -120,6 +120,11 @@ export function TracesHub({
 }) {
   const [tab, setTab] = useState<TabId>(initialTab ?? 'traces')
 
+  useEffect(() => {
+    if (initialTab)
+      setTab(initialTab)
+  }, [initialTab])
+
   // If a trace is open, bypass tabs and show TraceView directly
   const selectedTraceId = traceDetail?.trace?.trace_id
   const traceOpen = Boolean(selectedTraceId) && tab === 'traces'
@@ -134,45 +139,45 @@ export function TracesHub({
 
   return (
     <div className="flex min-w-0 flex-col gap-0">
-      <Tabs value={tab} onChange={handleTabChange} items={TAB_ITEMS} className="mb-5" />
+      <Tabs value={tab} onChange={handleTabChange} items={TAB_ITEMS} className="mb-6" />
       {tab === 'traces' && traceOpen
         ? (
-            <TraceView
-              detail={traceDetail}
-              loading={traceLoading}
-              selectedSpan={selectedSpan}
-              candidates={allTraces}
-              position={traceIndex >= 0 ? { index: traceIndex, total: allTraces.length } : null}
-              onSelectSpan={onSelectSpan}
-              onClose={onClose}
-              onPrev={onPrev}
-              onNext={onNext}
-              onExport={onExport}
-              onReplay={onReplay}
-              onOpenTrace={onOpenTrace}
-              onValidate={onValidate}
-              onOpenSession={onOpenSession}
-              onOpenSwarm={onOpenSwarm}
-              onNotify={onNotify}
-            />
-          )
+          <TraceView
+            detail={traceDetail}
+            loading={traceLoading}
+            selectedSpan={selectedSpan}
+            candidates={allTraces}
+            position={traceIndex >= 0 ? { index: traceIndex, total: allTraces.length } : null}
+            onSelectSpan={onSelectSpan}
+            onClose={onClose}
+            onPrev={onPrev}
+            onNext={onNext}
+            onExport={onExport}
+            onReplay={onReplay}
+            onOpenTrace={onOpenTrace}
+            onValidate={onValidate}
+            onOpenSession={onOpenSession}
+            onOpenSwarm={onOpenSwarm}
+            onNotify={onNotify}
+          />
+        )
         : tab === 'traces'
           ? (
-              <TracesPage
-                loading={loading}
-                traces={traces}
-                hasMore={hasMore}
-                loadingMore={loadingMore}
-                onLoadMore={onLoadMore}
-                filters={filters}
-                onFilters={onFilters}
-                workflows={workflows}
-                providers={providers}
-                models={models}
-                range={range}
-                onOpen={onOpen}
-              />
-            )
+            <TracesPage
+              loading={loading}
+              traces={traces}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={onLoadMore}
+              filters={filters}
+              onFilters={onFilters}
+              workflows={workflows}
+              providers={providers}
+              models={models}
+              range={range}
+              onOpen={onOpen}
+            />
+          )
           : tab === 'sessions'
             ? <SessionsPage key={initialSessionId} sessions={sessions} initialSessionId={initialSessionId} onTraceSelect={onTraceSelect} />
             : tab === 'tools'

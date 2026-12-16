@@ -29,7 +29,6 @@ limits for instant, in-process caps and swarm limits for the total.
 from __future__ import annotations
 
 import logging
-import os
 import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
@@ -37,6 +36,8 @@ from typing import Any
 
 from agentmesh.policy import SWARM_LIMITS, Policy, glob_match
 from agentmesh.policy_store import create_halt, decision_exists, enabled_policies, list_halts, save_decision
+from agentmesh.protocols import SupportsKnownWorkspaces, SupportsSwarmLimitScheduling, SupportsWorkspaceScope
+from agentmesh.tenant import current_workspace_id
 from agentmesh.types import JsonObject, utc_now
 
 logger = logging.getLogger("agentmesh.swarm_limits")
@@ -51,14 +52,15 @@ COUNT_LIMITS = {"max_agents", "max_concurrent_agents", "max_spawn_rate_per_minut
 
 def swarm_usage(conn: sqlite3.Connection, swarm_ids: list[str] | None = None, now: datetime | None = None) -> dict[str, JsonObject]:
     """What each swarm has used so far: agents, concurrency, spawn rate, spend, tokens, and age."""
+    ws = current_workspace_id()
     moment = now or datetime.now(UTC)
     minute_ago = (moment - timedelta(minutes=1)).isoformat()
-    where, params = "", []
+    where, params = "where st.workspace_id = ?", [ws]
     if swarm_ids is not None:
         if not swarm_ids:
             return {}
-        where = f"where st.swarm_id in ({', '.join('?' for _ in swarm_ids)})"
-        params = list(swarm_ids)
+        where = f"where st.workspace_id = ? and st.swarm_id in ({', '.join('?' for _ in swarm_ids)})"
+        params.extend(swarm_ids)
     rows = conn.execute(
         f"""
         select st.swarm_id,
@@ -69,7 +71,7 @@ def swarm_usage(conn: sqlite3.Connection, swarm_ids: list[str] | None = None, no
           sum(sp.total_tokens) as tokens,
           min(sp.started_at) as started_at,
           max(coalesce(sp.ended_at, sp.started_at)) as last_activity
-        from swarm_traces st join spans sp on sp.trace_id = st.trace_id
+        from swarm_traces st join spans sp on sp.workspace_id = st.workspace_id and sp.trace_id = st.trace_id
         {where}
         group by st.swarm_id
         """,
@@ -95,11 +97,11 @@ def swarm_usage(conn: sqlite3.Connection, swarm_ids: list[str] | None = None, no
     for row in conn.execute(
         f"""
         select st.swarm_id, sum(case when wr.status = 'running' then 1 else 0 end) as running_traces
-        from swarm_traces st join workflow_runs wr on wr.trace_id = st.trace_id
-        where st.swarm_id in ({marks})
+        from swarm_traces st join workflow_runs wr on wr.workspace_id = st.workspace_id and wr.trace_id = st.trace_id
+        where st.workspace_id = ? and st.swarm_id in ({marks})
         group by st.swarm_id
         """,
-        list(usage),
+        [ws, *list(usage)],
     ).fetchall():
         usage[row["swarm_id"]]["running_traces"] = int(row["running_traces"] or 0)
     for entry in usage.values():
@@ -149,6 +151,7 @@ def check_swarm_limits(conn: sqlite3.Connection, now: datetime | None = None, en
 
     With ``enforce=False`` nothing is written: it reports what a real check would do.
     """
+    ws = current_workspace_id()
     moment = now or datetime.now(UTC)
     policies = [policy for policy in enabled_policies(conn) if policy.swarm_limits]
     if not policies:
@@ -162,12 +165,12 @@ def check_swarm_limits(conn: sqlite3.Connection, now: datetime | None = None, en
             f"""
             select s.swarm_id, s.name, s.service_name, s.environment, s.last_seen_at
             from {SWARM_ROLLUP} s
-            where s.last_seen_at >= ? or exists (
-              select 1 from swarm_traces st join workflow_runs wr on wr.trace_id = st.trace_id
-              where st.swarm_id = s.swarm_id and wr.status = 'running'
-            )
+            where s.workspace_id = ? and (s.last_seen_at >= ? or exists (
+              select 1 from swarm_traces st join workflow_runs wr on wr.workspace_id = st.workspace_id and wr.trace_id = st.trace_id
+              where st.workspace_id = s.workspace_id and st.swarm_id = s.swarm_id and wr.status = 'running'
+            ))
             """,
-            (cutoff,),
+            (ws, cutoff),
         ).fetchall()
     ]
     if not swarms:
@@ -264,7 +267,7 @@ def _timestamp(value: Any) -> datetime | None:
 class SwarmLimitScheduler:
     """Background thread that evaluates swarm limits every ``interval`` seconds."""
 
-    def __init__(self, store: Any, interval: float) -> None:
+    def __init__(self, store: SupportsSwarmLimitScheduling, interval: float) -> None:
         self.store = store
         self.interval = interval
         self._stop = threading.Event()
@@ -285,15 +288,20 @@ class SwarmLimitScheduler:
     def _run(self) -> None:
         while not self._stop.wait(self.interval):
             try:
-                for breach in self.store.check_swarm_limits():
-                    if breach["halted"]:
-                        logger.warning("Halted swarm %s: %s", breach["swarm_id"], breach["reason"])
+                if isinstance(self.store, SupportsKnownWorkspaces) and isinstance(self.store, SupportsWorkspaceScope):
+                    for ws_id in self.store.list_known_workspaces():
+                        for breach in self.store.for_workspace(ws_id).check_swarm_limits():
+                            if breach["halted"]:
+                                logger.warning("Halted swarm %s (ws=%s): %s", breach["swarm_id"], ws_id, breach["reason"])
+                else:
+                    for breach in self.store.check_swarm_limits():
+                        if breach["halted"]:
+                            logger.warning("Halted swarm %s: %s", breach["swarm_id"], breach["reason"])
             except Exception:
                 logger.exception("swarm limit check failed")
 
 
 def scheduler_interval() -> float:
-    try:
-        return float(os.getenv("AGENTMESH_SWARM_LIMIT_INTERVAL_SECONDS", str(DEFAULT_INTERVAL_SECONDS)))
-    except ValueError:
-        return DEFAULT_INTERVAL_SECONDS
+    from agentmesh.settings import env_float
+
+    return env_float("FAULTLINE_SWARM_LIMIT_INTERVAL_SECONDS", "AGENTMESH_SWARM_LIMIT_INTERVAL_SECONDS", float(DEFAULT_INTERVAL_SECONDS))

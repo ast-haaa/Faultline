@@ -1,13 +1,13 @@
 # Agents
 
-An agent is the basic building block of an AgentMesh workflow. It combines a role, instructions, a model provider, optional tools, and a permission set.
+An agent is the basic building block of a Faultline workflow. It combines a role, instructions, a model provider, optional tools, and a permission set.
 
 ---
 
 ## Creating an Agent
 
 ```python
-from agentmesh import Agent, OpenAICompatibleProvider, ToolRegistry, PermissionLevel
+from faultline import Agent, OpenAICompatibleProvider, ToolRegistry, PermissionLevel
 import os
 
 agent = Agent(
@@ -33,7 +33,7 @@ agent = Agent(
 `MockModelProvider` returns preset responses without calling any API. Use it for all tests and CI pipelines — no API keys needed.
 
 ```python
-from agentmesh import Agent, MockModelProvider
+from faultline import Agent, MockModelProvider
 
 agent = Agent(
     name="tester",
@@ -89,7 +89,7 @@ These events appear in the span tree, waterfall timeline, and agent detail page 
 Agents are registered once and referenced by name in each step.
 
 ```python
-from agentmesh import Agent, MockModelProvider, Workflow
+from faultline import Agent, MockModelProvider, Workflow
 
 provider = MockModelProvider(["Research done.", "Article written.", "Approved."])
 

@@ -1,21 +1,24 @@
 cff-version: 1.2.0
-message: "If you use AgentMesh in your research or projects, please cite it as below."
+message: "If you use Faultline in your research or projects, please cite it as below."
 type: software
-title: "AgentMesh"
-abstract: "Open-source observability, traceability, replay, and cost intelligence platform for production multi-agent AI systems."
+title: "Faultline"
+abstract: "Open-source observability, failure intelligence, replay, guardrails, and cost intelligence platform for production AI agents and swarms. Upstream core based on AgentMesh."
 authors:
+  - name: "Faultline Contributors"
   - name: "AgentMesh Contributors"
-repository-code: "https://github.com/raghuece455/AgentMesh"
-url: "https://github.com/raghuece455/AgentMesh"
+repository-code: "https://github.com/ast-haaa/Faultline"
+url: "https://github.com/ast-haaa/Faultline"
 license: MIT
 version: "0.5.0"
 date-released: "2026-09-15"
 keywords:
+  - faultline
   - multi-agent
   - observability
   - traceability
   - LLM
   - artificial intelligence
   - workflow orchestration
+  - guardrails
   - replay
   - cost tracking

@@ -8,7 +8,7 @@ import { Callout, Card, EmptyState, PageHeader, Skeleton } from '../components/u
 import { CodeBlock } from '../components/ui/Code'
 import { DataTable } from '../components/ui/DataTable'
 import { SearchInput } from '../components/ui/Field'
-import { StatStrip } from '../components/ui/Stat'
+import { StatCard } from '../components/ui/Stat'
 import { Segmented } from '../components/ui/Tabs'
 import { cn } from '../lib/utils'
 import type { AccessDestination, AccessRecord } from '../types'
@@ -96,21 +96,15 @@ export function AccessPage({
     errors: sum.errors + item.errors,
   }), { hosts: 0, resources: 0, fresh: 0, errors: 0 }), [destinations])
 
-  const statItems: Array<{ label: string; value: React.ReactNode; tone?: 'danger' | 'success' | 'warning' }> = [
-    { label: 'Hosts reached', value: formatNumber(totals.hosts) },
-    { label: 'Data resources', value: formatNumber(totals.resources) },
-    { label: 'New in range', value: hours ? formatNumber(totals.fresh) : '-', tone: totals.fresh ? 'warning' : undefined },
-    { label: 'Failed accesses', value: formatNumber(totals.errors), tone: totals.errors ? 'danger' : undefined },
-  ]
-
   return (
-    <>
+    <div className="flex flex-col gap-6 animate-fade-in">
       <PageHeader
         title="Access"
-        description="Monitor every network host, database, file, memory store, and retrieval service your agents interact with."
+        description="Inventory of every external host, database, file path, memory store, and retrieval backend reached by agents."
         actions={(
           <Button
             variant="secondary"
+            size="sm"
             icon={<Code />}
             onClick={() => setShowIntegrationGuide(prev => !prev)}
           >
@@ -121,19 +115,21 @@ export function AccessPage({
 
       {error && <Callout tone="danger" title="Could not load access records">{error}</Callout>}
 
-      {/* Expandable SDK Integration Guide */}
       {showIntegrationGuide && (
-        <Card className="mb-4" title="SDK Access Recording" flush>
-          <div className="p-3">
-            <CodeBlock code={SETUP_SNIPPET} language="python" />
-          </div>
+        <Card title="SDK Access Recording" icon={<Code />}>
+          <CodeBlock code={SETUP_SNIPPET} language="python" />
         </Card>
       )}
 
-      {/* Compact Horizontal Summary Strip */}
-      <StatStrip items={statItems} className="mb-4" />
+      {/* Individual Spacious KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Hosts Reached" icon={<Globe />} value={formatNumber(totals.hosts)} sub="Outbound network domains" />
+        <StatCard label="Data Resources" icon={<Database />} value={formatNumber(totals.resources)} sub="Databases, files, stores" />
+        <StatCard label="New in Window" icon={<Sparkles />} value={hours ? formatNumber(totals.fresh) : '-'} tone={totals.fresh ? 'warning' : 'neutral'} sub="First seen recently" />
+        <StatCard label="Failed Accesses" icon={<AlertTriangle />} value={formatNumber(totals.errors)} tone={totals.errors ? 'danger' : 'neutral'} sub="Errors across endpoints" />
+      </div>
 
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(340px,440px)]">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,460px)]">
         <Card
           flush
           title="Destinations and resources"
@@ -274,6 +270,6 @@ export function AccessPage({
               )}
         </div>
       </div>
-    </>
+    </div>
   )
 }

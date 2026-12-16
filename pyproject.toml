@@ -3,14 +3,17 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agentmesh-ai"
+name = "faultline-ai"
 version = "0.5.0"
-description = "Open-source, self-hosted observability for AI agents: OTLP ingestion, tracing SDK, sessions, cost analytics, datasets and LLM-as-judge experiments, alerts, replay, and an MCP server. SQLite or PostgreSQL."
+description = "Faultline — Open-source, self-hosted observability, failure intelligence, and runtime governance for AI agents: OTLP ingestion, tracing SDK, sessions, cost analytics, datasets and LLM-as-judge experiments, alerts, guardrails, replay, and an MCP server. SQLite or PostgreSQL."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "AgentMesh Contributors" }]
-keywords = ["agents", "llm", "multi-agent", "observability", "traceability", "opentelemetry", "genai-semantic-conventions", "otlp", "mcp", "llmops", "replay", "cost-tracking", "evals", "llm-as-judge", "experiments", "alerting", "postgresql"]
+authors = [
+  { name = "Faultline Contributors" },
+  { name = "AgentMesh Contributors" },
+]
+keywords = ["faultline", "agents", "llm", "multi-agent", "observability", "traceability", "opentelemetry", "genai-semantic-conventions", "otlp", "mcp", "llmops", "replay", "cost-tracking", "evals", "llm-as-judge", "experiments", "alerting", "guardrails", "postgresql"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
@@ -34,11 +37,12 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/raghuece455/AgentMesh"
-Repository = "https://github.com/raghuece455/AgentMesh"
-Documentation = "https://github.com/raghuece455/AgentMesh/tree/main/docs"
-"Bug Tracker" = "https://github.com/raghuece455/AgentMesh/issues"
-Changelog = "https://github.com/raghuece455/AgentMesh/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/ast-haaa/Faultline"
+Repository = "https://github.com/ast-haaa/Faultline"
+Documentation = "https://github.com/ast-haaa/Faultline/tree/main/docs"
+"Bug Tracker" = "https://github.com/ast-haaa/Faultline/issues"
+Changelog = "https://github.com/ast-haaa/Faultline/blob/main/CHANGELOG.md"
+Upstream = "https://github.com/raghuece455/AgentMesh"
 
 [project.optional-dependencies]
 dev = [
@@ -114,8 +118,8 @@ dev = [
 ]
 
 [project.scripts]
+faultline = "faultline.cli:main"
 agentmesh = "agentmesh.cli:main"
-faultline = "agentmesh.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

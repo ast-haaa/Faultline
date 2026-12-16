@@ -33,7 +33,7 @@ import { CodeBlock, CopyableId } from '../components/ui/Code'
 import { DataTable } from '../components/ui/DataTable'
 import { SearchInput, TextField } from '../components/ui/Field'
 import { Drawer, Toast } from '../components/ui/Overlay'
-import { StatStrip } from '../components/ui/Stat'
+import { StatCard, StatStrip } from '../components/ui/Stat'
 import { Segmented, Tabs } from '../components/ui/Tabs'
 import { cn } from '../lib/utils'
 import type { SwarmDetail, SwarmLimit, SwarmNode, SwarmSummaryRow } from '../types'
@@ -150,62 +150,53 @@ function SwarmList({
   )
 
   return (
-    <>
+    <div className="flex flex-col gap-6 animate-fade-in">
       <PageHeader
         title="Swarms"
         description="Multi-agent coordination across processes: hierarchy, message passing, handoffs, failure propagation, and aggregated LLM cost."
       />
       {error && <Callout tone="danger" title="Could not load swarms">{error}</Callout>}
 
-      {/* Compact horizontal summary metrics strip */}
-      <div className="mb-4">
-        <StatStrip
-          items={[
-            { label: 'Swarms', value: rows ? formatNumber(rows.length) : '-' },
-            {
-              label: 'Active now',
-              value: formatNumber(totals.running),
-            },
-            { label: 'Total agents', value: formatNumber(totals.agents) },
-            {
-              label: 'Failed agents',
-              value: formatNumber(totals.failed),
-              tone: totals.failed ? 'danger' : undefined,
-            },
-            {
-              label: 'Aggregated spend',
-              value: totals.cost ? formatMoney(totals.cost) : '-',
-            },
-          ]}
+      {/* Individual Spacious KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <StatCard label="Swarms" icon={<Network />} value={rows ? formatNumber(rows.length) : '-'} sub="Recorded orchestrations" />
+        <StatCard label="Active Now" icon={<Play />} value={formatNumber(totals.running)} sub="Currently running" />
+        <StatCard label="Total Agents" icon={<Users />} value={formatNumber(totals.agents)} sub="Participants across swarms" />
+        <StatCard
+          label="Failed Agents"
+          icon={<AlertTriangle />}
+          value={formatNumber(totals.failed)}
+          tone={totals.failed ? 'danger' : 'neutral'}
+          sub="Agents with errors"
         />
+        <StatCard label="Aggregated Spend" icon={<CircleDollarSign />} value={totals.cost ? formatMoney(totals.cost) : '-'} sub="Combined LLM usage" />
       </div>
 
       {/* Expandable SDK Integration Guide */}
       {showGuide && (
-        <div className="mb-4 overflow-hidden rounded-xl border border-line bg-surface p-4 transition-all">
-          <div className="mb-3 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Code2 className="size-4 text-fg" />
-              <h3 className="text-sm font-semibold text-fg">Faultline Swarm SDK Integration</h3>
-            </div>
+        <Card
+          title="Faultline Swarm SDK Integration"
+          icon={<Code2 />}
+          actions={(
             <Button size="sm" variant="ghost" onClick={() => setShowGuide(false)}>
               Close
             </Button>
-          </div>
-          <p className="mb-3 text-xs text-fg-muted">
+          )}
+        >
+          <p className="mb-3.5 text-[14px] text-fg-muted">
             Wrap multi-agent workflows in a swarm context. OpenTelemetry spans can also set the
-            <code className="mx-1 rounded bg-surface-2 px-1 py-0.5 font-mono text-[11px] text-fg">faultline.swarm.id</code>
+            <code className="mx-1.5 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[12.5px] text-fg">faultline.swarm.id</code>
             resource attribute.
           </p>
           <CodeBlock code={SETUP} language="python" />
-        </div>
+        </Card>
       )}
 
       <Card
         flush
-        title="Swarm executions"
+        title="Swarm Executions"
         actions={(
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Button
               variant="secondary"
               size="sm"
@@ -217,8 +208,8 @@ function SwarmList({
             <SearchInput
               value={query}
               onChange={setQuery}
-              placeholder="Search by name, ID, or service..."
-              className="w-56"
+              placeholder="Search name, ID, or service..."
+              className="w-60"
             />
           </div>
         )}
@@ -375,7 +366,7 @@ function SwarmList({
                 />
               )}
       </Card>
-    </>
+    </div>
   )
 }
 
@@ -498,13 +489,13 @@ function SwarmView({
         <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-              <h1 className="truncate text-xl font-semibold tracking-tight text-fg">{detail.name}</h1>
+              <h1 className="truncate text-[28px] sm:text-[30px] leading-[1.2] font-semibold tracking-[-0.025em] text-fg">{detail.name}</h1>
               <StatusBadge status={summary.status} />
-              {detail.is_demo && <Badge outline>demo</Badge>}
-              {detail.service_name && <Badge tone="accent">{detail.service_name}</Badge>}
+              {detail.is_demo && <Badge tone="warning">demo</Badge>}
+              {detail.service_name && <Badge outline>{detail.service_name}</Badge>}
               {detail.environment && <Badge outline>{detail.environment}</Badge>}
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-fg-muted">
+            <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13.5px] text-fg-muted">
               <CopyableId value={detail.swarm_id} full />
               <span>{formatDateTime(summary.started_at)}</span>
             </div>

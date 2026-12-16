@@ -3,9 +3,9 @@
 Prices are expressed in USD per million tokens (MTok), the unit every major
 provider publishes. Resolution order for a (provider, model) pair:
 
-1. ``AGENTMESH_PRICING_JSON`` inline overrides (highest priority)
+1. ``FAULTLINE_PRICING_JSON`` (or legacy ``AGENTMESH_PRICING_JSON``) inline overrides (highest priority)
 2. local/self-hosted providers (Ollama, vLLM, mock, ...) are always free
-3. the synced price file (``agentmesh pricing sync``), if present
+3. the synced price file (``faultline pricing sync``), if present
 4. the built-in table below
 
 Token semantics follow the OpenTelemetry GenAI conventions: ``prompt_tokens``
@@ -17,17 +17,16 @@ from __future__ import annotations
 
 import fnmatch
 import json
-import os
 import re
 import threading
 import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from agentmesh.settings import default_pricing_file, env_get
 from agentmesh.types import JsonObject, utc_now
 
 LITELLM_PRICES_URL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
-DEFAULT_PRICING_FILE = ".agentmesh/pricing.json"
 
 LOCAL_PROVIDERS = {"ollama", "vllm", "mock", "lmstudio", "llamacpp", "llama.cpp", "local", "localai", "tgi"}
 
@@ -78,7 +77,7 @@ class CostEstimate:
 
 
 _CLAUDE_NOTE = "Claude API global list price; batch, data residency and cloud-partner regional pricing differ."
-_OPENAI_NOTE = "OpenAI standard-tier list price; run `agentmesh pricing sync` to refresh."
+_OPENAI_NOTE = "OpenAI standard-tier list price; run `faultline pricing sync` to refresh."
 _GEMINI_NOTE = "Gemini API paid-tier list price."
 
 
@@ -189,7 +188,7 @@ def estimate_model_cost(
             cost_usd=0.0,
             status="unknown",
             source="pricing_config",
-            notes=f"No pricing configured for provider={provider!r}, model={model!r}. Run `agentmesh pricing sync` or set AGENTMESH_PRICING_JSON.",
+            notes=f"No pricing configured for provider={provider!r}, model={model!r}. Run `faultline pricing sync` or set FAULTLINE_PRICING_JSON.",
         )
     cache_read = max(int(cached_tokens or 0), 0)
     cache_write = max(int(cache_write_tokens or 0), 0)
@@ -248,7 +247,7 @@ def sync_pricing(
     url: str = LITELLM_PRICES_URL, dest: str | Path | None = None, timeout_seconds: float = 30.0
 ) -> JsonObject:
     """Download community prices and write them to the local pricing file."""
-    request = urllib.request.Request(url, headers={"User-Agent": "agentmesh-pricing-sync"})
+    request = urllib.request.Request(url, headers={"User-Agent": "faultline-pricing-sync"})
     with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
         data = json.loads(response.read().decode("utf-8"))
     rules = convert_litellm_prices(data)
@@ -260,7 +259,7 @@ def sync_pricing(
 
 
 def pricing_file_path() -> Path:
-    return Path(os.getenv("AGENTMESH_PRICING_FILE", DEFAULT_PRICING_FILE))
+    return Path(env_get("FAULTLINE_PRICING_FILE", "AGENTMESH_PRICING_FILE") or default_pricing_file())
 
 
 def _match(rules: tuple[PricingRule, ...], provider: str, model: str):
@@ -280,7 +279,7 @@ _cache_lock = threading.Lock()
 
 
 def _configured_rules() -> tuple[tuple[PricingRule, ...], tuple[PricingRule, ...]]:
-    inline = os.getenv("AGENTMESH_PRICING_JSON") or ""
+    inline = env_get("FAULTLINE_PRICING_JSON", "AGENTMESH_PRICING_JSON") or ""
     path = pricing_file_path()
     try:
         mtime = path.stat().st_mtime

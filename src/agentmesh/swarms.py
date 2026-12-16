@@ -29,12 +29,15 @@ from agentmesh.access import access_for_traces
 from agentmesh.policy import short_name
 from agentmesh.policy_store import _halt_json
 from agentmesh.swarm_limits import swarm_limit_status
+from agentmesh.tenant import current_workspace_id
 from agentmesh.types import JsonObject, dumps_json, loads_json, utc_now
 
-SWARM_ID_KEYS = ("agentmesh.swarm.id", "swarm.id")
-SWARM_NAME_KEYS = ("agentmesh.swarm.name", "swarm.name")
+SWARM_ID_KEYS = ("faultline.swarm.id", "agentmesh.swarm.id", "swarm.id")
+SWARM_NAME_KEYS = ("faultline.swarm.name", "agentmesh.swarm.name", "swarm.name")
 MESSAGE_EVENT = "agentmesh.agent.message"
+MESSAGE_EVENTS = {"faultline.agent.message", MESSAGE_EVENT}
 LINK_TYPE_KEY = "agentmesh.link.type"
+LINK_TYPE_KEYS = ("faultline.link.type", LINK_TYPE_KEY)
 AGENT_EVENTS = {"agent.invoke", "agent.started"}
 TOOL_EVENTS = {"tool.execute", "tool.started"}
 MAX_SWARM_SPANS = 200_000
@@ -47,21 +50,19 @@ TIMELINE_BUCKETS = 60
 # ``max`` skips nulls, so a name that only arrives in a later batch still wins; the earliest start
 # and the latest end survive whatever order the batches landed in.
 SWARM_ROLLUP = """(
-      select swarm_id,
+      select workspace_id, swarm_id,
         max(name) as name,
         max(service_name) as service_name,
         max(environment) as environment,
         min(first_seen_at) as first_seen_at,
         max(last_seen_at) as last_seen_at
-      from swarms group by swarm_id
+      from swarms group by workspace_id, swarm_id
     )"""
 
-# ``swarms`` is append-only: one row per ingest batch, never updated in place. A batch that arrives
-# knowing more (a name, an earlier start, a later end) adds a row instead of rewriting one, so the
-# ingest path only ever inserts — the shape a column store can take.
 SWARM_SCHEMA = [
     """
     create table if not exists swarms (
+      workspace_id text not null default 'default',
       swarm_id text not null,
       name text,
       service_name text,
@@ -70,33 +71,36 @@ SWARM_SCHEMA = [
       last_seen_at text not null
     )
     """,
-    "create index if not exists idx_swarms_last_seen on swarms(last_seen_at)",
-    "create index if not exists idx_swarms_id on swarms(swarm_id)",
+    "create index if not exists idx_swarms_ws_last_seen on swarms(workspace_id, last_seen_at)",
+    "create index if not exists idx_swarms_ws_id on swarms(workspace_id, swarm_id)",
     """
     create table if not exists swarm_traces (
+      workspace_id text not null default 'default',
       swarm_id text not null,
       trace_id text not null,
       added_at text not null,
-      primary key (swarm_id, trace_id)
+      primary key (workspace_id, swarm_id, trace_id)
     )
     """,
-    "create index if not exists idx_swarm_traces_trace on swarm_traces(trace_id)",
+    "create index if not exists idx_swarm_traces_ws_trace on swarm_traces(workspace_id, trace_id)",
     """
     create table if not exists span_links (
+      workspace_id text not null default 'default',
       span_id text not null,
       trace_id text not null,
       linked_trace_id text not null,
       linked_span_id text not null,
       link_type text not null,
       attributes_json text not null,
-      primary key (span_id, linked_span_id)
+      primary key (workspace_id, span_id, linked_span_id)
     )
     """,
-    "create index if not exists idx_span_links_trace on span_links(trace_id)",
-    "create index if not exists idx_span_links_linked on span_links(linked_trace_id)",
+    "create index if not exists idx_span_links_ws_trace on span_links(workspace_id, trace_id)",
+    "create index if not exists idx_span_links_ws_linked on span_links(workspace_id, linked_trace_id)",
     """
     create table if not exists agent_messages_log (
-      message_id text primary key,
+      workspace_id text not null default 'default',
+      message_id text not null,
       trace_id text not null,
       span_id text not null,
       from_agent text,
@@ -105,10 +109,11 @@ SWARM_SCHEMA = [
       to_span_id text,
       kind text not null,
       content_json text,
-      created_at text not null
+      created_at text not null,
+      primary key (workspace_id, message_id)
     )
     """,
-    "create index if not exists idx_agent_messages_log_trace on agent_messages_log(trace_id, created_at)",
+    "create index if not exists idx_agent_messages_log_ws_trace on agent_messages_log(workspace_id, trace_id, created_at)",
 ]
 
 
@@ -126,6 +131,7 @@ def span_swarm(attributes: dict[str, Any], resource: dict[str, Any]) -> tuple[st
 
 def write_trace_swarms(conn: sqlite3.Connection, trace_id: str, items: Iterable[Any]) -> None:
     """Record swarm membership, span links, and agent messages for one trace's batch of spans."""
+    ws = current_workspace_id()
     items = list(items)
     declared: dict[str, JsonObject] = {}
     for item in items:
@@ -138,49 +144,54 @@ def write_trace_swarms(conn: sqlite3.Connection, trace_id: str, items: Iterable[
         for link in span.links:
             _write_link(conn, span, link)
     if not declared:
-        # A trace without a swarm id joins the swarm of any trace its spans link to.
         for item in items:
             for link in item.span.links:
-                row = conn.execute("select swarm_id from swarm_traces where trace_id = ?", (link["trace_id"],)).fetchone()
+                row = conn.execute(
+                    "select swarm_id from swarm_traces where workspace_id = ? and trace_id = ?",
+                    (ws, link["trace_id"]),
+                ).fetchone()
                 if row is not None:
                     declared.setdefault(str(row["swarm_id"]), {"name": None, "service": item.service_name, "environment": item.environment, "seen": item.span.start_time})
     now = utc_now()
     batch_start = min(str(item.span.start_time) for item in items)
     for swarm_id, entry in declared.items():
         seen = str(entry["seen"])
-        # What this batch saw, appended. :data:`SWARM_ROLLUP` folds the rows when a swarm is read,
-        # so widening the window or filling in a name costs an insert, not an update.
         conn.execute(
-            "insert into swarms (swarm_id, name, service_name, environment, first_seen_at, last_seen_at) values (?, ?, ?, ?, ?, ?)",
-            (swarm_id, entry["name"], entry["service"], entry["environment"], batch_start, seen),
+            "insert into swarms (workspace_id, swarm_id, name, service_name, environment, first_seen_at, last_seen_at) values (?, ?, ?, ?, ?, ?, ?)",
+            (ws, swarm_id, entry["name"], entry["service"], entry["environment"], batch_start, seen),
         )
-        conn.execute("insert or ignore into swarm_traces (swarm_id, trace_id, added_at) values (?, ?, ?)", (swarm_id, trace_id, now))
+        conn.execute(
+            "insert or ignore into swarm_traces (workspace_id, swarm_id, trace_id, added_at) values (?, ?, ?, ?)",
+            (ws, swarm_id, trace_id, now),
+        )
 
 
 def write_messages(conn: sqlite3.Connection, item: Any, capture_content: bool) -> None:
+    ws = current_workspace_id()
     span = item.span
     for position, event in enumerate(span.events):
-        if event.get("name") != MESSAGE_EVENT:
+        if event.get("name") not in MESSAGE_EVENTS:
             continue
         attrs = event.get("attributes") or {}
-        content = attrs.get("agentmesh.message.content") if capture_content else None
+        content = (attrs.get("faultline.message.content") if "faultline.message.content" in attrs else attrs.get("agentmesh.message.content")) if capture_content else None
         if isinstance(content, str) and len(content) > MESSAGE_CONTENT_CHARS:
             content = content[:MESSAGE_CONTENT_CHARS] + "…"
         conn.execute(
             """
             insert or ignore into agent_messages_log
-            (message_id, trace_id, span_id, from_agent, to_agent, to_trace_id, to_span_id, kind, content_json, created_at)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (workspace_id, message_id, trace_id, span_id, from_agent, to_agent, to_trace_id, to_span_id, kind, content_json, created_at)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                ws,
                 f"msg_{span.span_id}_{position}",
                 span.trace_id,
                 span.span_id,
-                _text(attrs.get("agentmesh.message.from")) or item.agent_name,
-                _text(attrs.get("agentmesh.message.to")),
-                _text(attrs.get("agentmesh.message.to_trace_id")),
-                _text(attrs.get("agentmesh.message.to_span_id")),
-                _text(attrs.get("agentmesh.message.kind")) or "message",
+                _text(attrs.get("faultline.message.from") or attrs.get("agentmesh.message.from")) or item.agent_name,
+                _text(attrs.get("faultline.message.to") or attrs.get("agentmesh.message.to")),
+                _text(attrs.get("faultline.message.to_trace_id") or attrs.get("agentmesh.message.to_trace_id")),
+                _text(attrs.get("faultline.message.to_span_id") or attrs.get("agentmesh.message.to_span_id")),
+                _text(attrs.get("faultline.message.kind") or attrs.get("agentmesh.message.kind")) or "message",
                 dumps_json(content) if content is not None else None,
                 event.get("time") or span.start_time,
             ),
@@ -188,13 +199,15 @@ def write_messages(conn: sqlite3.Connection, item: Any, capture_content: bool) -
 
 
 def _write_link(conn: sqlite3.Connection, span: Any, link: JsonObject) -> None:
+    ws = current_workspace_id()
     attributes = link.get("attributes") or {}
+    link_type = next((_text(attributes.get(k)) for k in LINK_TYPE_KEYS if attributes.get(k)), None) or "link"
     conn.execute(
         """
-        insert or ignore into span_links (span_id, trace_id, linked_trace_id, linked_span_id, link_type, attributes_json)
-        values (?, ?, ?, ?, ?, ?)
+        insert or ignore into span_links (workspace_id, span_id, trace_id, linked_trace_id, linked_span_id, link_type, attributes_json)
+        values (?, ?, ?, ?, ?, ?, ?)
         """,
-        (span.span_id, span.trace_id, link["trace_id"], link["span_id"], _text(attributes.get(LINK_TYPE_KEY)) or "link", dumps_json(attributes)),
+        (ws, span.span_id, span.trace_id, link["trace_id"], link["span_id"], link_type, dumps_json(attributes)),
     )
 
 
@@ -210,15 +223,16 @@ def _text(value: Any) -> str | None:
 
 
 def list_swarms(conn: sqlite3.Connection, limit: int = 50, offset: int = 0, query: str | None = None, since: str | None = None) -> list[JsonObject]:
-    clauses: list[str] = []
-    params: list[Any] = []
+    ws = current_workspace_id()
+    clauses: list[str] = ["s.workspace_id = ?"]
+    params: list[Any] = [ws]
     if query:
         clauses.append("(s.swarm_id like ? or s.name like ? or s.service_name like ?)")
         params.extend([f"%{query}%"] * 3)
     if since:
         clauses.append("s.last_seen_at >= ?")
         params.append(since)
-    where = f"where {' and '.join(clauses)}" if clauses else ""
+    where = f"where {' and '.join(clauses)}"
     rows = conn.execute(
         f"select * from {SWARM_ROLLUP} s {where} order by s.last_seen_at desc limit ? offset ?",
         (*params, max(min(int(limit), 500), 1), max(int(offset), 0)),
@@ -244,11 +258,11 @@ def list_swarms(conn: sqlite3.Connection, limit: int = 50, offset: int = 0, quer
               sum(sp.estimated_cost) as cost,
               min(sp.started_at) as started_at,
               max(coalesce(sp.ended_at, sp.started_at)) as ended_at
-            from swarm_traces st join spans sp on sp.trace_id = st.trace_id
-            where st.swarm_id in ({marks})
+            from swarm_traces st join spans sp on sp.workspace_id = st.workspace_id and sp.trace_id = st.trace_id
+            where st.workspace_id = ? and st.swarm_id in ({marks})
             group by st.swarm_id
             """,
-            ids,
+            (ws, *ids),
         ).fetchall()
     }
     statuses: dict[str, Counter[str]] = {}
@@ -259,13 +273,13 @@ def list_swarms(conn: sqlite3.Connection, limit: int = 50, offset: int = 0, quer
         select x.swarm_id, x.status, x.is_root, max(x.is_demo) as is_demo, count(*) as total
         from (
           select st.swarm_id, wr.status, wr.is_demo,
-            case when exists (select 1 from span_links l where l.trace_id = wr.trace_id and l.link_type = 'spawned_by') then 0 else 1 end as is_root
-          from swarm_traces st join workflow_runs wr on wr.trace_id = st.trace_id
-          where st.swarm_id in ({marks})
+            case when exists (select 1 from span_links l where l.workspace_id = wr.workspace_id and l.trace_id = wr.trace_id and l.link_type = 'spawned_by') then 0 else 1 end as is_root
+          from swarm_traces st join workflow_runs wr on wr.workspace_id = st.workspace_id and wr.trace_id = st.trace_id
+          where st.workspace_id = ? and st.swarm_id in ({marks})
         ) x
         group by x.swarm_id, x.status, x.is_root
         """,
-        ids,
+        (ws, *ids),
     ).fetchall():
         statuses.setdefault(row["swarm_id"], Counter())[row["status"]] += int(row["total"])
         if row["is_root"]:
@@ -301,16 +315,21 @@ def list_swarms(conn: sqlite3.Connection, limit: int = 50, offset: int = 0, quer
 
 def trace_swarms(conn: sqlite3.Connection, trace_id: str) -> list[JsonObject]:
     """The swarms a trace belongs to (usually one)."""
+    ws = current_workspace_id()
     rows = conn.execute(
-        f"select s.swarm_id, s.name from swarm_traces st join {SWARM_ROLLUP} s on s.swarm_id = st.swarm_id where st.trace_id = ? order by s.first_seen_at",
-        (trace_id,),
+        f"select s.swarm_id, s.name from swarm_traces st join {SWARM_ROLLUP} s on s.workspace_id = st.workspace_id and s.swarm_id = st.swarm_id where st.workspace_id = ? and st.trace_id = ? order by s.first_seen_at",
+        (ws, trace_id),
     ).fetchall()
     return [{"swarm_id": row["swarm_id"], "name": row["name"] or row["swarm_id"]} for row in rows]
 
 
 def swarm_rows(conn: sqlite3.Connection, swarm_id: str, max_spans: int = MAX_SWARM_SPANS) -> JsonObject | None:
     """Everything a swarm report is built from. Kept separate so the graph is built outside the store lock."""
-    swarm = conn.execute(f"select * from {SWARM_ROLLUP} s where s.swarm_id = ?", (swarm_id,)).fetchone()
+    ws = current_workspace_id()
+    swarm = conn.execute(
+        f"select * from {SWARM_ROLLUP} s where s.workspace_id = ? and s.swarm_id = ?",
+        (ws, swarm_id),
+    ).fetchone()
     if swarm is None:
         return None
     traces = [
@@ -318,10 +337,10 @@ def swarm_rows(conn: sqlite3.Connection, swarm_id: str, max_spans: int = MAX_SWA
         for row in conn.execute(
             """
             select wr.trace_id, wr.workflow_name, wr.status, wr.started_at, wr.ended_at, wr.duration_ms, wr.service_name, wr.is_demo
-            from swarm_traces st join workflow_runs wr on wr.trace_id = st.trace_id
-            where st.swarm_id = ? order by wr.started_at
+            from swarm_traces st join workflow_runs wr on wr.workspace_id = st.workspace_id and wr.trace_id = st.trace_id
+            where st.workspace_id = ? and st.swarm_id = ? order by wr.started_at
             """,
-            (swarm_id,),
+            (ws, swarm_id),
         ).fetchall()
     ]
     spans = [
@@ -331,10 +350,10 @@ def swarm_rows(conn: sqlite3.Connection, swarm_id: str, max_spans: int = MAX_SWA
             select sp.span_id, sp.trace_id, sp.parent_span_id, sp.agent_name, sp.name, sp.event_type, sp.status,
               sp.started_at, sp.ended_at, sp.duration_ms, sp.estimated_cost, sp.total_tokens, sp.tool_name, sp.model,
               sp.error_type, sp.error_message
-            from swarm_traces st join spans sp on sp.trace_id = st.trace_id
-            where st.swarm_id = ? order by sp.started_at limit ?
+            from swarm_traces st join spans sp on sp.workspace_id = st.workspace_id and sp.trace_id = st.trace_id
+            where st.workspace_id = ? and st.swarm_id = ? order by sp.started_at limit ?
             """,
-            (swarm_id, max_spans + 1),
+            (ws, swarm_id, max_spans + 1),
         ).fetchall()
     ]
     truncated = len(spans) > max_spans
@@ -344,9 +363,10 @@ def swarm_rows(conn: sqlite3.Connection, swarm_id: str, max_spans: int = MAX_SWA
         for row in conn.execute(
             """
             select l.span_id, l.trace_id, l.linked_trace_id, l.linked_span_id, l.link_type
-            from swarm_traces st join span_links l on l.trace_id = st.trace_id where st.swarm_id = ?
+            from swarm_traces st join span_links l on l.workspace_id = st.workspace_id and l.trace_id = st.trace_id
+            where st.workspace_id = ? and st.swarm_id = ?
             """,
-            (swarm_id,),
+            (ws, swarm_id),
         ).fetchall()
     ]
     messages = [
@@ -354,10 +374,10 @@ def swarm_rows(conn: sqlite3.Connection, swarm_id: str, max_spans: int = MAX_SWA
         for row in conn.execute(
             """
             select m.message_id, m.trace_id, m.span_id, m.from_agent, m.to_agent, m.to_trace_id, m.to_span_id, m.kind, m.content_json, m.created_at
-            from swarm_traces st join agent_messages_log m on m.trace_id = st.trace_id
-            where st.swarm_id = ? order by m.created_at limit ?
+            from swarm_traces st join agent_messages_log m on m.workspace_id = st.workspace_id and m.trace_id = st.trace_id
+            where st.workspace_id = ? and st.swarm_id = ? order by m.created_at limit ?
             """,
-            (swarm_id, MAX_MESSAGES),
+            (ws, swarm_id, MAX_MESSAGES),
         ).fetchall()
     ]
     for message in messages:
@@ -369,8 +389,8 @@ def swarm_rows(conn: sqlite3.Connection, swarm_id: str, max_spans: int = MAX_SWA
         "environment": swarm["environment"],
     }
     halt = conn.execute(
-        "select * from policy_halts where scope = 'swarm' and value = ? and released_at is null order by created_at desc",
-        (swarm_id,),
+        "select * from policy_halts where workspace_id = ? and scope = 'swarm' and value = ? and released_at is null order by created_at desc",
+        (ws, swarm_id),
     ).fetchone()
     return {
         "access": access_for_traces(conn, [trace["trace_id"] for trace in traces]),

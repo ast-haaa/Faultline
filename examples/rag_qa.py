@@ -1,6 +1,6 @@
 import asyncio
 
-from agentmesh import (
+from faultline import (
     Agent,
     MockModelProvider,
     PermissionLevel,
@@ -16,11 +16,11 @@ from agentmesh import (
 
 
 async def main() -> None:
-    store = SQLiteStore(".agentmesh/examples.db")
+    store = SQLiteStore(".faultline/examples.db")
     retriever = RetrievalEngine(SQLiteVectorStore(store))
     await retriever.ingest(
         {
-            "architecture.md": "AgentMesh records every workflow, agent, model, tool, and RAG event in SQLite.",
+            "architecture.md": "Faultline records every workflow, agent, model, tool, and RAG event in SQLite.",
             "security.md": "Sensitive tools can require human approval and write audit logs.",
             "dashboard.md": "The local dashboard shows traces, task graphs, model usage, retries, and errors.",
         }
@@ -32,7 +32,7 @@ async def main() -> None:
         results = await retriever.retrieve(query, context)
         return [result.to_json() for result in results]
 
-    provider = MockModelProvider(["Answer: AgentMesh uses SQLite traces and shows the retrieved sources in the run timeline."])
+    provider = MockModelProvider(["Answer: Faultline uses SQLite traces and shows the retrieved sources in the run timeline."])
     tools = ToolRegistry([retrieve_docs])
     agent = Agent("rag_agent", "RAG Q&A Agent", "Answer using retrieved context only.", provider, tools, {PermissionLevel.READ})
     workflow = Workflow("rag-qa", store=store)
@@ -41,7 +41,7 @@ async def main() -> None:
         "rag_agent",
         Task(
             "Answer the user's question with retrieved sources",
-            {"question": "How does AgentMesh trace RAG?"},
+            {"question": "How does Faultline trace RAG?"},
             [ToolCallRequest("retrieve_docs", {"query": "trace RAG documents"})],
         ),
     )

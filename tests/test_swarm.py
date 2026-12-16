@@ -490,7 +490,8 @@ def test_a_database_with_the_old_keyed_swarms_table_is_rebuilt(tmp_path):
 
     # The rebuilt table takes a second row for the same swarm, which the old primary key refused.
     store._write(lambda conn: conn.execute(  # noqa: SLF001
-        "insert into swarms values ('swarm_old', null, 'svc', 'production', '2025-12-31', '2026-01-03')"
+        "insert into swarms (swarm_id, name, service_name, environment, first_seen_at, last_seen_at)"
+        " values ('swarm_old', null, 'svc', 'production', '2025-12-31', '2026-01-03')"
     ))
     rolled = store.list_swarms()[0]
     assert rolled["last_seen_at"] == "2026-01-03"

@@ -3,23 +3,32 @@ services:
     build: .
     environment:
       # SQLite on the volume by default; docker-compose.postgres.yml switches to PostgreSQL.
-      AGENTMESH_DB_URL: ${AGENTMESH_DB_URL:-/data/agentmesh.db}
+      FAULTLINE_MODE: ${FAULTLINE_MODE:-local}
+      FAULTLINE_DB_URL: ${FAULTLINE_DB_URL:-${AGENTMESH_DB_URL:-/data/faultline.db}}
+      FAULTLINE_DEMO_SEED: ${FAULTLINE_DEMO_SEED:-}
       AGENTMESH_DEMO_SEED: ${AGENTMESH_DEMO_SEED:-true}
-      # Set both in a .env file (or your shell) before exposing the port beyond this machine.
-      AGENTMESH_AUTH_MODE: ${AGENTMESH_AUTH_MODE:-none}
-      AGENTMESH_API_KEY: ${AGENTMESH_API_KEY:-}
-      AGENTMESH_CAPTURE_CONTENT: ${AGENTMESH_CAPTURE_CONTENT:-true}
-      AGENTMESH_MAX_OTLP_BYTES: ${AGENTMESH_MAX_OTLP_BYTES:-33554432}
-      AGENTMESH_ALERT_INTERVAL_SECONDS: ${AGENTMESH_ALERT_INTERVAL_SECONDS:-60}
-      AGENTMESH_PUBLIC_URL: ${AGENTMESH_PUBLIC_URL:-}
+      # Set FAULTLINE_AUTH_MODE=api_key and FAULTLINE_API_KEY in .env (or your shell) before exposing beyond localhost.
+      FAULTLINE_AUTH_MODE: ${FAULTLINE_AUTH_MODE:-${AGENTMESH_AUTH_MODE:-none}}
+      FAULTLINE_API_KEY: ${FAULTLINE_API_KEY:-${AGENTMESH_API_KEY:-}}
+      FAULTLINE_METRICS_TOKEN: ${FAULTLINE_METRICS_TOKEN:-${AGENTMESH_METRICS_TOKEN:-}}
+      FAULTLINE_CAPTURE_CONTENT: ${FAULTLINE_CAPTURE_CONTENT:-${AGENTMESH_CAPTURE_CONTENT:-true}}
+      FAULTLINE_MAX_OTLP_BYTES: ${FAULTLINE_MAX_OTLP_BYTES:-${AGENTMESH_MAX_OTLP_BYTES:-33554432}}
+      FAULTLINE_MAX_SPANS_PER_BATCH: ${FAULTLINE_MAX_SPANS_PER_BATCH:-${AGENTMESH_MAX_SPANS_PER_BATCH:-1000}}
+      FAULTLINE_RATE_LIMIT_ENABLED: ${FAULTLINE_RATE_LIMIT_ENABLED:-${AGENTMESH_RATE_LIMIT_ENABLED:-}}
+      FAULTLINE_TRUSTED_PROXIES: ${FAULTLINE_TRUSTED_PROXIES:-${AGENTMESH_TRUSTED_PROXIES:-}}
+      FAULTLINE_ALERT_INTERVAL_SECONDS: ${FAULTLINE_ALERT_INTERVAL_SECONDS:-${AGENTMESH_ALERT_INTERVAL_SECONDS:-60}}
+      FAULTLINE_PUBLIC_URL: ${FAULTLINE_PUBLIC_URL:-${AGENTMESH_PUBLIC_URL:-}}
     command: >
-      sh -c "if [ \"$$AGENTMESH_DEMO_SEED\" != \"false\" ]; then
-        agentmesh demo seed --reset;
+      sh -c "if [ \"$$FAULTLINE_DB_URL\" = \"/data/faultline.db\" ] && [ ! -f /data/faultline.db ] && [ -f /data/agentmesh.db ]; then
+        export FAULTLINE_DB_URL=/data/agentmesh.db;
       fi;
-      agentmesh dashboard --host 0.0.0.0 --port 8787"
+      if [ \"$$FAULTLINE_MODE\" != \"cloud\" ] && [ \"$$FAULTLINE_DEMO_SEED\" != \"false\" ] && [ \"$$AGENTMESH_DEMO_SEED\" != \"false\" ]; then
+        faultline demo seed --reset;
+      fi;
+      faultline dashboard --host 0.0.0.0 --port 8787"
     ports:
       # Published on localhost only: auth is off by default. Use "8787:8787" to expose it,
-      # together with AGENTMESH_AUTH_MODE=api_key and AGENTMESH_API_KEY.
+      # together with FAULTLINE_AUTH_MODE=api_key and FAULTLINE_API_KEY.
       - "127.0.0.1:8787:8787"
     volumes:
       - agentmesh-data:/data

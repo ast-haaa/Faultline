@@ -7,11 +7,46 @@ import { Button } from '../ui/Button'
 import { Callout } from '../ui/Card'
 import { Input } from '../ui/Field'
 
-export function ConnectionBanner({ connection, error, onRetry, onApiKey }: { connection: ConnectionState; error: string; onRetry: () => void; onApiKey: (key: string) => void }) {
+export function ConnectionBanner({
+  connection,
+  error,
+  onRetry,
+  onApiKey,
+  oauthEnabled = false,
+  loginUrl = '/auth/github/login',
+}: {
+  connection: ConnectionState
+  error: string
+  onRetry: () => void
+  onApiKey: (key: string) => void
+  oauthEnabled?: boolean
+  loginUrl?: string | null
+}) {
   const [keyInput, setKeyInput] = useState('')
   if (!error && connection.backendStatus !== 'failed')
     return null
   if (isUnauthorizedError(connection.lastError || error)) {
+    if (oauthEnabled) {
+      return (
+        <Callout
+          tone="info"
+          icon={<KeyRound />}
+          title="GitHub authentication required"
+          actions={(
+            <Button
+              type="button"
+              variant="primary"
+              icon={<KeyRound />}
+              onClick={() => window.location.assign(`${loginUrl || '/auth/github/login'}?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)}
+            >
+              Sign in with GitHub
+            </Button>
+          )}
+        >
+          Your cloud session is missing or has expired. Sign in with GitHub to access your private workspace.
+        </Callout>
+      )
+    }
     return (
       <Callout
         tone="info"

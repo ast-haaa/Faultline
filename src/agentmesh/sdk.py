@@ -1,21 +1,21 @@
 """Instrument any Python agent code, whatever framework it uses.
 
-    import agentmesh
+    import faultline
 
-    agentmesh.init(service_name="support-bot")          # local SQLite by default
+    faultline.init(service_name="support-bot")          # local SQLite by default
 
-    @agentmesh.observe(kind="tool")
+    @faultline.observe(kind="tool")
     def search_docs(query: str) -> list[str]: ...
 
-    @agentmesh.observe(kind="agent")
+    @faultline.observe(kind="agent")
     async def support_agent(question: str) -> str: ...
 
-    with agentmesh.trace("ticket-1234", session_id="chat-42", user_id="u-7"):
+    with faultline.trace("ticket-1234", session_id="chat-42", user_id="u-7"):
         await support_agent("Where is my order?")
 
-Spans are exported in the background either straight into a local AgentMesh
-database or, when ``endpoint`` / ``AGENTMESH_ENDPOINT`` is set, to a remote
-AgentMesh server as OTLP/JSON (so any OpenTelemetry collector works too).
+Spans are exported in the background either straight into a local Faultline
+database or, when ``endpoint`` / ``FAULTLINE_ENDPOINT`` is set, to a remote
+Faultline server as OTLP/JSON (so any OpenTelemetry collector works too).
 Instrumentation never raises into your application: export failures are logged.
 """
 
@@ -29,8 +29,10 @@ import json
 import logging
 import os
 import queue
+import random
 import secrets
 import threading
+import time
 import traceback
 import urllib.error
 import urllib.request
@@ -40,7 +42,8 @@ from datetime import UTC, datetime
 from typing import Any, TypeVar
 
 from agentmesh.ingest import SpanData
-from agentmesh.types import JsonObject, safe_json
+from agentmesh.settings import DEFAULT_DB_PATH, default_db_path, env_flag, env_float, env_get, env_int
+from agentmesh.types import JsonObject, redact_secrets, redact_text, safe_json
 
 logger = logging.getLogger("agentmesh.sdk")
 
@@ -136,8 +139,12 @@ class LocalStoreExporter(SpanExporter):
         self.store.save_score(payload)
 
 
+DEFAULT_SDK_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
+_RETRYABLE_HTTP_STATUS = frozenset({408, 429, 500, 502, 503, 504})
+
+
 class HttpExporter(SpanExporter):
-    """Sends OTLP/JSON to an AgentMesh server (or any OTLP/HTTP JSON receiver)."""
+    """Sends OTLP/JSON to a Faultline server (or any OTLP/HTTP JSON receiver)."""
 
     def __init__(
         self,
@@ -145,40 +152,90 @@ class HttpExporter(SpanExporter):
         api_key: str | None = None,
         timeout_seconds: float = 10.0,
         resource: dict[str, Any] | None = None,
+        *,
+        max_retries: int = 3,
+        backoff_seconds: float = 0.25,
+        max_payload_bytes: int = DEFAULT_SDK_MAX_PAYLOAD_BYTES,
     ) -> None:
+        from agentmesh import __version__
+
         self.endpoint = endpoint.rstrip("/")
-        self.api_key = api_key
-        self.timeout_seconds = timeout_seconds
+        self.api_key = api_key.strip() if isinstance(api_key, str) and api_key.strip() else None
+        self.timeout_seconds = max(float(timeout_seconds), 0.1)
         self.resource = resource or {}
+        self.max_retries = max(min(int(max_retries), 10), 0)
+        self.backoff_seconds = max(float(backoff_seconds), 0.0)
+        self.max_payload_bytes = max(int(max_payload_bytes), 1024)
+        self.user_agent = f"faultline-python-sdk/{__version__}"
+        self.last_error: str | None = None
 
     def export(self, spans: list[SpanData]) -> None:
         from agentmesh.otlp import encode_json
 
-        self._post("/v1/traces", encode_json(spans, self.resource))
+        if not spans:
+            return
+        body = json.dumps(encode_json(spans, self.resource)).encode("utf-8")
+        if len(body) > self.max_payload_bytes:
+            if len(spans) > 1:
+                middle = len(spans) // 2
+                self.export(spans[:middle])
+                self.export(spans[middle:])
+                return
+            logger.warning(
+                "Faultline span payload (%s bytes) exceeds SDK limit (%s bytes); dropping oversized span %s",
+                len(body),
+                self.max_payload_bytes,
+                spans[0].span_id,
+            )
+            return
+        self._post_bytes("/v1/traces", body)
 
     def send_score(self, payload: JsonObject) -> None:
-        self._post("/api/scores", payload)
+        safe_payload = redact_secrets(safe_json(payload))
+        self._post("/api/scores", safe_payload if isinstance(safe_payload, dict) else {})
 
     def _post(self, path: str, payload: JsonObject) -> None:
-        headers = {"Content-Type": "application/json", "User-Agent": "agentmesh-python-sdk"}
+        self._post_bytes(path, json.dumps(payload).encode("utf-8"))
+
+    def _retry_delay(self, attempt: int, exc: Exception) -> float:
+        if isinstance(exc, urllib.error.HTTPError) and exc.headers is not None:
+            retry_after = exc.headers.get("Retry-After")
+            if retry_after:
+                try:
+                    return min(max(float(retry_after), 0.0), 10.0)
+                except ValueError:
+                    pass
+        base = min(self.backoff_seconds * (2 ** attempt), 10.0)
+        return base * random.uniform(0.8, 1.2)
+
+    def _post_bytes(self, path: str, body: bytes) -> None:
+        headers = {"Content-Type": "application/json", "User-Agent": self.user_agent}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         request = urllib.request.Request(
-            f"{self.endpoint}{path}", data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
+            f"{self.endpoint}{path}", data=body, headers=headers, method="POST"
         )
         last_error: Exception | None = None
-        for _attempt in range(2):
+        total_attempts = 1 + self.max_retries
+        for attempt in range(total_attempts):
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
                     response.read()
+                    self.last_error = None
                     return
             except urllib.error.HTTPError as exc:
-                if exc.code < 500 and exc.code != 429:
+                if exc.code not in _RETRYABLE_HTTP_STATUS and exc.code < 500:
+                    self.last_error = redact_text(str(exc))
                     raise
                 last_error = exc
-            except (urllib.error.URLError, TimeoutError) as exc:
+            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
                 last_error = exc
+            if attempt + 1 < total_attempts:
+                delay = self._retry_delay(attempt, last_error)
+                if delay > 0:
+                    time.sleep(delay)
         if last_error is not None:
+            self.last_error = redact_text(str(last_error))
             raise last_error
 
 
@@ -199,42 +256,53 @@ class BatchProcessor:
         self._thread: threading.Thread | None = None
         self._start_lock = threading.Lock()
         self._dropped = 0
+        self._closed = False
 
     def on_end(self, span: SpanData) -> None:
-        self._enqueue(("span", span))
+        if not self._closed:
+            self._enqueue(("span", span))
 
     def on_score(self, payload: JsonObject) -> None:
-        self._enqueue(("score", payload))
+        if not self._closed:
+            self._enqueue(("score", payload))
 
     def flush(self, timeout: float = 10.0) -> bool:
-        if self._thread is None:
+        if self._thread is None or not self._thread.is_alive():
             return True
         done = threading.Event()
-        self._enqueue(("flush", done), block=True)
+        self._enqueue(("flush", done), block=True, force=True)
         return done.wait(timeout)
 
     def shutdown(self, timeout: float = 5.0) -> None:
-        self.flush(timeout)
+        if self._closed:
+            return
+        self._closed = True
+        if self._thread is not None and self._thread.is_alive():
+            done = threading.Event()
+            self._enqueue(("stop", done), block=True, force=True)
+            done.wait(timeout)
         try:
             self.exporter.shutdown()
         except Exception:  # pragma: no cover - defensive
             logger.debug("exporter shutdown failed", exc_info=True)
 
-    def _enqueue(self, item: tuple[str, Any], block: bool = False) -> None:
+    def _enqueue(self, item: tuple[str, Any], block: bool = False, force: bool = False) -> None:
+        if self._closed and not force:
+            return
         self._ensure_thread()
         try:
             self._queue.put(item, block=block, timeout=5 if block else None)
         except queue.Full:
             self._dropped += 1
             if self._dropped in {1, 100, 10_000}:
-                logger.warning("AgentMesh span queue is full; dropped %s item(s)", self._dropped)
+                logger.warning("Faultline span queue is full; dropped %s item(s)", self._dropped)
 
     def _ensure_thread(self) -> None:
         if self._thread is not None and self._thread.is_alive():
             return
         with self._start_lock:
             if self._thread is None or not self._thread.is_alive():
-                self._thread = threading.Thread(target=self._run, name="agentmesh-exporter", daemon=True)
+                self._thread = threading.Thread(target=self._run, name="faultline-exporter", daemon=True)
                 self._thread.start()
 
     def _run(self) -> None:
@@ -259,6 +327,11 @@ class BatchProcessor:
                 self._export(batch)
                 batch = []
                 value.set()
+            elif kind == "stop":
+                self._export(batch)
+                batch = []
+                value.set()
+                return
 
     def _export(self, batch: list[SpanData]) -> None:
         if batch:
@@ -268,7 +341,7 @@ class BatchProcessor:
         try:
             function(value)
         except Exception as exc:
-            logger.warning("AgentMesh export failed: %s", exc)
+            logger.warning("Faultline export failed: %s", redact_text(str(exc)) or type(exc).__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -280,13 +353,17 @@ class BatchProcessor:
 class AgentMeshConfig:
     endpoint: str | None = None
     api_key: str | None = None
-    db_path: str = ".agentmesh/agentmesh.db"
-    service_name: str = "agentmesh-app"
+    db_path: str = DEFAULT_DB_PATH
+    service_name: str = "faultline-app"
     environment: str | None = None
     enabled: bool = True
     capture_content: bool = True
     flush_interval: float = 1.0
     max_batch_size: int = 512
+    timeout: float = 10.0
+    max_retries: int = 3
+    retry_backoff: float = 0.25
+    max_payload_bytes: int = DEFAULT_SDK_MAX_PAYLOAD_BYTES
     guardrails: bool = True
     policies: list[Any] = field(default_factory=list)
     swarm_id: str | None = None
@@ -300,7 +377,7 @@ class AgentMeshClient:
         self.config = config
         self.resource: dict[str, Any] = {
             "service.name": config.service_name,
-            "telemetry.sdk.name": "agentmesh",
+            "telemetry.sdk.name": "faultline",
             "telemetry.sdk.language": "python",
             "telemetry.sdk.version": __version__,
         }
@@ -310,7 +387,15 @@ class AgentMeshClient:
             if not config.enabled:
                 exporter = NoopExporter()
             elif config.endpoint:
-                exporter = HttpExporter(config.endpoint, config.api_key, resource=self.resource)
+                exporter = HttpExporter(
+                    config.endpoint,
+                    config.api_key,
+                    timeout_seconds=config.timeout,
+                    resource=self.resource,
+                    max_retries=config.max_retries,
+                    backoff_seconds=config.retry_backoff,
+                    max_payload_bytes=config.max_payload_bytes,
+                )
             else:
                 exporter = LocalStoreExporter(config.db_path, config.capture_content)
         self.exporter = exporter
@@ -326,7 +411,7 @@ class AgentMeshClient:
 
         backend: Any = None
         if isinstance(exporter, HttpExporter):
-            backend = HttpBackend(exporter.endpoint, exporter.api_key)
+            backend = HttpBackend(exporter.endpoint, exporter.api_key, timeout_seconds=exporter.timeout_seconds)
         elif isinstance(exporter, LocalStoreExporter):
             local = exporter
             backend = StoreBackend(lambda: local.store)
@@ -367,45 +452,76 @@ def init(
     capture_content: bool | None = None,
     flush_interval: float = 1.0,
     max_batch_size: int = 512,
+    timeout: float | None = None,
+    max_retries: int | None = None,
+    retry_backoff: float | None = None,
+    max_payload_bytes: int | None = None,
     exporter: SpanExporter | None = None,
     policies: list[Any] | None = None,
     guardrails: bool | None = None,
 ) -> AgentMeshClient:
     """Configure tracing and guardrails. Every argument falls back to an environment variable.
 
-    ``AGENTMESH_ENDPOINT``, ``AGENTMESH_API_KEY``, ``AGENTMESH_DB_URL``,
-    ``AGENTMESH_SERVICE_NAME`` (or ``OTEL_SERVICE_NAME``), ``AGENTMESH_ENVIRONMENT``,
-    ``AGENTMESH_TRACING_ENABLED``, ``AGENTMESH_CAPTURE_CONTENT``, ``AGENTMESH_GUARDRAILS``,
-    ``AGENTMESH_POLICY_FILE``.
+    ``FAULTLINE_ENDPOINT``, ``FAULTLINE_API_KEY``, ``FAULTLINE_DB_URL``,
+    ``FAULTLINE_SERVICE_NAME`` (or ``OTEL_SERVICE_NAME``), ``FAULTLINE_ENVIRONMENT``,
+    ``FAULTLINE_TRACING_ENABLED``, ``FAULTLINE_CAPTURE_CONTENT``, ``FAULTLINE_TIMEOUT``,
+    ``FAULTLINE_MAX_RETRIES``, ``FAULTLINE_RETRY_BACKOFF``, ``FAULTLINE_SDK_MAX_BYTES``,
+    ``FAULTLINE_GUARDRAILS``, ``FAULTLINE_POLICY_FILE`` (legacy ``AGENTMESH_*`` environment
+    variables remain supported).
 
     ``policies`` adds guardrail policies in code (``Policy`` objects, dicts, YAML/JSON text, or
     file paths) on top of the policies saved on the server or in the database.
     """
-    policy_file = os.getenv("AGENTMESH_POLICY_FILE")
+    policy_file = env_get("FAULTLINE_POLICY_FILE", "AGENTMESH_POLICY_FILE")
     configured_policies = list(policies or [])
     if policy_file:
         configured_policies.extend(path.strip() for path in policy_file.split(os.pathsep) if path.strip())
+    resolved_timeout = (
+        timeout
+        if timeout is not None
+        else env_float("FAULTLINE_TIMEOUT", "AGENTMESH_TIMEOUT", env_float("FAULTLINE_REQUEST_TIMEOUT", None, 10.0))
+    )
+    resolved_retries = (
+        max_retries if max_retries is not None else env_int("FAULTLINE_MAX_RETRIES", "AGENTMESH_MAX_RETRIES", 3)
+    )
+    resolved_backoff = (
+        retry_backoff if retry_backoff is not None else env_float("FAULTLINE_RETRY_BACKOFF", "AGENTMESH_RETRY_BACKOFF", 0.25)
+    )
+    resolved_max_bytes = (
+        max_payload_bytes
+        if max_payload_bytes is not None
+        else env_int("FAULTLINE_SDK_MAX_BYTES", "AGENTMESH_SDK_MAX_BYTES", DEFAULT_SDK_MAX_PAYLOAD_BYTES)
+    )
     global _client
     config = AgentMeshConfig(
-        endpoint=endpoint if endpoint is not None else os.getenv("AGENTMESH_ENDPOINT") or None,
-        api_key=api_key if api_key is not None else os.getenv("AGENTMESH_API_KEY") or None,
-        db_path=db_path or os.getenv("AGENTMESH_DB_URL") or os.getenv("AGENTMESH_DB") or ".agentmesh/agentmesh.db",
+        endpoint=endpoint if endpoint is not None else env_get("FAULTLINE_ENDPOINT", "AGENTMESH_ENDPOINT") or None,
+        api_key=api_key if api_key is not None else env_get("FAULTLINE_API_KEY", "AGENTMESH_API_KEY") or None,
+        db_path=(
+            db_path
+            or env_get("FAULTLINE_DB_URL", "AGENTMESH_DB_URL")
+            or env_get("FAULTLINE_DB", "AGENTMESH_DB")
+            or default_db_path()
+        ),
         service_name=service_name
-        or os.getenv("AGENTMESH_SERVICE_NAME")
+        or env_get("FAULTLINE_SERVICE_NAME", "AGENTMESH_SERVICE_NAME")
         or os.getenv("OTEL_SERVICE_NAME")
-        or "agentmesh-app",
-        environment=environment or os.getenv("AGENTMESH_ENVIRONMENT") or None,
-        enabled=enabled if enabled is not None else _env_flag("AGENTMESH_TRACING_ENABLED", True),
+        or "faultline-app",
+        environment=environment or env_get("FAULTLINE_ENVIRONMENT", "AGENTMESH_ENVIRONMENT") or None,
+        enabled=enabled if enabled is not None else env_flag("FAULTLINE_TRACING_ENABLED", "AGENTMESH_TRACING_ENABLED", True),
         capture_content=capture_content
         if capture_content is not None
-        else _env_flag("AGENTMESH_CAPTURE_CONTENT", True),
+        else env_flag("FAULTLINE_CAPTURE_CONTENT", "AGENTMESH_CAPTURE_CONTENT", True),
         flush_interval=flush_interval,
         max_batch_size=max_batch_size,
-        guardrails=guardrails if guardrails is not None else _env_flag("AGENTMESH_GUARDRAILS", True),
+        timeout=max(float(resolved_timeout), 0.1),
+        max_retries=max(min(int(resolved_retries), 10), 0),
+        retry_backoff=max(float(resolved_backoff), 0.0),
+        max_payload_bytes=max(int(resolved_max_bytes), 1024),
+        guardrails=guardrails if guardrails is not None else env_flag("FAULTLINE_GUARDRAILS", "AGENTMESH_GUARDRAILS", True),
         policies=configured_policies,
         # A worker process started by a swarm joins it through the environment.
-        swarm_id=os.getenv("AGENTMESH_SWARM_ID") or None,
-        swarm_name=os.getenv("AGENTMESH_SWARM_NAME") or None,
+        swarm_id=env_get("FAULTLINE_SWARM_ID", "AGENTMESH_SWARM_ID") or None,
+        swarm_name=env_get("FAULTLINE_SWARM_NAME", "AGENTMESH_SWARM_NAME") or None,
     )
     with _client_lock:
         previous = _client
@@ -441,7 +557,7 @@ def shutdown(timeout: float = 5.0) -> None:
 def _flush_at_exit() -> None:
     if _client is not None:
         try:
-            _client.flush(timeout=5.0)
+            _client.shutdown(timeout=5.0)
         except Exception:  # pragma: no cover - interpreter shutdown
             pass
 
@@ -1166,7 +1282,11 @@ def _env_flag(name: str, default: bool) -> bool:
 
 
 def _capture_content() -> bool:
-    return _client.config.capture_content if _client is not None else _env_flag("AGENTMESH_CAPTURE_CONTENT", True)
+    return _client.config.capture_content if _client is not None else env_flag("FAULTLINE_CAPTURE_CONTENT", "AGENTMESH_CAPTURE_CONTENT", True)
+
+
+FaultlineClient = AgentMeshClient
+FaultlineConfig = AgentMeshConfig
 
 
 def _named_arguments(fn: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:

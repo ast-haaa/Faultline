@@ -1,6 +1,6 @@
 # Examples
 
-AgentMesh ships with 23 runnable examples covering every major feature. Examples use `MockModelProvider`, a local provider, or the SDK offline by default — no API key required unless noted.
+Faultline ships with 23 runnable examples covering every major feature. Examples use `MockModelProvider`, a local provider, or the SDK offline by default — no API key required unless noted.
 
 ---
 
@@ -11,14 +11,14 @@ AgentMesh ships with 23 runnable examples covering every major feature. Examples
 python examples/hello_agent.py
 
 # Or via the CLI
-agentmesh run examples/hello_agent.py
+faultline run examples/hello_agent.py
 ```
 
 Start the dashboard first to see traces appear in real time:
 
 ```bash
-agentmesh demo seed --reset
-agentmesh dashboard
+faultline demo seed --reset
+faultline dashboard
 ```
 
 ---
@@ -29,7 +29,7 @@ agentmesh dashboard
 
 | File | What it demonstrates |
 |---|---|
-| `sdk_quickstart.py` | Trace plain Python with `@agentmesh.observe`, `trace()`, sessions, and scores. Offline, no API keys. |
+| `sdk_quickstart.py` | Trace plain Python with `@faultline.observe`, `trace()`, sessions, and scores. Offline, no API keys. |
 | `otel_genai_export.py` | A standard OpenTelemetry app sending GenAI spans to `POST /v1/traces` (needs a running dashboard) |
 | `llm_client_auto_instrumentation.py` | `instrument_openai()` / `instrument_anthropic()` with real API calls, including streaming |
 | `agent_swarm.py` | A planner fans work out to 12 researchers in workers that share only a JSON context; they message a writer, who hands off to a reviewer. Shows one swarm across 13 traces. Offline, no API keys. |
@@ -38,7 +38,7 @@ agentmesh dashboard
 | `policies/swarm-safety.yaml` | Swarm-wide limits (agents, concurrency, spawn rate, spend, runtime) plus per-trace fan-out caps |
 | `datasets_experiments.py` | Save a trace as a test case, run two agent versions as experiments with `ExactMatch`, `Contains`, and `LLMJudge`, then compare. Offline, no API keys. |
 | `../sdks/typescript/examples/quickstart.mjs` | TypeScript: trace a Node.js agent with a session and scores (needs a running dashboard) |
-| `../sdks/typescript/examples/experiment.mjs` | TypeScript: run an experiment over a dataset stored in AgentMesh |
+| `../sdks/typescript/examples/experiment.mjs` | TypeScript: run an experiment over a dataset stored in Faultline |
 
 ### Basics
 
@@ -85,7 +85,7 @@ agentmesh dashboard
 
 | File | What it demonstrates |
 |---|---|
-| `failed_run_debugging.py` | Deliberate workflow failure, `agentmesh diagnose` output, failure inbox in the dashboard |
+| `failed_run_debugging.py` | Deliberate workflow failure, `faultline diagnose` output, failure inbox in the dashboard |
 | `time_travel_debugging.py` | Checkpoints, `patch-memory`, and re-run from a mid-workflow state |
 | `replay_from_checkpoint.py` | Deterministic replay from a selected checkpoint |
 

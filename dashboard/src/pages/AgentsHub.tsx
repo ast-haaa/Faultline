@@ -3,7 +3,7 @@
  * Tabs: Agents | Swarms | Workflows
  */
 import { Bot, GitBranch, Network } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Tabs } from '../components/ui/Tabs'
 import { AgentsPage } from './AgentsPage'
 import { SwarmsPage } from './SwarmsPage'
@@ -67,9 +67,14 @@ export function AgentsHub({
 }) {
   const [tab, setTab] = useState<TabId>(initialTab ?? 'agents')
 
+  useEffect(() => {
+    if (initialTab)
+      setTab(initialTab)
+  }, [initialTab])
+
   return (
     <div className="flex min-w-0 flex-col gap-0">
-      <Tabs value={tab} onChange={setTab} items={TAB_ITEMS} className="mb-5" />
+      <Tabs value={tab} onChange={setTab} items={TAB_ITEMS} className="mb-6" />
       {tab === 'agents'
         ? (
             <AgentsPage

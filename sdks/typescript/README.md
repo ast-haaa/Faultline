@@ -1,6 +1,6 @@
-# agentmesh-sdk
+# Faultline TypeScript SDK (`agentmesh-sdk`)
 
-Trace, score, and evaluate AI agents written in TypeScript or JavaScript, and see every run in [AgentMesh](https://github.com/raghuece455/AgentMesh), the free, open-source, self-hosted observability platform for AI agents.
+Trace, score, and evaluate AI agents written in TypeScript or JavaScript, and see every run in [Faultline](https://github.com/ast-haaa/Faultline), the free, open-source, self-hosted observability platform for AI agents (upstream heritage: [AgentMesh](https://github.com/raghuece455/AgentMesh)).
 
 - `observe()`, `trace()`, and `span()` build nested traces across async code, with sessions, users, and tags
 - `instrumentOpenAI()` and `instrumentAnthropic()` record model, tokens (including cache and reasoning tokens), prompts, outputs, and tool calls, streaming included
@@ -13,7 +13,8 @@ Requires Node.js 18+ (or Bun/Deno with Node compatibility). Works from ESM and C
 ## Install
 
 ```bash
-pip install agentmesh-ai && agentmesh dashboard      # the server, http://127.0.0.1:8787
+# Start the Faultline server from your Faultline checkout (http://127.0.0.1:8787)
+pip install -e . && faultline dashboard
 npm install agentmesh-sdk
 ```
 
@@ -23,7 +24,7 @@ npm install agentmesh-sdk
 import OpenAI from "openai";
 import { flush, init, instrumentOpenAI, observe, score, trace } from "agentmesh-sdk";
 
-init({ serviceName: "support-bot" });             // AGENTMESH_ENDPOINT, default http://127.0.0.1:8787
+init({ serviceName: "support-bot" });             // FAULTLINE_ENDPOINT (or AGENTMESH_ENDPOINT), default http://127.0.0.1:8787
 const openai = instrumentOpenAI(new OpenAI());
 
 const lookupOrder = observe(
@@ -54,17 +55,17 @@ Open the dashboard: the trace shows `support_agent` → `lookup_order` and the m
 
 | Option | Env var | Default |
 |---|---|---|
-| `endpoint` | `AGENTMESH_ENDPOINT` | `http://127.0.0.1:8787` |
-| `apiKey` | `AGENTMESH_API_KEY` | none (sent as `Authorization: Bearer`) |
-| `serviceName` | `AGENTMESH_SERVICE_NAME`, `OTEL_SERVICE_NAME` | `agentmesh-app` |
-| `environment` | `AGENTMESH_ENVIRONMENT` | none |
-| `enabled` | `AGENTMESH_TRACING_ENABLED` | `true` |
-| `captureContent` | `AGENTMESH_CAPTURE_CONTENT` | `true` (set `false` to keep prompts and outputs out of traces) |
+| `endpoint` | `FAULTLINE_ENDPOINT`, `AGENTMESH_ENDPOINT` | `http://127.0.0.1:8787` |
+| `apiKey` | `FAULTLINE_API_KEY`, `AGENTMESH_API_KEY` | none (sent as `Authorization: Bearer`) |
+| `serviceName` | `FAULTLINE_SERVICE_NAME`, `AGENTMESH_SERVICE_NAME`, `OTEL_SERVICE_NAME` | `faultline-app` |
+| `environment` | `FAULTLINE_ENVIRONMENT`, `AGENTMESH_ENVIRONMENT` | none |
+| `enabled` | `FAULTLINE_TRACING_ENABLED`, `AGENTMESH_TRACING_ENABLED` | `true` |
+| `captureContent` | `FAULTLINE_CAPTURE_CONTENT`, `AGENTMESH_CAPTURE_CONTENT` | `true` (set `false` to keep prompts and outputs out of traces) |
 | `flushIntervalMs`, `maxBatchSize`, `maxQueueSize` | | `1000`, `512`, `10000` |
 | `headers` | | extra HTTP headers |
 | `exporter` | | custom exporter, e.g. `new InMemoryExporter()` in tests |
 
-Spans are batched and sent in the background. Export errors never reach your code (set `AGENTMESH_DEBUG=true` to log them). Call `flush()` before a short-lived process exits; `shutdown()` flushes and stops.
+Spans are batched and sent in the background. Export errors never reach your code (set `FAULTLINE_DEBUG=true` to log them). Call `flush()` before a short-lived process exits; `shutdown()` flushes and stops.
 
 ### Spans
 
@@ -116,11 +117,11 @@ const result = await runExperiment({
 console.log(result.summary.scores, result.url);
 ```
 
-Each item runs in its own trace; scores are attached to those traces and the experiment is stored on the server, where the dashboard compares it with other runs. See [Datasets, Experiments, and LLM-as-Judge](https://github.com/raghuece455/AgentMesh/blob/main/docs/datasets-and-experiments.md).
+Each item runs in its own trace; scores are attached to those traces and the experiment is stored on the server, where the dashboard compares it with other runs. See [Datasets, Experiments, and LLM-as-Judge](https://github.com/ast-haaa/Faultline/blob/main/docs/datasets-and-experiments.md).
 
 ## Other OpenTelemetry sources
 
-Already using the Vercel AI SDK, OpenLLMetry, or another OpenTelemetry instrumentation? Point its OTLP exporter at `http://127.0.0.1:8787/v1/traces`; AgentMesh understands those attributes too, and this SDK's spans appear in the same traces view.
+Already using the Vercel AI SDK, OpenLLMetry, or another OpenTelemetry instrumentation? Point its OTLP exporter at `http://127.0.0.1:8787/v1/traces`; Faultline understands those attributes too, and this SDK's spans appear in the same traces view.
 
 ## License
 

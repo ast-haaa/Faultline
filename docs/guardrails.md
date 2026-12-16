@@ -2,7 +2,7 @@
 
 Observability tells you an agent looped 400 times, called a delete tool in production, or spent $80 on one ticket. Guardrails stop it while it happens.
 
-A **policy** decides, before each tool call, LLM call, and agent start, whether it runs, needs a person's approval, or is blocked. A **halt** (the kill switch) stops a trace, an agent, a service, or everything at once. Both are saved in AgentMesh and reach running agents within seconds, without a redeploy.
+A **policy** decides, before each tool call, LLM call, and agent start, whether it runs, needs a person's approval, or is blocked. A **halt** (the kill switch) stops a trace, an agent, a service, or everything at once. Both are saved in Faultline and reach running agents within seconds, without a redeploy.
 
 ![Guardrails page: active halt, blocked calls, and policies](../dashboard/screenshots/guardrails.png)
 
@@ -12,28 +12,28 @@ A **policy** decides, before each tool call, LLM call, and agent start, whether 
 
 | Agents built with | What is checked | Status |
 |---|---|---|
-| Python SDK: `@agentmesh.observe(kind="tool" \| "llm" \| "agent")`, `agentmesh.span()` | every tool, LLM, and agent span, before the function body runs | enforced |
+| Python SDK: `@faultline.observe(kind="tool" \| "llm" \| "agent")`, `faultline.span()` | every tool, LLM, and agent span, before the function body runs | enforced |
 | OpenAI and Anthropic clients via `instrument_openai()` / `instrument_anthropic()` | every Chat Completions, Responses, Embeddings, and Messages call, before the HTTP request | enforced |
-| AgentMesh runtime (`Workflow`, `Agent`, `ToolRegistry`) | every tool call, model call, and agent run | enforced |
+| Faultline runtime (`Workflow`, `Agent`, `ToolRegistry`) | every tool call, model call, and agent run | enforced |
 | TypeScript SDK | | planned; traces still show up |
 | Other frameworks over OTLP (`/v1/traces`) | | observe only: spans arrive after the call, so they cannot be blocked |
 
-To enforce policies on a framework that only exports OpenTelemetry, wrap its tool functions with `@agentmesh.observe(kind="tool")`.
+To enforce policies on a framework that only exports OpenTelemetry, wrap its tool functions with `@faultline.observe(kind="tool")`.
 
 ---
 
 ## Quickstart
 
 ```python
-import agentmesh
-from agentmesh import PolicyViolation
+import faultline
+from faultline import PolicyViolation
 
-agentmesh.init(service_name="support-bot")      # the local database, or endpoint=... for a server
+faultline.init(service_name="support-bot")      # the local database, or endpoint=... for a server
 
-@agentmesh.observe(kind="tool")
+@faultline.observe(kind="tool")
 def delete_customer(customer_id: str, env: str) -> str: ...
 
-@agentmesh.observe(kind="tool")
+@faultline.observe(kind="tool")
 def search_orders(query: str) -> list[dict]: ...
 ```
 
@@ -54,7 +54,7 @@ rules:
 ```
 
 ```bash
-agentmesh policy apply policy.yaml
+faultline policy apply policy.yaml
 ```
 
 The agent now gets an exception instead of running the call:
@@ -138,7 +138,7 @@ A rule matches when every key in `match` matches and nothing in `except` does. P
 | `model` | requested model (LLM calls only) |
 | `name` | span name for any kind |
 | `agent` | the agent the call runs under |
-| `provider`, `service`, `environment` | `gen_ai.provider.name`, `service_name`, `environment` from `agentmesh.init()` |
+| `provider`, `service`, `environment` | `gen_ai.provider.name`, `service_name`, `environment` from `faultline.init()` |
 | `host` | a host the call would reach, from its span attributes (`url.full`, `server.address`, ...) or its arguments. Calls with no host never match, so `match: {kind: tool, host: "*"}` scopes an allowlist to calls that go somewhere. See [access.md](access.md) |
 | `arguments` | argument values by name; dotted paths reach nested values (`payee.country`) |
 | `input_regex` | a regular expression searched in the call's arguments or prompt |
@@ -164,7 +164,7 @@ Limits count what one trace has done. When a call would break a limit, it is den
 | `max_agent_depth` | agents nested more than N deep (agents starting agents starting agents) |
 | `max_child_agents` | an agent starting more than N sub-agents (swarm fan-out) |
 
-Spend and tokens are known only after an LLM call returns, so the call that crosses `max_cost_usd` completes and every later call in the trace is stopped. The SDK counts cost from `agentmesh.cost_usd` or estimates it from token usage and the pricing table.
+Spend and tokens are known only after an LLM call returns, so the call that crosses `max_cost_usd` completes and every later call in the trace is stopped. The SDK counts cost from `faultline.cost_usd` / `agentmesh.cost_usd` or estimates it from token usage and the pricing table.
 
 Several policies can apply at once. Every non-allow decision is recorded, and the strictest enforced one decides: `deny` over `require_approval` over `warn`.
 
@@ -196,11 +196,11 @@ swarm:
 
 The server evaluates these from the spans it has received and **halts the swarm** when one is broken: every agent in it fails its next call, in every process, and the halt stays until someone releases it on the Guardrails page. In `monitor` mode the breach is recorded and nothing is stopped.
 
-This is not instant. A swarm is stopped once its spans reach the server (about a second), the server has evaluated the limits (`AGENTMESH_SWARM_LIMIT_INTERVAL_SECONDS`, default 15), and its agents have polled the halt (`AGENTMESH_GUARDRAILS_REFRESH_SECONDS`, default 5) — so expect a handful of seconds and some overshoot. Use per-trace limits for instant, in-process caps and swarm limits for the total.
+This is not instant. A swarm is stopped once its spans reach the server (about a second), the server has evaluated the limits (`FAULTLINE_SWARM_LIMIT_INTERVAL_SECONDS`, default 15), and its agents have polled the halt (`FAULTLINE_GUARDRAILS_REFRESH_SECONDS`, default 5) — so expect a handful of seconds and some overshoot. Use per-trace limits for instant, in-process caps and swarm limits for the total.
 
-A limit halts a swarm once. If you release that halt while the swarm is still over the limit, AgentMesh leaves it alone — the override is yours — until a different limit breaks.
+A limit halts a swarm once. If you release that halt while the swarm is still over the limit, Faultline leaves it alone — the override is yours — until a different limit breaks.
 
-Run a check yourself with `agentmesh swarms check` or `POST /api/swarms/check`; `--no-enforce` (`?enforce=false`) is a dry run that writes nothing. The Swarms page shows usage against every limit that applies.
+Run a check yourself with `faultline swarms check` or `POST /api/swarms/check`; `--no-enforce` (`?enforce=false`) is a dry run that writes nothing. The Swarms page shows usage against every limit that applies.
 
 ---
 
@@ -209,7 +209,7 @@ Run a check yourself with `agentmesh swarms check` or `POST /api/swarms/check`; 
 Replay recent traces through a policy to see what it would have blocked, without touching running agents:
 
 ```bash
-agentmesh policy simulate policy.yaml --hours 24
+faultline policy simulate policy.yaml --hours 24
 ```
 
 ```json
@@ -231,13 +231,13 @@ In the dashboard, **Simulate on recent traces** in the policy editor shows the s
 Stop agents now, from the dashboard (**Stop agents**), the CLI, or the API:
 
 ```bash
-agentmesh halt create --service support-bot --reason "Refund loop in production"
-agentmesh halt create --agent research_swarm
-agentmesh halt create --swarm swarm_8c1f04e2a9b3d756      # every agent in one swarm, see swarms.md
-agentmesh halt create --trace 4bf92f3577b34da6a3ce929d0e0e4736
-agentmesh halt create --all
-agentmesh halt list
-agentmesh halt release <halt_id>
+faultline halt create --service support-bot --reason "Refund loop in production"
+faultline halt create --agent research_swarm
+faultline halt create --swarm swarm_8c1f04e2a9b3d756      # every agent in one swarm, see swarms.md
+faultline halt create --trace 4bf92f3577b34da6a3ce929d0e0e4736
+faultline halt create --all
+faultline halt list
+faultline halt release <halt_id>
 ```
 
 A halted agent's next span raises `AgentHalted` (a `PolicyViolation`). Halting a service or everything also stops new traces from starting. Halts and releases are written to the audit log.
@@ -251,34 +251,34 @@ A halted agent's next span raises `AgentHalted` (a `PolicyViolation`). Halting a
 - **Synchronous code** blocks the calling thread until a reviewer answers.
 - **Async code** (`async def` tools, `await client.messages.create(...)`) waits in a worker thread, so the event loop keeps serving other requests.
 
-When nobody answers within `approval.timeout_seconds` (default 300), the call is denied. Approvals work with the local database and with an AgentMesh server (`endpoint=`); policies passed only in code have nowhere to send the request, so those calls are denied.
+When nobody answers within `approval.timeout_seconds` (default 300), the call is denied. Approvals work with the local database and with a Faultline server (`endpoint=`); policies passed only in code have nowhere to send the request, so those calls are denied.
 
 ---
 
 ## Policies in code
 
-Pass policies to `agentmesh.init()` as dicts, YAML/JSON text, file paths, or `Policy` objects. They apply on top of the policies saved in AgentMesh:
+Pass policies to `faultline.init()` as dicts, YAML/JSON text, file paths, or `Policy` objects. They apply on top of the policies saved in Faultline:
 
 ```python
-agentmesh.init(
+faultline.init(
     service_name="support-bot",
     policies=["policies/production.yaml", {"name": "local-limits", "limits": {"max_steps": 200}}],
 )
 ```
 
-Or set `AGENTMESH_POLICY_FILE=policies/production.yaml` (several files separated by `;` on Windows and `:` elsewhere).
+Or set `FAULTLINE_POLICY_FILE=policies/production.yaml` (several files separated by `;` on Windows and `:` elsewhere).
 
 ---
 
 ## How enforcement works
 
-- Policies and active halts are loaded from wherever traces go (the database, or `GET /api/guardrails/runtime` on the server) and cached for `AGENTMESH_GUARDRAILS_REFRESH_SECONDS` (default 5).
+- Policies and active halts are loaded from wherever traces go (the database, or `GET /api/guardrails/runtime` on the server) and cached for `FAULTLINE_GUARDRAILS_REFRESH_SECONDS` (default 5).
 - Checks run in the agent's process against the cached policies: pattern matching and counters, with no network call. Only the very first check waits for policies to load; after that, a server is re-polled in a background thread, so a slow or unreachable server never delays an agent.
-- If policies cannot be loaded, the last loaded policies stay in force (a warning is logged once). If none were ever loaded, calls are allowed, unless `AGENTMESH_GUARDRAILS_FAIL_CLOSED=true`, which denies every call until policies load.
-- With `AGENTMESH_CAPTURE_CONTENT=false`, approval requests show argument names but not their values. Secrets are redacted from approval arguments either way.
-- `AGENTMESH_GUARDRAILS=false` (or `agentmesh.init(guardrails=False)`) turns enforcement off in that process.
+- If policies cannot be loaded, the last loaded policies stay in force (a warning is logged once). If none were ever loaded, calls are allowed, unless `FAULTLINE_GUARDRAILS_FAIL_CLOSED=true`, which denies every call until policies load.
+- With `FAULTLINE_CAPTURE_CONTENT=false`, approval requests show argument names but not their values. Secrets are redacted from approval arguments either way.
+- `FAULTLINE_GUARDRAILS=false` (or `faultline.init(guardrails=False)`) turns enforcement off in that process.
 - Per-trace counters for limits are kept in memory for the most recent 2,000 traces per process. A trace that spans several processes is limited per process.
-- SDK decisions travel with the span as `agentmesh.policy.decision` events and are stored when the span is ingested; runtime decisions are written directly and appear as `policy.decision` trace events.
+- SDK decisions travel with the span as `agentmesh.policy.decision` / `faultline.policy.decision` events and are stored when the span is ingested; runtime decisions are written directly and appear as `policy.decision` trace events.
 
 ---
 
@@ -288,36 +288,36 @@ Or set `AGENTMESH_POLICY_FILE=policies/production.yaml` (several files separated
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AGENTMESH_GUARDRAILS` | `true` | Enforce policies in this process |
-| `AGENTMESH_POLICY_FILE` | | Extra policy files to enforce |
-| `AGENTMESH_GUARDRAILS_REFRESH_SECONDS` | `5` | How often policies and halts are reloaded |
-| `AGENTMESH_GUARDRAILS_FAIL_CLOSED` | `false` | Deny calls while no policies could be loaded |
-| `AGENTMESH_SWARM_LIMIT_INTERVAL_SECONDS` | `15` | How often the server checks swarm limits; `0` turns the scheduler off (use `agentmesh swarms check`) |
+| `FAULTLINE_GUARDRAILS` | `true` | Enforce policies in this process |
+| `FAULTLINE_POLICY_FILE` | | Extra policy files to enforce |
+| `FAULTLINE_GUARDRAILS_REFRESH_SECONDS` | `5` | How often policies and halts are reloaded |
+| `FAULTLINE_GUARDRAILS_FAIL_CLOSED` | `false` | Deny calls while no policies could be loaded |
+| `FAULTLINE_SWARM_LIMIT_INTERVAL_SECONDS` | `15` | How often the server checks swarm limits; `0` turns the scheduler off (use `faultline swarms check`) |
 
 ### Exceptions
 
 | Exception | Raised when |
 |---|---|
-| `agentmesh.PolicyViolation` | a rule or limit denied the call (base class of the two below) |
-| `agentmesh.AgentHalted` | a halt stopped the call |
-| `agentmesh.ApprovalDenied` | a reviewer rejected the call or nobody answered in time |
+| `faultline.PolicyViolation` | a rule or limit denied the call (base class of the two below) |
+| `faultline.AgentHalted` | a halt stopped the call |
+| `faultline.ApprovalDenied` | a reviewer rejected the call or nobody answered in time |
 
 `exc.details` includes `rule`, `policy`, `kind`, `target`, `trace_id`, and, for limits, `limit`, `max`, and `used`.
 
 ### CLI
 
 ```bash
-agentmesh policy validate policy.yaml
-agentmesh policy apply policy.yaml [--disabled]     # create, or update the policy with that name
-agentmesh policy list
-agentmesh policy show <name>
-agentmesh policy enable <name> | disable <name> | remove <name>
-agentmesh policy simulate <file-or-name> [--hours 24] [--limit 200]
-agentmesh policy decisions [--action blocked|would_block|require_approval|warn] [--trace <id>]
-agentmesh swarms check [--no-enforce]                # evaluate swarm limits once
-agentmesh halt create (--all | --swarm ID | --service NAME | --agent NAME | --trace ID) [--reason TEXT]
-agentmesh halt list [--all]
-agentmesh halt release <halt_id>
+faultline policy validate policy.yaml
+faultline policy apply policy.yaml [--disabled]     # create, or update the policy with that name
+faultline policy list
+faultline policy show <name>
+faultline policy enable <name> | disable <name> | remove <name>
+faultline policy simulate <file-or-name> [--hours 24] [--limit 200]
+faultline policy decisions [--action blocked|would_block|require_approval|warn] [--trace <id>]
+faultline swarms check [--no-enforce]                # evaluate swarm limits once
+faultline halt create (--all | --swarm ID | --service NAME | --agent NAME | --trace ID) [--reason TEXT]
+faultline halt list [--all]
+faultline halt release <halt_id>
 ```
 
 ### API

@@ -1,6 +1,6 @@
 # Prompts
 
-AgentMesh records every prompt sent to a model — the full system prompt, the rendered user prompt, and the model response. These records form a **Prompt Registry**: a versioned history of every prompt your agents have used.
+Faultline records every prompt sent to a model — the full system prompt, the rendered user prompt, and the model response. These records form a **Prompt Registry**: a versioned history of every prompt your agents have used.
 
 ---
 
@@ -56,7 +56,7 @@ curl http://127.0.0.1:8787/api/prompts?agent_name=writer&limit=50
 ### Via the CLI
 
 ```bash
-agentmesh traces show <trace_id>    # includes prompts in the detail output
+faultline traces show <trace_id>    # includes prompts in the detail output
 ```
 
 ---
@@ -73,7 +73,7 @@ This makes it easy to answer: *"Did the prompt change between the run that worke
 
 ```python
 import asyncio
-from agentmesh import Agent, MockModelProvider, Workflow, SQLiteStore
+from faultline import Agent, MockModelProvider, Workflow, SQLiteStore
 
 store    = SQLiteStore()
 provider = MockModelProvider(["Research complete."])

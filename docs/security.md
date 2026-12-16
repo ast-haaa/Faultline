@@ -1,6 +1,6 @@
 # Security
 
-AgentMesh is `v0.5.0` software. The security posture is **local-first and auth-ready**, designed for safe local development, evaluation, and single-team self-hosting — not yet enterprise-hardened.
+Faultline is `v0.5.0` software. The security posture is **local-first and auth-ready**, designed for safe local development, evaluation, and single-team self-hosting — not yet enterprise-hardened.
 
 ---
 
@@ -8,7 +8,7 @@ AgentMesh is `v0.5.0` software. The security posture is **local-first and auth-r
 
 ### Secret Redaction
 
-AgentMesh automatically redacts common secret patterns before persisting trace data or exporting:
+Faultline automatically redacts common secret patterns before persisting trace data or exporting:
 
 - API keys matching patterns like `sk-...`, `AIza...`, `sk-ant-...`
 - Environment variable names matching `*_API_KEY`, `*_SECRET`, `*_TOKEN`, `*_PASSWORD`
@@ -34,8 +34,8 @@ agent = Agent(
 Protect the dashboard API with a bearer token:
 
 ```bash
-export AGENTMESH_AUTH_MODE=api_key
-export AGENTMESH_API_KEY=your-secret-key
+export FAULTLINE_AUTH_MODE=api_key
+export FAULTLINE_API_KEY=your-secret-key
 ```
 
 All API routes, the live event stream, and the OTLP receiver (`POST /v1/traces`) then require:
@@ -44,9 +44,9 @@ All API routes, the live event stream, and the OTLP receiver (`POST /v1/traces`)
 Authorization: Bearer your-secret-key
 ```
 
-`X-AgentMesh-Api-Key: your-secret-key` is accepted as well. The dashboard asks for the key the first time it gets a `401` and keeps it in that browser's local storage. OpenTelemetry exporters send it with `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20your-secret-key"`; the SDK with `agentmesh.init(api_key=...)` or `AGENTMESH_API_KEY`.
+`X-Faultline-Api-Key: your-secret-key` (or legacy `X-AgentMesh-Api-Key`) is accepted as well. The dashboard asks for the key the first time it gets a `401` and keeps it in that browser's local storage. OpenTelemetry exporters send it with `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20your-secret-key"`; the SDK with `faultline.init(api_key=...)` or `FAULTLINE_API_KEY`.
 
-The default is `AGENTMESH_AUTH_MODE=none` (open access), which is correct for local single-user development.
+The default is `FAULTLINE_AUTH_MODE=none` (open access), which is correct for local single-user development.
 
 ---
 
@@ -54,16 +54,16 @@ The default is `AGENTMESH_AUTH_MODE=none` (open access), which is correct for lo
 
 | Control | Setting |
 |---|---|
-| Don't store prompt/response text at all | `AGENTMESH_CAPTURE_CONTENT=false` on the server, or `agentmesh.init(capture_content=False)` in the SDK. Token usage, cost, timing, and errors are still recorded. |
-| Limit stored content size | `AGENTMESH_MAX_CONTENT_CHARS` (default 100,000 characters per field) |
-| Limit request size | `AGENTMESH_MAX_OTLP_BYTES` (default 32 MiB, enforced before and after gzip/deflate decompression; larger requests get `413`) |
-| Delete old data | `agentmesh traces prune --older-than 30d [--vacuum]` |
+| Don't store prompt/response text at all | `FAULTLINE_CAPTURE_CONTENT=false` on the server, or `faultline.init(capture_content=False)` in the SDK. Token usage, cost, timing, and errors are still recorded. |
+| Limit stored content size | `FAULTLINE_MAX_CONTENT_CHARS` (default 100,000 characters per field) |
+| Limit request size | `FAULTLINE_MAX_OTLP_BYTES` (default 32 MiB, enforced before and after gzip/deflate decompression; larger requests get `413`) |
+| Delete old data | `faultline traces prune --older-than 30d [--vacuum]` |
 
 ### Alert Webhooks
 
 - Only `http`/`https` webhook URLs are accepted, and redirects are never followed.
 - Webhook URLs (which often embed a token, as Slack's do) and signing secrets are masked in API responses and the dashboard.
-- With `--secret` / `channel.secret`, payloads carry `X-AgentMesh-Timestamp` and `X-AgentMesh-Signature` (HMAC-SHA256 over `"<timestamp>.<body>"`) so receivers can reject forged calls. See [alerts.md](alerts.md#verify-signatures).
+- With `--secret` / `channel.secret`, payloads carry `X-Faultline-Timestamp` and `X-Faultline-Signature` (plus legacy `X-AgentMesh-*` headers; HMAC-SHA256 over `"<timestamp>.<body>"`) so receivers can reject forged calls. See [alerts.md](alerts.md#verify-signatures).
 - The server makes outbound requests to the URLs in alert rules. Turn on API-key auth before exposing it, so that only trusted clients can create rules.
 
 ---
@@ -73,7 +73,7 @@ The default is `AGENTMESH_AUTH_MODE=none` (open access), which is correct for lo
 Every tool declares a permission level. An agent must hold the matching permission in its `permissions` set to call the tool. Attempts to call a tool without the required permission are blocked and recorded in the trace.
 
 ```python
-from agentmesh import tool, PermissionLevel, Agent
+from faultline import tool, PermissionLevel, Agent
 
 @tool("delete_user", "Delete a user account.", {"user_id": "string"},
       permission=PermissionLevel.SENSITIVE)
@@ -143,9 +143,9 @@ Do not open a public GitHub issue for security vulnerabilities — use the GitHu
 
 By default, all trace data stays on your machine:
 
-- SQLite database at `.agentmesh/agentmesh.db`
+- SQLite database at `.faultline/faultline.db` (or existing `.agentmesh/agentmesh.db`)
 - Dashboard API bound to `127.0.0.1` (not exposed to the network)
 - No telemetry sent to Anthropic or any third party
 - No cloud account required
 
-To share data with a team, deploy the dashboard server behind a reverse proxy (nginx, Caddy) with TLS and set `AGENTMESH_AUTH_MODE=api_key`.
+To share data with a team, deploy the dashboard server behind a reverse proxy (nginx, Caddy) with TLS and set `FAULTLINE_AUTH_MODE=api_key`.

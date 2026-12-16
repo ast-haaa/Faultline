@@ -1,6 +1,6 @@
 import asyncio
 
-from agentmesh import Agent, MockModelProvider, PermissionLevel, SQLiteStore, Task, ToolCallRequest, ToolRegistry, Workflow, tool
+from faultline import Agent, MockModelProvider, PermissionLevel, SQLiteStore, Task, ToolCallRequest, ToolRegistry, Workflow, tool
 
 
 @tool(
@@ -29,7 +29,7 @@ async def main() -> None:
         ToolRegistry([archive_customer_record]),
         {PermissionLevel.READ, PermissionLevel.SENSITIVE},
     )
-    workflow = Workflow("human-approval", store=SQLiteStore(".agentmesh/examples.db"))
+    workflow = Workflow("human-approval", store=SQLiteStore(".faultline/examples.db"))
     workflow.add_agent(agent)
     workflow.add_step(
         "operator",

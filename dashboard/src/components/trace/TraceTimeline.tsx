@@ -10,8 +10,7 @@ import { SearchInput } from '../ui/Field'
 import { KIND_META, SpanKindIcon } from './SpanKindIcon'
 
 /**
- * Span tree and waterfall in one view, as in Datadog APM and Jaeger: each row is a span,
- * indented under its parent, with a bar placed on the trace's time axis.
+ * Hierarchical span waterfall timeline with keyboard navigation, failure highlighting, and search.
  */
 export function TraceTimeline({ spans, selectedId, onSelect }: { spans: SpanRecord[]; selectedId?: string; onSelect: (span: SpanRecord) => void }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
@@ -23,7 +22,6 @@ export function TraceTimeline({ spans, selectedId, onSelect }: { spans: SpanReco
   const filtering = query.trim() !== '' || errorsOnly
   const failedCount = useMemo(() => spans.filter(isFailedSpan).length, [spans])
 
-  // Parent chain for every span, used to keep a match's ancestors visible and to expand them on selection.
   const ancestors = useMemo(() => {
     const map = new Map<string, string[]>()
     const stack: Array<{ id: string; depth: number }> = []
@@ -76,8 +74,6 @@ export function TraceTimeline({ spans, selectedId, onSelect }: { spans: SpanReco
     return result
   }, [rows, collapsed, matches, ancestors])
 
-  // When the selection changes (for example with j/k), expand its parents and scroll it into view.
-  // Only on a change, so Collapse all still works while a span is selected.
   const revealed = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (!selectedId || revealed.current === selectedId)
@@ -107,30 +103,35 @@ export function TraceTimeline({ spans, selectedId, onSelect }: { spans: SpanReco
 
   return (
     <div ref={containerRef} className="min-w-0">
-      <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-        <SearchInput className="w-56" value={query} onChange={setQuery} placeholder="Find spans" />
-        <Button size="sm" variant={errorsOnly ? 'subtle' : 'ghost'} aria-pressed={errorsOnly} disabled={!failedCount && !errorsOnly} onClick={() => setErrorsOnly(value => !value)}>
-          <AlertOctagon className={cn(errorsOnly && 'text-danger')} />Errors only{failedCount > 0 && <span className="tabular text-danger-text">{failedCount}</span>}
+      <div className="flex flex-wrap items-center gap-2.5 border-b border-line bg-surface-2/30 px-4 py-3">
+        <SearchInput className="w-60" value={query} onChange={setQuery} placeholder="Search spans..." />
+        <Button size="sm" variant={errorsOnly ? 'danger' : 'ghost'} aria-pressed={errorsOnly} disabled={!failedCount && !errorsOnly} onClick={() => setErrorsOnly(value => !value)}>
+          <AlertOctagon className={cn(errorsOnly && 'text-danger-text')} />
+          <span>Errors only</span>
+          {failedCount > 0 && <span className="tabular font-mono font-semibold text-danger-text">{failedCount}</span>}
         </Button>
-        {matches && <span className="text-xs text-fg-subtle">{matches.size} of {rows.length} spans match</span>}
-        <div className="ml-auto flex items-center gap-1">
+        {matches && <span className="text-[12.5px] text-fg-subtle">{matches.size} of {rows.length} spans</span>}
+        <div className="ml-auto flex items-center gap-1.5">
           <Button size="sm" variant="ghost" disabled={filtering || collapsed.size === 0} onClick={() => setCollapsed(new Set())}><ChevronsUpDown />Expand all</Button>
           <Button size="sm" variant="ghost" disabled={filtering || parents.length === 0} onClick={() => setCollapsed(new Set(parents))}><ChevronsDownUp />Collapse all</Button>
         </div>
       </div>
-      {matches && matches.size === 0 && <EmptyState className="py-8" title="No spans match" detail="Try another search or turn off Errors only." />}
-      <div className="max-h-[70vh] overflow-auto">
-        <div className={cn('min-w-[720px]', matches && matches.size === 0 && 'hidden')}>
-          <div className="sticky top-0 z-10 grid grid-cols-[minmax(260px,38%)_1fr] border-b border-line bg-surface text-[11px] text-fg-subtle">
-            <div className="flex h-8 items-center px-4 font-medium">Span</div>
-            <div className="relative h-8 border-l border-line">
+
+      {matches && matches.size === 0 && <EmptyState className="py-10" title="No spans match" detail="Try another search query or turn off the Errors only filter." />}
+
+      <div className="max-h-[72vh] overflow-auto">
+        <div className={cn('min-w-[760px]', matches && matches.size === 0 && 'hidden')}>
+          <div className="sticky top-0 z-10 grid grid-cols-[minmax(290px,42%)_1fr] border-b border-line bg-surface text-[12px] font-medium text-fg-subtle">
+            <div className="flex h-10 items-center px-4 uppercase tracking-[0.04em]">Execution Span</div>
+            <div className="relative h-10 border-l border-line">
               {ticks.map(tick => (
-                <span key={tick} className={cn('absolute top-0 flex h-full items-center', tick === 1 ? '-translate-x-full pr-2' : 'pl-1.5')} style={{ left: `${tick * 100}%` }}>
+                <span key={tick} className={cn('absolute top-0 flex h-full items-center font-mono', tick === 1 ? '-translate-x-full pr-3' : 'pl-2')} style={{ left: `${tick * 100}%` }}>
                   <span className="tabular">{formatMs(total * tick)}</span>
                 </span>
               ))}
             </div>
           </div>
+
           <div role="tree" aria-label="Spans">
             {visible.map(row => {
               const { span } = row
@@ -151,11 +152,10 @@ export function TraceTimeline({ spans, selectedId, onSelect }: { spans: SpanReco
                   aria-selected={selected}
                   tabIndex={0}
                   className={cn(
-                    'group grid cursor-pointer grid-cols-[minmax(260px,38%)_1fr] border-b border-line/50 text-[12.5px] transition-colors last:border-b-0',
-                    selected ? 'bg-surface-2 text-fg font-medium' : 'hover:bg-surface-2/40 text-fg-muted',
-                    failed && 'bg-danger-soft/15 text-danger-text',
-                    failed && selected && 'bg-danger-soft/25 text-danger-text',
-                    // Ancestors shown only to place a match in the tree are dimmed.
+                    'group grid cursor-pointer grid-cols-[minmax(290px,42%)_1fr] border-b border-line/60 text-[13.5px] transition-colors last:border-b-0',
+                    selected ? 'bg-surface-2 font-medium text-fg' : 'text-fg-muted hover:bg-surface-2/50',
+                    failed && 'bg-danger-soft/10 text-danger-text',
+                    failed && selected && 'bg-danger-soft/20 text-danger-text',
                     context && !selected && 'opacity-40',
                   )}
                   onClick={() => onSelect(span)}
@@ -168,42 +168,43 @@ export function TraceTimeline({ spans, selectedId, onSelect }: { spans: SpanReco
                 >
                   <div
                     className={cn(
-                      'relative flex h-8.5 min-w-0 items-center gap-1.5 pr-3',
-                      selected && (failed ? 'shadow-[inset_2px_0_0_#EF4444]' : 'shadow-[inset_2px_0_0_#FFFFFF]'),
-                      !selected && failed && 'shadow-[inset_2px_0_0_#EF4444]/60',
+                      'relative flex h-10 min-w-0 items-center gap-2 pr-3',
+                      selected && (failed ? 'shadow-[inset_3px_0_0_var(--danger)]' : 'shadow-[inset_3px_0_0_var(--accent)]'),
+                      !selected && failed && 'shadow-[inset_2px_0_0_var(--danger)]',
                     )}
-                    style={{ paddingLeft: 12 + row.depth * 16 }}
+                    style={{ paddingLeft: 14 + row.depth * 18 }}
                   >
                     {Array.from({ length: row.depth }, (_, index) => (
-                      <span key={index} className="absolute top-0 bottom-0 w-px bg-line/60" style={{ left: 21 + index * 16 }} />
+                      <span key={index} className="absolute top-0 bottom-0 w-px bg-line/70" style={{ left: 23 + index * 18 }} />
                     ))}
                     {row.childCount > 0 && !matches ? (
                       <button
+                        type="button"
                         aria-label={collapsed.has(span.span_id) ? 'Expand' : 'Collapse'}
-                        className="relative grid size-4 shrink-0 place-items-center rounded text-fg-subtle hover:bg-surface-3 hover:text-fg transition-colors"
+                        className="relative grid size-5 shrink-0 cursor-pointer place-items-center rounded text-fg-subtle transition-colors hover:bg-surface-3 hover:text-fg"
                         onClick={event => {
                           event.stopPropagation()
                           toggle(span.span_id)
                         }}
                       >
                         {collapsed.has(span.span_id) ? (
-                          <ChevronRight className="size-3" strokeWidth={1.5} />
+                          <ChevronRight className="size-3.5" strokeWidth={1.6} />
                         ) : (
-                          <ChevronDown className="size-3" strokeWidth={1.5} />
+                          <ChevronDown className="size-3.5" strokeWidth={1.6} />
                         )}
                       </button>
                     ) : (
-                      <span className="size-4 shrink-0" />
+                      <span className="size-5 shrink-0" />
                     )}
                     <SpanKindIcon kind={kind} failed={failed} className="relative" />
                     <span className="min-w-0 truncate">
-                      <span className={cn('font-medium', failed ? 'text-danger-text font-semibold' : selected ? 'text-fg' : 'text-fg/90')}>
+                      <span className={cn('font-medium', failed ? 'font-semibold text-danger-text' : selected ? 'text-fg' : 'text-fg')}>
                         {label}
                       </span>
-                      {secondary && <span className="ml-1.5 font-mono text-[11px] text-fg-subtle">{secondary}</span>}
+                      {secondary && <span className="ml-2 font-mono text-[12px] text-fg-subtle">{secondary}</span>}
                     </span>
                   </div>
-                  <div className="relative h-8.5 border-l border-line/60">
+                  <div className="relative h-10 border-l border-line/70">
                     {ticks.slice(1, -1).map(tick => (
                       <span key={tick} className="absolute top-0 bottom-0 w-px bg-line/40" style={{ left: `${tick * 100}%` }} />
                     ))}
@@ -211,30 +212,29 @@ export function TraceTimeline({ spans, selectedId, onSelect }: { spans: SpanReco
                       <>
                         <span
                           className={cn(
-                            'absolute top-1/2 h-3 -translate-y-1/2 rounded-[2px] transition-all',
+                            'absolute top-1/2 h-3.5 -translate-y-1/2 rounded transition-all',
                             failed ? 'bg-danger' : KIND_META[kind].bar,
-                            width < 0.4 && 'w-[3px]!',
-                            selected ? 'opacity-100 ring-1 ring-white/50' : 'opacity-85 group-hover:opacity-100',
+                            width < 0.5 && 'w-[4px]!',
+                            selected ? 'opacity-100 ring-1 ring-white/60' : 'opacity-85 group-hover:opacity-100',
                           )}
-                          style={{ left: `${Math.min(left, 99.5)}%`, width: `${width}%` }}
+                          style={{ left: `${Math.min(left, 99.4)}%`, width: `${width}%` }}
                         />
                         <span
-                          className="tabular font-mono pointer-events-none absolute top-1/2 -translate-y-1/2 px-1.5 text-[10.5px] whitespace-nowrap text-fg-subtle"
-                          style={left + width > 70 ? { right: `${100 - left}%` } : { left: `${left + width}%` }}
+                          className="tabular font-mono pointer-events-none absolute top-1/2 -translate-y-1/2 px-2 text-[12px] whitespace-nowrap text-fg-muted"
+                          style={left + width > 72 ? { right: `${100 - left}%` } : { left: `${left + width}%` }}
                         >
                           {formatMs(duration)}{numeric(span.estimated_cost) > 0 ? ` · ${formatMoney(span.estimated_cost)}` : ''}
                         </span>
                       </>
                     ) : (
-                      // An instant event: a point on the time axis rather than a bar.
                       <span
                         title="Instant event"
                         className={cn(
-                          'absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[1px]',
+                          'absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[2px]',
                           failed ? 'bg-danger' : KIND_META[kind].bar,
-                          selected && 'ring-1 ring-white/50',
+                          selected && 'ring-1 ring-white/60',
                         )}
-                        style={{ left: `${Math.min(Math.max(left, 0.4), 99.6)}%` }}
+                        style={{ left: `${Math.min(Math.max(left, 0.5), 99.5)}%` }}
                       />
                     )}
                   </div>

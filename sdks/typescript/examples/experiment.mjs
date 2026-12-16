@@ -1,9 +1,9 @@
-// Run an experiment over a dataset stored in AgentMesh and grade it with built-in evaluators
+// Run an experiment over a dataset stored in Faultline and grade it with built-in evaluators
 // plus an LLM judge.
 //
-//   agentmesh datasets create capitals
-//   agentmesh datasets add capitals --input '{"country": "France"}' --expected Paris
-//   agentmesh datasets add capitals --input '{"country": "Japan"}' --expected Tokyo
+//   faultline datasets create capitals
+//   faultline datasets add capitals --input '{"country": "France"}' --expected Paris
+//   faultline datasets add capitals --input '{"country": "Japan"}' --expected Tokyo
 //   node examples/experiment.mjs
 import { contains, exactMatch, flush, init, llmJudge, runExperiment } from "agentmesh-sdk";
 

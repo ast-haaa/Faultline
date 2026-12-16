@@ -8,17 +8,17 @@ test:
 	pytest
 
 dev:
-	python -m agentmesh.cli demo seed
-	python -m agentmesh.cli dashboard
+	python -m faultline.cli demo seed
+	python -m faultline.cli dashboard
 
 dashboard:
-	python -m agentmesh.cli dashboard
+	python -m faultline.cli dashboard
 
 demo:
-	python -m agentmesh.cli demo seed --reset
+	python -m faultline.cli demo seed --reset
 
 example:
-	python -m agentmesh.cli run examples/hello_agent.py
+	python -m faultline.cli run examples/hello_agent.py
 
 lint:
 	ruff check src tests examples

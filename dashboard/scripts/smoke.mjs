@@ -4,12 +4,12 @@ import { get } from 'node:http'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const baseUrl = process.env.AGENTMESH_DASHBOARD_URL ?? 'http://127.0.0.1:8790/dashboard'
+const baseUrl = process.env.FAULTLINE_DASHBOARD_URL ?? process.env.AGENTMESH_DASHBOARD_URL ?? 'http://127.0.0.1:8790/dashboard'
 const chromePath = process.env.CHROME_PATH ?? findChrome()
-const debugPort = Number(process.env.AGENTMESH_SMOKE_DEBUG_PORT ?? String(9300 + Math.floor(Math.random() * 400)))
-const profileDir = join(tmpdir(), `agentmesh-dashboard-smoke-${Date.now()}`)
+const debugPort = Number(process.env.FAULTLINE_SMOKE_DEBUG_PORT ?? process.env.AGENTMESH_SMOKE_DEBUG_PORT ?? String(9300 + Math.floor(Math.random() * 400)))
+const profileDir = join(tmpdir(), `faultline-dashboard-smoke-${Date.now()}`)
 const screenshotDir = resolve(process.cwd(), 'smoke-artifacts')
-const debug = process.env.AGENTMESH_SMOKE_DEBUG === '1'
+const debug = (process.env.FAULTLINE_SMOKE_DEBUG ?? process.env.AGENTMESH_SMOKE_DEBUG) === '1'
 
 async function main() {
   if (!chromePath)
@@ -122,7 +122,7 @@ async function assertServer(url) {
     await fetch(url)
   }
   catch {
-    fail(`Dashboard is not reachable at ${url}. Start it first or set AGENTMESH_DASHBOARD_URL.`)
+    fail(`Dashboard is not reachable at ${url}. Start it first or set FAULTLINE_DASHBOARD_URL.`)
   }
 }
 

@@ -6,7 +6,7 @@ Every `workflow.run()` call automatically creates a **trace** — a complete, im
 
 ## The Trace ID
 
-When a workflow runs, AgentMesh generates a unique `trace_id`:
+When a workflow runs, Faultline generates a unique `trace_id`:
 
 ```python
 result = await workflow.run({"topic": "AI observability"})
@@ -22,7 +22,7 @@ Paste the trace ID into the dashboard search box to jump directly to that run. P
 
 ## What Gets Recorded
 
-AgentMesh records every meaningful event during execution:
+Faultline records every meaningful event during execution:
 
 | Event | What it captures |
 |---|---|
@@ -91,19 +91,19 @@ The Trace Explorer in the dashboard renders this as a waterfall timeline and a c
 
 ```bash
 # List recent traces
-agentmesh traces list
+faultline traces list
 
 # Show full detail for one trace (span tree + events)
-agentmesh traces show <trace_id>
+faultline traces show <trace_id>
 
 # Export as raw JSON
-agentmesh traces export <trace_id> --out trace.json
+faultline traces export <trace_id> --out trace.json
 
 # Export in OpenTelemetry JSON format
-agentmesh traces export <trace_id> --format otel-json --out trace.otel.json
+faultline traces export <trace_id> --format otel-json --out trace.otel.json
 
 # Diagnose a failed run
-agentmesh diagnose <trace_id>
+faultline diagnose <trace_id>
 ```
 
 ---
@@ -131,10 +131,10 @@ GET /api/compare?left=<trace_id>&right=<trace_id>
 
 ## OpenTelemetry Export
 
-AgentMesh exports traces in an OpenTelemetry-compatible JSON format. See [opentelemetry.md](opentelemetry.md) for the full field mapping.
+Faultline exports traces in an OpenTelemetry-compatible JSON format. See [opentelemetry.md](opentelemetry.md) for the full field mapping.
 
 ```bash
-agentmesh traces export <trace_id> --format otel-json --out trace.otel.json
+faultline traces export <trace_id> --format otel-json --out trace.otel.json
 ```
 
 ---

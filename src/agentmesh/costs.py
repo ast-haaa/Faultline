@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from agentmesh.storage import SQLiteStore
+from agentmesh.protocols import SupportsModelCalls, SupportsTracesRead
 from agentmesh.types import JsonObject
 
 
@@ -31,15 +31,20 @@ class CostSummary:
 
 
 class CostTracker:
-    def __init__(self, store: SQLiteStore) -> None:
+    def __init__(self, store: SupportsTracesRead) -> None:
         self.store = store
 
     def summarize(self, trace_id: str | None = None) -> CostSummary:
-        if hasattr(self.store, "list_model_calls"):
+        if isinstance(self.store, SupportsModelCalls):
             calls = self.store.list_model_calls(trace_id, 10_000)
             if calls:
                 return _summarize_model_calls(trace_id, calls)
-        events = self.store.list_events(trace_id) if trace_id else self.store.list_all_events()
+        if trace_id is not None:
+            events = self.store.list_events(trace_id)
+        elif hasattr(self.store, "list_all_events"):
+            events = self.store.list_all_events()
+        else:
+            events = []
         prompt_tokens = 0
         completion_tokens = 0
         cost_usd = 0.0

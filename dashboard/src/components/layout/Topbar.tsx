@@ -1,14 +1,15 @@
-import { ChevronRight, Menu as MenuIcon, Monitor, Moon, RefreshCw, Search, Sun } from 'lucide-react'
+import { ChevronDown, ChevronRight, FolderGit2, LogOut, Menu as MenuIcon, Monitor, Moon, Radio, RefreshCw, Search, Sun, User } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { LiveStatus, Section } from '../../appTypes'
+import type { LiveEventRecord, LiveStatus, Section } from '../../appTypes'
 import { cn } from '../../lib/utils'
-import { formatRelative } from '../../utils/format'
+import type { AuthMe } from '../../types'
+import { formatRelative, shortId } from '../../utils/format'
 import { TIME_RANGES, type TimeRange } from '../../utils/traces'
 import { Button, Kbd } from '../ui/Button'
 import { Select } from '../ui/Field'
 import { Menu } from '../ui/Overlay'
 import { Segmented } from '../ui/Tabs'
-import { navItem } from './nav'
+import { navGroupLabel, navItem } from './nav'
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
 export type DataScope = 'all' | 'real' | 'demo'
@@ -24,11 +25,16 @@ export function Topbar({
   onScope,
   liveStatus,
   lastUpdated,
+  latestLiveEvent,
+  onOpenTrace,
   loading,
   onRefresh,
   theme,
   onTheme,
   onMobileMenu,
+  authMe,
+  onSwitchWorkspace,
+  onLogout,
 }: {
   section: Section
   crumb?: string
@@ -40,13 +46,19 @@ export function Topbar({
   onScope: (scope: DataScope) => void
   liveStatus: LiveStatus
   lastUpdated: string | null
+  latestLiveEvent?: LiveEventRecord | null
+  onOpenTrace?: (traceId: string) => void
   loading: boolean
   onRefresh: () => void
   theme: ThemeSetting
   onTheme: (theme: ThemeSetting) => void
   onMobileMenu: () => void
+  authMe?: AuthMe | null
+  onSwitchWorkspace?: (workspaceId: string) => void
+  onLogout?: () => void
 }) {
   const item = navItem(section)
+  const group = navGroupLabel(section)
   const [, tick] = useState(0)
 
   useEffect(() => {
@@ -55,63 +67,87 @@ export function Topbar({
   }, [])
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line/60 bg-canvas/80 backdrop-blur-md">
-      <div className="flex h-12 items-center gap-3 px-4 lg:px-6">
-        {/* Mobile menu trigger */}
+    <header className="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur-md">
+      <div className="flex h-[52px] items-center gap-3 px-4 lg:px-7">
         <Button
           variant="ghost"
           size="icon-sm"
-          className="size-7 lg:hidden text-fg-subtle hover:text-fg"
+          className="text-fg-muted hover:text-fg lg:hidden"
           aria-label="Open menu"
           onClick={onMobileMenu}
         >
-          <MenuIcon className="size-4" strokeWidth={1.5} />
+          <MenuIcon strokeWidth={1.6} />
         </Button>
 
         {/* Breadcrumb / Page Title */}
-        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13px]">
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13.5px]">
+          {group && !crumb && (
+            <>
+              <span className="hidden text-fg-subtle sm:inline">{group}</span>
+              <ChevronRight className="hidden size-3.5 shrink-0 text-fg-subtle/70 sm:inline" strokeWidth={1.6} />
+            </>
+          )}
           {crumb ? (
             <>
               <button
-                className="truncate text-fg-muted hover:text-fg transition-colors"
+                type="button"
+                className="cursor-pointer truncate text-fg-muted transition-colors hover:text-fg"
                 onClick={onCrumbRoot}
               >
                 {item.label}
               </button>
-              <ChevronRight className="size-3 shrink-0 text-fg-subtle" strokeWidth={1.5} />
-              <span className="truncate font-semibold text-fg tracking-tight">{crumb}</span>
+              <ChevronRight className="size-3.5 shrink-0 text-fg-subtle" strokeWidth={1.6} />
+              <span className="truncate font-semibold tracking-tight text-fg">{crumb}</span>
             </>
           ) : (
-            <span className="truncate font-semibold text-fg tracking-tight">{item.label}</span>
+            <span className="truncate font-semibold tracking-tight text-fg">{item.label}</span>
           )}
         </nav>
 
-        {/* Right side controls grouped logically */}
-        <div className="ml-auto flex items-center gap-2">
-          {/* Search Trigger */}
+        {/* Latest Real Live Event Chip (only renders when SSE pushed an event) */}
+        {latestLiveEvent?.trace_id && onOpenTrace && (
           <button
-            className="hidden h-7.5 w-44 items-center gap-2 rounded-md border border-line/70 bg-surface-2/40 px-2.5 text-xs text-fg-subtle transition-all duration-150 hover:border-line-strong hover:bg-surface-2/70 hover:text-fg-muted md:flex xl:w-56"
-            onClick={onOpenCommand}
-            title="Search or jump to... (Ctrl K)"
+            type="button"
+            onClick={() => onOpenTrace(latestLiveEvent.trace_id!)}
+            title={`Latest event on ${latestLiveEvent.trace_id} — click to inspect`}
+            className="hidden 2xl:inline-flex h-7 max-w-xs cursor-pointer items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 font-mono text-[11.5px] text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
           >
-            <Search className="size-3.5 text-fg-subtle" strokeWidth={1.5} />
-            <span className="flex-1 text-left truncate">Search or jump to...</span>
-            <Kbd className="h-4.5 px-1 text-[10px]">Ctrl K</Kbd>
+            <Radio className="size-3 shrink-0 text-success" />
+            <span className="truncate text-fg">{latestLiveEvent.type}</span>
+            <span className="shrink-0 text-fg-subtle">· {shortId(latestLiveEvent.trace_id)}</span>
+          </button>
+        )}
+
+        {/* Grouped Controls */}
+        <div className="ml-auto flex items-center gap-2">
+          {/* Global Command Search Trigger */}
+          <button
+            type="button"
+            className="hidden h-8.5 w-48 cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[12.5px] text-fg-subtle shadow-card transition-all duration-150 hover:border-line-strong hover:bg-surface-2 hover:text-fg-muted md:flex xl:w-60"
+            onClick={onOpenCommand}
+            title="Search pages, traces, agents, workflows (Ctrl+K)"
+          >
+            <Search className="size-3.5 shrink-0 text-fg-subtle" strokeWidth={1.6} />
+            <span className="flex-1 truncate text-left">Jump to...</span>
+            <Kbd>Ctrl K</Kbd>
           </button>
           <Button
             variant="ghost"
             size="icon-sm"
-            className="size-7 md:hidden text-fg-subtle hover:text-fg"
+            className="text-fg-muted hover:text-fg md:hidden"
             aria-label="Search"
             onClick={onOpenCommand}
           >
-            <Search className="size-3.5" strokeWidth={1.5} />
+            <Search strokeWidth={1.6} />
           </Button>
 
-          {/* Scope Selector */}
+          {/* Data Scope Selector */}
           <Select
             aria-label="Data scope"
-            className="hidden sm:inline-flex text-xs"
+            className={cn(
+              'hidden sm:inline-flex w-28 text-[12.5px] h-8.5',
+              scope === 'demo' && 'border-warning/40 text-warning-text',
+            )}
             value={scope}
             onChange={event => onScope(event.target.value as DataScope)}
           >
@@ -120,7 +156,7 @@ export function Topbar({
             <option value="demo">Demo only</option>
           </Select>
 
-          {/* Time Range Selector */}
+          {/* Time Range Control */}
           <Segmented
             size="sm"
             className="hidden sm:inline-flex"
@@ -129,35 +165,33 @@ export function Topbar({
             options={TIME_RANGES.map(option => ({ value: option.value, label: option.label, title: option.title }))}
           />
 
-          {/* Divider */}
-          <div className="hidden h-3.5 w-px bg-line/60 sm:block" />
+          <div className="hidden h-4 w-px bg-line xl:block" />
 
-          {/* Live Status */}
+          {/* Live Stream Status Pill */}
           <div
-            className="hidden h-7.5 items-center gap-2 rounded-md px-1.5 text-xs text-fg-subtle transition-colors xl:flex select-none"
-            title={liveStatus === 'connected' ? 'Receiving live trace events' : `Live stream ${liveStatus}`}
+            className="hidden h-8 items-center gap-2 rounded-lg border border-line/80 bg-surface px-2.5 text-[12px] text-fg-muted select-none xl:flex"
+            title={liveStatus === 'connected' ? 'Receiving live trace events via SSE' : `Live stream ${liveStatus}`}
           >
-            <span className="relative inline-flex size-1.5">
+            <span className="relative inline-flex size-2">
               {liveStatus === 'connected' && <span className="animate-live absolute inset-0 rounded-full bg-success opacity-60" />}
-              <span className={cn('relative size-1.5 rounded-full', liveStatus === 'connected' ? 'bg-success' : liveStatus === 'connecting' ? 'bg-warning' : 'bg-danger')} />
+              <span className={cn('relative size-2 rounded-full', liveStatus === 'connected' ? 'bg-success' : liveStatus === 'connecting' ? 'bg-warning' : 'bg-danger')} />
             </span>
-            <span className="font-mono text-[11px]">{liveStatus === 'connected' ? 'Live' : liveStatus === 'connecting' ? 'Connecting' : 'Offline'}</span>
-            {lastUpdated && <span className="text-[10.5px] opacity-60">· {formatRelative(lastUpdated)}</span>}
+            <span className="font-mono font-medium text-fg">
+              {liveStatus === 'connected' ? 'Live' : liveStatus === 'connecting' ? 'Connecting' : 'Offline'}
+            </span>
+            {lastUpdated && <span className="text-fg-subtle">· {formatRelative(lastUpdated)}</span>}
           </div>
 
-          {/* Divider */}
-          <div className="hidden h-3.5 w-px bg-line/60 xl:block" />
-
-          {/* Utility Actions */}
+          {/* Utility Buttons */}
           <Button
             variant="ghost"
             size="icon-sm"
-            className="size-7 text-fg-subtle hover:text-fg hover:bg-surface-2"
+            className="text-fg-muted hover:text-fg"
             aria-label="Refresh"
-            title="Refresh data"
+            title="Refresh dashboard data"
             onClick={onRefresh}
           >
-            <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} strokeWidth={1.5} />
+            <RefreshCw className={cn(loading && 'animate-spin')} strokeWidth={1.6} />
           </Button>
 
           <Menu
@@ -165,30 +199,71 @@ export function Topbar({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="size-7 text-fg-subtle hover:text-fg hover:bg-surface-2"
+                className="text-fg-muted hover:text-fg"
                 aria-label="Theme"
-                title="Theme"
+                title="Switch color theme"
                 onClick={toggle}
               >
-                {theme === 'dark' ? <Moon className="size-3.5" strokeWidth={1.5} /> : theme === 'light' ? <Sun className="size-3.5" strokeWidth={1.5} /> : <Monitor className="size-3.5" strokeWidth={1.5} />}
+                {theme === 'dark' ? <Moon strokeWidth={1.6} /> : theme === 'light' ? <Sun strokeWidth={1.6} /> : <Monitor strokeWidth={1.6} />}
               </Button>
             )}
             items={[
-              { label: 'Light', icon: <Sun className="size-3.5" strokeWidth={1.5} />, onSelect: () => onTheme('light'), hint: theme === 'light' ? 'on' : undefined },
-              { label: 'Dark', icon: <Moon className="size-3.5" strokeWidth={1.5} />, onSelect: () => onTheme('dark'), hint: theme === 'dark' ? 'on' : undefined },
-              { label: 'System', icon: <Monitor className="size-3.5" strokeWidth={1.5} />, onSelect: () => onTheme('system'), hint: theme === 'system' ? 'on' : undefined },
+              { label: 'Dark', icon: <Moon strokeWidth={1.6} />, onSelect: () => onTheme('dark'), hint: theme === 'dark' ? 'active' : undefined },
+              { label: 'Light', icon: <Sun strokeWidth={1.6} />, onSelect: () => onTheme('light'), hint: theme === 'light' ? 'active' : undefined },
+              { label: 'System', icon: <Monitor strokeWidth={1.6} />, onSelect: () => onTheme('system'), hint: theme === 'system' ? 'active' : undefined },
             ]}
           />
+
+          {authMe?.authenticated && authMe.user && authMe.workspace && (
+            <Menu
+              trigger={({ toggle }) => (
+                <button
+                  type="button"
+                  onClick={toggle}
+                  title={`Signed in as @${authMe.user!.github_login} · Workspace: ${authMe.workspace!.name}`}
+                  className="inline-flex h-8 max-w-[220px] cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[12px] font-medium text-fg transition-colors hover:border-line-strong hover:bg-surface-2"
+                >
+                  <User className="size-3.5 shrink-0 text-fg-subtle" strokeWidth={1.6} />
+                  <span className="truncate">{authMe.workspace!.name}</span>
+                  <span className="hidden text-fg-subtle md:inline">(@{authMe.user!.github_login})</span>
+                  <ChevronDown className="size-3 shrink-0 text-fg-subtle" strokeWidth={1.6} />
+                </button>
+              )}
+              items={[
+                {
+                  label: `@${authMe.user.github_login}`,
+                  icon: <User strokeWidth={1.6} />,
+                  hint: authMe.workspace.role,
+                  onSelect: () => undefined,
+                },
+                ...authMe.workspaces.map(ws => ({
+                  label: ws.name,
+                  icon: <FolderGit2 strokeWidth={1.6} />,
+                  hint: ws.workspace_id === authMe.workspace?.workspace_id ? 'active' : ws.role,
+                  onSelect: () => {
+                    if (ws.workspace_id !== authMe.workspace?.workspace_id)
+                      onSwitchWorkspace?.(ws.workspace_id)
+                  },
+                })),
+                {
+                  label: 'Sign out',
+                  icon: <LogOut strokeWidth={1.6} />,
+                  danger: true,
+                  onSelect: () => onLogout?.(),
+                },
+              ]}
+            />
+          )}
         </div>
       </div>
 
-      {/* Mobile sub-header */}
-      <div className="flex items-center gap-2 border-t border-line/60 bg-surface-2/20 px-4 py-1.5 sm:hidden">
+      {/* Compact Mobile Toolbar */}
+      <div className="flex items-center gap-2 border-t border-line bg-surface/50 px-4 py-2 sm:hidden">
         <Segmented size="sm" value={range} onChange={onRange} options={TIME_RANGES.map(option => ({ value: option.value, label: option.label, title: option.title }))} />
-        <Select aria-label="Data scope" className="ml-auto w-24 text-xs" value={scope} onChange={event => onScope(event.target.value as DataScope)}>
-          <option value="all">All</option>
-          <option value="real">Real</option>
-          <option value="demo">Demo</option>
+        <Select aria-label="Data scope" className="ml-auto w-28 text-[13px]" value={scope} onChange={event => onScope(event.target.value as DataScope)}>
+          <option value="all">All data</option>
+          <option value="real">Real runs</option>
+          <option value="demo">Demo only</option>
         </Select>
       </div>
     </header>

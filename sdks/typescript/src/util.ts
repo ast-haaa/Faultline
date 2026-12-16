@@ -51,13 +51,25 @@ export function toAttributeValue(value: unknown): AttributeValue | undefined {
 }
 
 export function envFlag(name: string, fallback: boolean): boolean {
-  const raw = env(name);
+  return envFlagAny([name], fallback);
+}
+
+export function envFlagAny(names: string[], fallback: boolean): boolean {
+  const raw = envAny(...names);
   if (raw === undefined || raw === "") return fallback;
   return !["0", "false", "no", "off"].includes(raw.trim().toLowerCase());
 }
 
 export function env(name: string): string | undefined {
   return typeof process !== "undefined" ? process.env?.[name] : undefined;
+}
+
+export function envAny(...names: string[]): string | undefined {
+  for (const name of names) {
+    const value = env(name);
+    if (value !== undefined && value !== "") return value;
+  }
+  return undefined;
 }
 
 export function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
@@ -78,7 +90,7 @@ export function safely(callback: () => void): void {
 }
 
 export function debug(message: string, error?: unknown): void {
-  if (envFlag("AGENTMESH_DEBUG", false)) {
-    console.warn(`[agentmesh] ${message}`, error ?? "");
+  if (envFlagAny(["FAULTLINE_DEBUG", "AGENTMESH_DEBUG"], false)) {
+    console.warn(`[faultline] ${message}`, error ?? "");
   }
 }

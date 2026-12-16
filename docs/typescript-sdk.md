@@ -1,6 +1,6 @@
 # TypeScript / JavaScript SDK
 
-`agentmesh-sdk` traces Node.js agents, auto-instruments the OpenAI and Anthropic SDKs, attaches scores, and runs experiments. It lives in [`sdks/typescript`](../sdks/typescript) and sends OTLP/JSON to the AgentMesh server, so traces from TypeScript and Python services appear side by side.
+`agentmesh-sdk` traces Node.js agents, auto-instruments the OpenAI and Anthropic SDKs, attaches scores, and runs experiments. It lives in [`sdks/typescript`](../sdks/typescript) and sends OTLP/JSON to the Faultline server, so traces from TypeScript and Python services appear side by side.
 
 ```bash
 npm install agentmesh-sdk
@@ -27,7 +27,7 @@ await trace("research-request", { sessionId: "s-1", userId: "u-9" }, () => resea
 
 The [package README](../sdks/typescript/README.md) is the full reference: options, span API, scores, integrations, and experiments.
 
-## How it maps to AgentMesh
+## How it maps to Faultline
 
 | SDK | OpenTelemetry attribute | Dashboard |
 |---|---|---|
@@ -54,4 +54,4 @@ npm ci
 npm test          # builds ESM + CJS, then runs node:test with mocked OpenAI/Anthropic HTTP
 ```
 
-Tests use the real `openai` and `@anthropic-ai/sdk` packages with a mocked `fetch`, so they need no API keys. CI also runs the examples against a live AgentMesh server.
+Tests use the real `openai` and `@anthropic-ai/sdk` packages with a mocked `fetch`, so they need no API keys. CI also runs the examples against a live Faultline server.

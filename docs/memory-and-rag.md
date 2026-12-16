@@ -1,6 +1,6 @@
 # Memory and RAG
 
-AgentMesh provides two types of memory and a retrieval-augmented generation (RAG) layer — all fully traced so you can see exactly what information influenced each agent's answer.
+Faultline provides two types of memory and a retrieval-augmented generation (RAG) layer — all fully traced so you can see exactly what information influenced each agent's answer.
 
 ---
 
@@ -28,9 +28,9 @@ Every read and write is recorded as a `memory.read` or `memory.write` span event
 `SQLiteMemoryStore` persists key-value records across runs. Records are versioned — every update keeps the previous value in history so you have a full audit trail.
 
 ```python
-from agentmesh import SQLiteStore, SQLiteMemoryStore
+from faultline import SQLiteStore, SQLiteMemoryStore
 
-store = SQLiteStore()                      # opens .agentmesh/agentmesh.db
+store = SQLiteStore()                      # opens .faultline/faultline.db (or existing .agentmesh/agentmesh.db)
 mem   = SQLiteMemoryStore(store)
 
 # Write a record (agent_name, namespace, key, value)
@@ -52,7 +52,7 @@ for version in history:
 
 ```python
 import asyncio
-from agentmesh import Agent, MockModelProvider, Workflow, tool, ToolRegistry, SQLiteStore, SQLiteMemoryStore
+from faultline import Agent, MockModelProvider, Workflow, tool, ToolRegistry, SQLiteStore, SQLiteMemoryStore
 
 store = SQLiteStore()
 mem   = SQLiteMemoryStore(store)
@@ -86,8 +86,8 @@ RAG lets an agent search a document library before answering. Instead of relying
 ### Ingesting Documents
 
 ```python
-from agentmesh import SQLiteStore
-from agentmesh.memory import RetrievalEngine
+from faultline import SQLiteStore
+from faultline import RetrievalEngine
 
 store  = SQLiteStore()
 engine = RetrievalEngine(store)
@@ -118,8 +118,7 @@ for chunk in chunks:
 ### Using RAG Inside an Agent Tool
 
 ```python
-from agentmesh import tool, PermissionLevel
-from agentmesh.memory import RetrievalEngine
+from faultline import RetrievalEngine, SQLiteStore, tool, PermissionLevel
 
 engine = RetrievalEngine(SQLiteStore())
 

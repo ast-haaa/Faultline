@@ -15,12 +15,12 @@ Everything works the same from Python, TypeScript, the CLI, the REST API, and th
 ## Quick start (Python)
 
 ```python
-import agentmesh
-from agentmesh import Contains, ExactMatch, LLMJudge
-from agentmesh.stores import create_store
+import faultline
+from faultline import Contains, ExactMatch, LLMJudge
+from faultline.stores import create_store
 
-agentmesh.init()                                   # local DB, or init(endpoint="http://agentmesh:8787")
-store = create_store(".agentmesh/agentmesh.db")
+faultline.init()                                   # local DB, or init(endpoint="http://faultline:8787")
+store = create_store()
 
 store.create_dataset("refund-questions")
 store.add_dataset_items("refund-questions", [
@@ -31,7 +31,7 @@ store.add_dataset_items("refund-questions", [
 def answer(input):                                 # your agent, prompt, or chain; sync or async
     return my_agent(input["question"])
 
-result = agentmesh.run_experiment(
+result = faultline.run_experiment(
     "refund-questions",
     task=answer,
     evaluators=[Contains(), LLMJudge("correctness", judge=call_my_llm)],
@@ -43,7 +43,7 @@ print(result.format_summary())
 A runnable, offline version: `python examples/datasets_experiments.py`.
 
 - `task` receives the item's `input`. Add a second parameter named `item` to also get the whole item (expected output, metadata).
-- `max_concurrency` (default 4) runs items in parallel. Inside a running event loop use `await agentmesh.arun_experiment(...)`.
+- `max_concurrency` (default 4) runs items in parallel. Inside a running event loop use `await faultline.arun_experiment(...)`.
 - Every item runs inside a trace named `experiment:<name>` and tagged `experiment`, so spans from your agent (and auto-instrumented OpenAI/Anthropic calls) nest under it. A low score links straight to the trace that produced it.
 - Scores are also attached to those traces (`source="experiment"`), so they appear on the trace detail page.
 - With `init(endpoint=...)`, the dataset is loaded from the server and results are stored there.
@@ -62,7 +62,7 @@ store.add_trace_to_dataset("support-regressions", trace_id, expected=None)    # 
 ```
 
 ```bash
-agentmesh datasets add-trace support-regressions <trace_id> [--span-id <span_id>] [--no-expected]
+faultline datasets add-trace support-regressions <trace_id> [--span-id <span_id>] [--no-expected]
 ```
 
 ## Evaluators
@@ -81,7 +81,7 @@ An evaluator returns a score (0..1), a pass/fail verdict, or both, plus an optio
 Write your own as a function; it receives only the arguments it declares (`input`, `output`, `expected`, `metadata`):
 
 ```python
-from agentmesh import evaluator
+from faultline import evaluator
 
 @evaluator(name="cites_policy")
 def cites_policy(output):
@@ -98,7 +98,7 @@ An evaluator that raises is recorded as `label="error"` with the exception messa
 
 ```python
 from openai import OpenAI
-from agentmesh import LLMJudge
+from faultline import LLMJudge
 
 client = OpenAI()
 
@@ -107,7 +107,7 @@ def call_judge(prompt: str) -> str:
 
 correctness = LLMJudge("correctness", judge=call_judge)
 tone = LLMJudge("Is the reply polite and free of blame toward the customer?", judge=call_judge, name="tone")
-faithful = LLMJudge("faithfulness", provider=agentmesh.AnthropicProvider(...), model="claude-haiku-4-5")
+faithful = LLMJudge("faithfulness", provider=faultline.AnthropicProvider(...), model="claude-haiku-4-5")
 ```
 
 - `criteria` is free text or a preset: `correctness`, `helpfulness`, `conciseness`, `faithfulness`, `harmlessness`.
@@ -119,7 +119,7 @@ faithful = LLMJudge("faithfulness", provider=agentmesh.AnthropicProvider(...), m
 ## Score production traces (online evaluation)
 
 ```python
-agentmesh.evaluate_traces(
+faultline.evaluate_traces(
     [LLMJudge("helpfulness", judge=call_judge), JSONValid()],
     store=store,
     limit=100,
@@ -147,7 +147,7 @@ An item **regressed** when it newly errors, newly fails an evaluator, or its sco
 ## Gate a release in CI
 
 ```bash
-agentmesh experiments run \
+faultline experiments run \
   --dataset support-regressions \
   --task app/agent.py:answer \
   --evaluator exact_match --evaluator contains --evaluator app/evals.py:tone_judge \
@@ -181,19 +181,19 @@ Experiments from Python and TypeScript over the same dataset compare item by ite
 ## CLI reference
 
 ```bash
-agentmesh datasets list
-agentmesh datasets create <name> [--description TEXT]
-agentmesh datasets show <name>
-agentmesh datasets add <name> --input '{"question": "..."}' [--expected TEXT_OR_JSON] [--metadata JSON]
-agentmesh datasets add-trace <name> <trace_id> [--span-id ID] [--no-expected]
-agentmesh datasets import <name> items.jsonl        # one {"input": ..., "expected": ...} per line, or a JSON array;
+faultline datasets list
+faultline datasets create <name> [--description TEXT]
+faultline datasets show <name>
+faultline datasets add <name> --input '{"question": "..."}' [--expected TEXT_OR_JSON] [--metadata JSON]
+faultline datasets add-trace <name> <trace_id> [--span-id ID] [--no-expected]
+faultline datasets import <name> items.jsonl        # one {"input": ..., "expected": ...} per line, or a JSON array;
                                                     # ids already used by another dataset get new ids, so import copies
-agentmesh datasets export <name> [--out items.jsonl]
-agentmesh datasets delete <name>
-agentmesh experiments list [--dataset NAME]
-agentmesh experiments show <experiment_id>
-agentmesh experiments compare <baseline_id> <candidate_id>
-agentmesh experiments run --dataset NAME --task MODULE:FUNC [...]
+faultline datasets export <name> [--out items.jsonl]
+faultline datasets delete <name>
+faultline experiments list [--dataset NAME]
+faultline experiments show <experiment_id>
+faultline experiments compare <baseline_id> <candidate_id>
+faultline experiments run --dataset NAME --task MODULE:FUNC [...]
 ```
 
 ## REST API

@@ -15,6 +15,7 @@ from agentmesh.alerts import ALERT_KINDS
 from agentmesh.costs import CostTracker
 from agentmesh.dashboard import create_app
 from agentmesh.debug import FailedRunDiagnosis, ReplayEngine, TimeTravelDebugger
+from agentmesh.settings import AgentMeshSettings, default_db_path, env_get, env_int
 from agentmesh.stores import create_store
 from agentmesh.tracing import TraceReplayer
 
@@ -28,24 +29,30 @@ def _load_dotenv() -> None:
         pass
 
 
-def main() -> None:
+def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     _load_dotenv()
-    parser = argparse.ArgumentParser(prog="agentmesh", description="AgentMesh: open-source observability for AI agents")
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description="Faultline: open-source observability, failure intelligence, and guardrails for AI agents",
+    )
     parser.add_argument(
         "--db",
-        default=os.getenv("AGENTMESH_DB_URL") or os.getenv("AGENTMESH_DB") or ".agentmesh/agentmesh.db",
-        help="Trace database path or URL (default: AGENTMESH_DB_URL or .agentmesh/agentmesh.db)",
+        default=env_get("FAULTLINE_DB_URL", "AGENTMESH_DB_URL")
+        or env_get("DATABASE_URL")
+        or env_get("FAULTLINE_DB", "AGENTMESH_DB")
+        or default_db_path(),
+        help="Trace database path or URL (default: FAULTLINE_DB_URL / DATABASE_URL / .faultline/faultline.db)",
     )
     subcommands = parser.add_subparsers(dest="command", required=True)
 
-    subcommands.add_parser("init", help="Create local AgentMesh project files")
+    subcommands.add_parser("init", help="Create local Faultline project files")
 
     run_parser = subcommands.add_parser("run", help="Run a Python workflow file")
     run_parser.add_argument("file", help="Path to a Python workflow file")
 
-    dashboard_parser = subcommands.add_parser("dashboard", help="Run the local dashboard")
-    dashboard_parser.add_argument("--host", default="127.0.0.1")
-    dashboard_parser.add_argument("--port", type=int, default=8787)
+    dashboard_parser = subcommands.add_parser("dashboard", help="Run the local Faultline dashboard")
+    dashboard_parser.add_argument("--host", default=env_get("FAULTLINE_HOST", "AGENTMESH_HOST", "127.0.0.1"))
+    dashboard_parser.add_argument("--port", type=int, default=env_int("FAULTLINE_PORT", "AGENTMESH_PORT", 8787))
 
     traces_parser = subcommands.add_parser("traces", help="Inspect traces")
     traces_subcommands = traces_parser.add_subparsers(dest="traces_command", required=True)
@@ -104,14 +111,14 @@ def main() -> None:
     ingest_parser = subcommands.add_parser("ingest", help="Ingest an OTLP/JSON trace file (ExportTraceServiceRequest)")
     ingest_parser.add_argument("file", help="Path to an OTLP JSON file")
 
-    mcp_parser = subcommands.add_parser("mcp", help="Run the AgentMesh MCP server over stdio (for Claude Code, Cursor, ...)")
+    mcp_parser = subcommands.add_parser("mcp", help="Run the Faultline MCP server over stdio (for Claude Code, Cursor, ...)")
     mcp_parser.add_argument("--transport", choices=["stdio"], default="stdio")
 
     pricing_parser = subcommands.add_parser("pricing", help="Inspect or refresh model pricing")
     pricing_subcommands = pricing_parser.add_subparsers(dest="pricing_command", required=True)
-    pricing_sync = pricing_subcommands.add_parser("sync", help="Download the community price list (LiteLLM) to .agentmesh/pricing.json")
+    pricing_sync = pricing_subcommands.add_parser("sync", help="Download the community price list (LiteLLM) to .faultline/pricing.json")
     pricing_sync.add_argument("--url", help="Alternative price list URL")
-    pricing_sync.add_argument("--out", help="Output path (default: AGENTMESH_PRICING_FILE or .agentmesh/pricing.json)")
+    pricing_sync.add_argument("--out", help="Output path (default: FAULTLINE_PRICING_FILE or .faultline/pricing.json)")
     pricing_show = pricing_subcommands.add_parser("show", help="Show the price rule used for a model")
     pricing_show.add_argument("model")
     pricing_show.add_argument("--provider")
@@ -141,17 +148,17 @@ def main() -> None:
     costs_trace = costs_subcommands.add_parser("trace", help="Show one trace cost summary")
     costs_trace.add_argument("trace_id")
 
-    demo_parser = subcommands.add_parser("demo", help="Seed or inspect AgentMesh demo data")
+    demo_parser = subcommands.add_parser("demo", help="Seed or inspect Faultline demo data")
     demo_subcommands = demo_parser.add_subparsers(dest="demo_command", required=True)
     demo_seed = demo_subcommands.add_parser("seed", help="Seed realistic dashboard demo data")
     demo_seed.add_argument("--reset", action="store_true", help="Clear the configured database before seeding")
 
-    subcommands.add_parser("doctor", help="Check local AgentMesh dependencies and configuration")
-    validate_command = subcommands.add_parser("validate", help="Validate AgentMesh data integrity")
+    subcommands.add_parser("doctor", help="Check local Faultline dependencies and configuration")
+    validate_command = subcommands.add_parser("validate", help="Validate Faultline data integrity")
     validate_command.add_argument("target", choices=["traces"])
     validate_command.add_argument("--limit", type=int, default=200)
     validate_command.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
-    subcommands.add_parser("version", help="Print AgentMesh version")
+    subcommands.add_parser("version", help="Print Faultline version")
 
     checkpoints_parser = subcommands.add_parser("checkpoints", help="Inspect time-travel checkpoints")
     checkpoints_subcommands = checkpoints_parser.add_subparsers(dest="checkpoints_command", required=True)
@@ -212,7 +219,7 @@ def main() -> None:
     )
     experiments_run.add_argument("--name")
     experiments_run.add_argument("--concurrency", type=int, default=4)
-    experiments_run.add_argument("--endpoint", help="Send traces and results to an AgentMesh server instead of --db")
+    experiments_run.add_argument("--endpoint", help="Send traces and results to a Faultline server instead of --db")
     experiments_run.add_argument("--fail-under", action="append", default=[], metavar="EVALUATOR=SCORE", help="Exit 1 if a mean score is below this")
     experiments_run.add_argument("--baseline", help="Experiment id to compare against")
     experiments_run.add_argument("--fail-on-regression", action="store_true", help="Exit 1 if any item regressed vs --baseline")
@@ -229,7 +236,7 @@ def main() -> None:
     alerts_add.add_argument("--cooldown", default="30m")
     alerts_add.add_argument("--webhook", help="Webhook URL (Slack and Discord URLs are detected)")
     alerts_add.add_argument("--format", choices=["json", "slack", "discord"])
-    alerts_add.add_argument("--secret", help="Sign payloads with HMAC-SHA256 (X-AgentMesh-Signature header)")
+    alerts_add.add_argument("--secret", help="Sign payloads with HMAC-SHA256 (X-Faultline-Signature / X-AgentMesh-Signature header)")
     alerts_add.add_argument("--workflow")
     alerts_add.add_argument("--environment")
     alerts_add.add_argument("--service")
@@ -297,7 +304,14 @@ def main() -> None:
     halt_release = halt_subcommands.add_parser("release", help="Lift a halt")
     halt_release.add_argument("halt_id")
 
-    args = parser.parse_args()
+    db_parser = subcommands.add_parser("db", help="Database migrations, status, and PostgreSQL RLS setup")
+    db_subcommands = db_parser.add_subparsers(dest="db_command", required=True)
+    db_subcommands.add_parser("status", help="Show versioned cloud migration status")
+    db_subcommands.add_parser("migrate", help="Apply pending schema, workspace, and RLS migrations")
+    db_rls = db_subcommands.add_parser("rls-sql", help="Print SQL to provision a restricted non-bypass RLS role")
+    db_rls.add_argument("--role", default="faultline_app", help="PostgreSQL role name (default: faultline_app)")
+
+    args = parser.parse_args(argv)
     if args.command == "init":
         _init_project()
     elif args.command == "run":
@@ -366,7 +380,7 @@ def main() -> None:
     elif args.command == "sessions":
         store = create_store(args.db)
         if not hasattr(store, "list_sessions"):
-            raise SystemExit("Sessions require an AgentMesh SQLite or PostgreSQL store")
+            raise SystemExit("Sessions require a Faultline SQLite or PostgreSQL store")
         if args.sessions_command == "list":
             print(json.dumps(store.list_sessions(limit=args.limit, user_id=args.user_id), indent=2))
         else:
@@ -403,7 +417,7 @@ def main() -> None:
 
         store = create_store(args.db)
         if not hasattr(store, "ingest_spans"):
-            raise SystemExit("Span ingestion requires an AgentMesh SQLite or PostgreSQL store")
+            raise SystemExit("Span ingestion requires a Faultline SQLite or PostgreSQL store")
         payload = json.loads(Path(args.file).read_text(encoding="utf-8-sig"))
         print(json.dumps(store.ingest_spans(decode_json(payload), source="file"), indent=2))
     elif args.command == "mcp":
@@ -422,6 +436,26 @@ def main() -> None:
         _run_policy(args.db, args)
     elif args.command == "halt":
         _run_halt(args.db, args)
+    elif args.command == "db":
+        _run_db(args.db, args)
+
+
+def _run_db(db_path: str, args: argparse.Namespace) -> None:
+    from agentmesh.migrations import apply_migrations, migration_status, rls_role_bootstrap_sql
+
+    cmd = args.db_command
+    if cmd == "rls-sql":
+        print(rls_role_bootstrap_sql(args.role))
+        return
+    store = create_store(db_path)
+    dialect = getattr(store, "_dialect", "sqlite")
+    with store._lock:
+        if cmd == "migrate":
+            applied = apply_migrations(store._conn, dialect=dialect)
+            store._conn.commit()
+            _print({"dialect": dialect, "newly_applied": applied, "migrations": migration_status(store._conn, dialect=dialect)})
+        else:
+            _print({"dialect": dialect, "migrations": migration_status(store._conn, dialect=dialect)})
 
 
 def _read_policy_file(path: str) -> str:
@@ -542,8 +576,10 @@ def _run_datasets(db_path: str, args: argparse.Namespace) -> None:
             item = {"input": _json_arg(args.input), "expected": _json_arg(args.expected), "metadata": metadata}
             _print(store.add_dataset_items(args.name, [item]))
         elif command == "add-trace":
-            kwargs = {"expected": None} if args.no_expected else {}
-            _print(store.add_trace_to_dataset(args.name, args.trace_id, args.span_id, **kwargs))
+            if args.no_expected:
+                _print(store.add_trace_to_dataset(args.name, args.trace_id, args.span_id, expected=None))
+            else:
+                _print(store.add_trace_to_dataset(args.name, args.trace_id, args.span_id))
         elif command == "import":
             text = Path(args.file).read_text(encoding="utf-8-sig").strip()
             if text.startswith("["):
@@ -740,21 +776,42 @@ def _run_alerts(db_path: str, args: argparse.Namespace) -> None:
 
 
 def _init_project() -> None:
-    config_dir = Path(".agentmesh")
+    config_dir = Path(".faultline")
     config_dir.mkdir(exist_ok=True)
     config = config_dir / "config.toml"
+    db_target = default_db_path()
     if not config.exists():
-        config.write_text('db_path = ".agentmesh/agentmesh.db"\n', encoding="utf-8")
-    print("Initialized AgentMesh project in .agentmesh/")
+        config.write_text(f'db_path = "{db_target}"\n', encoding="utf-8")
+    print(f"Initialized Faultline project in .faultline/ (db_path={db_target})")
 
 
 def _run_dashboard(db_path: str, host: str, port: int) -> None:
     import uvicorn
 
+    settings = AgentMeshSettings.from_env()
+    try:
+        settings.validate_startup(host=host)
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from exc
     app = create_app(db_path)
-    print(f"AgentMesh dashboard:   http://{host}:{port}")
-    print(f"OTLP trace endpoint:   http://{host}:{port}/v1/traces  (OTEL_EXPORTER_OTLP_ENDPOINT=http://{host}:{port})")
-    uvicorn.run(app, host=host, port=port)
+    local_base = f"http://{host}:{port}"
+    public_base = (settings.public_url or local_base).rstrip("/")
+    if settings.mode == "local" and settings.auth_mode in {"", "none", "off", "disabled"} and host not in {"127.0.0.1", "localhost", "::1"}:
+        print(
+            "WARNING: Faultline is binding to a non-loopback address without authentication. "
+            "Set FAULTLINE_AUTH_MODE=api_key and FAULTLINE_API_KEY, or FAULTLINE_MODE=cloud before exposing publicly.",
+            file=sys.stderr,
+        )
+    if settings.public_url:
+        print(f"Faultline dashboard:   {public_base} (listening on {local_base})")
+    else:
+        print(f"Faultline dashboard:   {local_base}")
+    print(f"OTLP trace endpoint:   {public_base}/v1/traces  (OTEL_EXPORTER_OTLP_ENDPOINT={public_base})")
+    uvicorn_kwargs: dict[str, object] = {"host": host, "port": port, "proxy_headers": False}
+    if settings.trusted_proxies:
+        uvicorn_kwargs["proxy_headers"] = True
+        uvicorn_kwargs["forwarded_allow_ips"] = ",".join(settings.trusted_proxies)
+    uvicorn.run(app, **uvicorn_kwargs)
 
 
 def _run_traces(db_path: str, args: argparse.Namespace) -> None:
@@ -788,7 +845,7 @@ def _run_traces(db_path: str, args: argparse.Namespace) -> None:
         print(json.dumps(result, indent=2))
     elif args.traces_command == "prune":
         if not hasattr(store, "prune_traces"):
-            raise SystemExit("Pruning requires an AgentMesh SQLite or PostgreSQL store")
+            raise SystemExit("Pruning requires a Faultline SQLite or PostgreSQL store")
         cutoff = (datetime.now(UTC) - parse_duration(args.older_than)).isoformat()
         print(json.dumps(store.prune_traces(cutoff, dry_run=args.dry_run, vacuum=args.vacuum), indent=2))
 
@@ -894,9 +951,13 @@ def _doctor(db_path: str) -> dict[str, object]:
     checks: dict[str, object] = {
         "python": sys.version.split()[0],
         "platform": platform.platform(),
+        "faultline_version": _version(),
         "agentmesh_version": _version(),
         "database": db_path,
         "environment": {
+            "FAULTLINE_DB_URL": bool(env_get("FAULTLINE_DB_URL", "AGENTMESH_DB_URL")),
+            "FAULTLINE_AUTH_MODE": (env_get("FAULTLINE_AUTH_MODE", "AGENTMESH_AUTH_MODE", "none") or "none"),
+            "FAULTLINE_API_KEY": bool(env_get("FAULTLINE_API_KEY", "AGENTMESH_API_KEY")),
             "AGENTMESH_DB_URL": bool(os.getenv("AGENTMESH_DB_URL")),
             "AGENTMESH_AUTH_MODE": os.getenv("AGENTMESH_AUTH_MODE", "none"),
             "AGENTMESH_API_KEY": bool(os.getenv("AGENTMESH_API_KEY")),
@@ -949,15 +1010,23 @@ def _doctor(db_path: str) -> dict[str, object]:
 
 def _version() -> str:
     try:
-        from agentmesh import __version__
+        from faultline import __version__
 
         return __version__
     except Exception:
         pass
     try:
-        return version("agentmesh-ai")
-    except PackageNotFoundError:
-        return "0.5.0"
+        from agentmesh import __version__
+
+        return __version__
+    except Exception:
+        pass
+    for dist in ("faultline-ai", "agentmesh-ai"):
+        try:
+            return version(dist)
+        except PackageNotFoundError:
+            continue
+    return "0.5.0"
 
 
 if __name__ == "__main__":

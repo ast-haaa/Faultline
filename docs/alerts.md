@@ -17,9 +17,9 @@ Get a Slack, Discord, or webhook notification when agents start failing, spend j
 | `latency_p95` | p95 run duration in the window reaches the threshold (needs `min_runs`) | milliseconds |
 | `loop_detected` | A trace called the same tool with the same arguments at least N times (N ≥ 2) | calls |
 
-Runs are traces from every source: the OTLP endpoint, the Python and TypeScript SDKs, and the AgentMesh runtime.
+Runs are traces from every source: the OTLP endpoint, the Python and TypeScript SDKs, and the Faultline runtime.
 
-**Aggregate rules** (`failure_rate`, `failure_count`, `cost`, `latency_p95`) notify when the threshold is crossed, remind every `cooldown` while it stays crossed, and send a **resolved** notification when it recovers. **Per-item rules** (`trace_cost`, `loop_detected`, and every kind in the next section) notify once for each new offending trace, destination, or swarm, and never resolve — an anomaly happened, it does not unhappen. Up to five ids travel with the notification, as dashboard links when `AGENTMESH_PUBLIC_URL` is set.
+**Aggregate rules** (`failure_rate`, `failure_count`, `cost`, `latency_p95`) notify when the threshold is crossed, remind every `cooldown` while it stays crossed, and send a **resolved** notification when it recovers. **Per-item rules** (`trace_cost`, `loop_detected`, and every kind in the next section) notify once for each new offending trace, destination, or swarm, and never resolve — an anomaly happened, it does not unhappen. Up to five ids travel with the notification, as dashboard links when `FAULTLINE_PUBLIC_URL` (or `AGENTMESH_PUBLIC_URL`) is set.
 
 Filters narrow a rule to part of your traffic: `workflow`, `environment` (`deployment.environment.name`), `service` (`service.name`), and `source` (`otlp`, `sdk`, `runtime`, `file`).
 
@@ -31,7 +31,7 @@ A run spread over hundreds of agents and dozens of processes fails differently: 
 
 | Kind | Fires when | Threshold unit |
 |---|---|---|
-| `new_destination` | A host or resource was reached in the window that AgentMesh had never recorded before, after at least N accesses | accesses |
+| `new_destination` | A host or resource was reached in the window that Faultline had never recorded before, after at least N accesses | accesses |
 | `swarm_agents` | One swarm has started at least N agents | agents |
 | `swarm_spawn_rate` | One swarm is starting at least N agents per minute | agents/minute |
 | `swarm_cost` | One swarm has spent at least N | USD |
@@ -44,16 +44,16 @@ Things worth knowing:
 
 - **A swarm kind measures the swarm's totals, across every process in it.** The window decides which swarms are looked at (those active in it), not how far back the count goes. Up to 200 swarms, most recently active first, are checked at a time.
 - **One notification names at most 50 offenders.** Anything over that is reported by the next check rather than dropped, so a burst of new destinations arrives as a few readable alerts instead of one wall of text.
-- **"New" means new to this AgentMesh**, not new to the filter. A host your swarm reached for the first time still counts as known if another service called it last week. The first check after you create a `new_destination` rule reports everything reached in its window — that is your baseline.
+- **"New" means new to this Faultline instance**, not new to the filter. A host your swarm reached for the first time still counts as known if another service called it last week. The first check after you create a `new_destination` rule reports everything reached in its window — that is your baseline.
 - **`swarm_loop` needs work coming back.** A coordinator messaging fifty workers is delegation; A → B → A → B is a loop. Only pairs that sent messages both ways count.
 - **Alerts tell a person; they stop nothing.** To halt a swarm that is growing out of control, give it `swarm:` limits in a policy — see [swarms.md](swarms.md#swarm-wide-limits) and [guardrails.md](guardrails.md). Many teams run both: a limit to stop it, an alert to say so.
 
 ```bash
-agentmesh alerts add --name "unknown egress" --kind new_destination --threshold 1 --access-kind network --webhook https://hooks.slack.com/services/T000/B000/XXXX
+faultline alerts add --name "unknown egress" --kind new_destination --threshold 1 --access-kind network --webhook https://hooks.slack.com/services/T000/B000/XXXX
 
-agentmesh alerts add --name "swarm runaway" --kind swarm_agents --threshold 500 --swarm "research-*"
-agentmesh alerts add --name "spawn spike" --kind swarm_spawn_rate --threshold 120
-agentmesh alerts add --name "agents in circles" --kind swarm_loop --threshold 10
+faultline alerts add --name "swarm runaway" --kind swarm_agents --threshold 500 --swarm "research-*"
+faultline alerts add --name "spawn spike" --kind swarm_spawn_rate --threshold 120
+faultline alerts add --name "agents in circles" --kind swarm_loop --threshold 10
 ```
 
 ---
@@ -65,21 +65,21 @@ agentmesh alerts add --name "agents in circles" --kind swarm_loop --threshold 10
 **CLI:**
 
 ```bash
-agentmesh alerts add --name "checkout failures" --kind failure_rate --threshold 0.2 --window 15m \
+faultline alerts add --name "checkout failures" --kind failure_rate --threshold 0.2 --window 15m \
   --workflow checkout --environment production \
   --webhook https://hooks.slack.com/services/T000/B000/XXXX
 
-agentmesh alerts add --name "runaway run" --kind trace_cost --threshold 2 --window 1h \
+faultline alerts add --name "runaway run" --kind trace_cost --threshold 2 --window 1h \
   --webhook https://discord.com/api/webhooks/123/abc
 
-agentmesh alerts add --name "tool loops" --kind loop_detected --threshold 4 \
-  --webhook https://ops.example.com/agentmesh --secret "$WEBHOOK_SECRET"
+faultline alerts add --name "tool loops" --kind loop_detected --threshold 4 \
+  --webhook https://ops.example.com/faultline --secret "$WEBHOOK_SECRET"
 
-agentmesh alerts list
-agentmesh alerts test "checkout failures"
-agentmesh alerts update "checkout failures" --threshold 0.3 --disable
-agentmesh alerts history --rule "checkout failures"
-agentmesh alerts remove "tool loops"
+faultline alerts list
+faultline alerts test "checkout failures"
+faultline alerts update "checkout failures" --threshold 0.3 --disable
+faultline alerts history --rule "checkout failures"
+faultline alerts remove "tool loops"
 ```
 
 **API:**
@@ -95,14 +95,14 @@ Windows and cooldowns accept minutes (`90`) or `15m`, `2h`, `1d`. Defaults: wind
 
 ## When rules are checked
 
-The server evaluates enabled rules every `AGENTMESH_ALERT_INTERVAL_SECONDS` (default `60`). Set it to `0` to turn the scheduler off and run checks yourself, for example from cron or a CI job:
+The server evaluates enabled rules every `FAULTLINE_ALERT_INTERVAL_SECONDS` (default `60`). Set it to `0` to turn the scheduler off and run checks yourself, for example from cron or a CI job:
 
 ```bash
-agentmesh alerts check            # evaluate once and send notifications
-agentmesh alerts check --no-deliver
+faultline alerts check            # evaluate once and send notifications
+faultline alerts check --no-deliver
 ```
 
-Run the scheduler in one server process only. With several replicas, set `AGENTMESH_ALERT_INTERVAL_SECONDS=0` on all but one, or run `agentmesh alerts check` on a schedule instead.
+Run the scheduler in one server process only. With several replicas, set `FAULTLINE_ALERT_INTERVAL_SECONDS=0` on all but one, or run `faultline alerts check` on a schedule instead.
 
 ## Webhook payloads
 
@@ -125,7 +125,7 @@ The format is detected from the URL (`hooks.slack.com` → Slack, `discord.com` 
   "message": "Tool loop in 1 trace(s): issue_refund called 6x with the same arguments",
   "details": {"traces": [{"trace_id": "0af7651916cd43dd8448eb211c80319c", "tool_name": "issue_refund", "repeats": 6}]},
   "created_at": "2026-09-14T08:42:05+00:00",
-  "links": ["https://agentmesh.example.com/?trace=0af7651916cd43dd8448eb211c80319c"]
+  "links": ["https://faultline.example.com/?trace=0af7651916cd43dd8448eb211c80319c"]
 }
 ```
 
@@ -137,13 +137,13 @@ The format is detected from the URL (`hooks.slack.com` → Slack, `discord.com` 
   "message": "Swarm web crawl has started 161 agents; threshold 100",
   "value": 161,
   "details": {"swarms": 2, "items": [{"swarm_id": "swarm_9f2c...", "swarm_name": "web crawl", "value": 161}]},
-  "links": ["https://agentmesh.example.com/?page=swarms&swarm=swarm_9f2c..."]
+  "links": ["https://faultline.example.com/?page=swarms&swarm=swarm_9f2c..."]
 }
 ```
 
 ### Verify signatures
 
-With a secret, each request carries `X-AgentMesh-Timestamp` and `X-AgentMesh-Signature: sha256=<hex>`, an HMAC-SHA256 of `"<timestamp>.<raw body>"`:
+With a secret, each request carries `X-Faultline-Timestamp` and `X-Faultline-Signature: sha256=<hex>` (as well as legacy `X-AgentMesh-Timestamp` / `X-AgentMesh-Signature`), an HMAC-SHA256 of `"<timestamp>.<raw body>"`:
 
 ```python
 import hashlib, hmac, time
@@ -159,7 +159,7 @@ def verify(body: bytes, timestamp: str, signature: str, secret: str) -> bool:
 
 - Delivery uses a 10-second timeout and retries once on network errors, HTTP 429, and 5xx. Redirects are not followed. The outcome (`delivered` or the error) is stored with each alert.
 - Webhook URLs and secrets are masked in API responses and the dashboard. Updating a rule with the masked values keeps the stored ones.
-- Only `http` and `https` URLs are accepted. Creating rules requires the API key when `AGENTMESH_AUTH_MODE=api_key`; enable it before exposing the server, because the server sends requests to the URLs in rules.
+- Only `http` and `https` URLs are accepted. Creating rules requires the API key when `FAULTLINE_AUTH_MODE=api_key`; enable it before exposing the server, because the server sends requests to the URLs in rules.
 
 ## REST API
 

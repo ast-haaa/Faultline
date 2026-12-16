@@ -25,14 +25,23 @@ const GROUPS: Array<{ title: string; items: Array<{ keys: string[]; label: strin
     ],
   },
   {
-    title: 'Trace view',
+    title: 'Trace debugger',
     items: [
       { keys: ['j'], label: 'Next span' },
       { keys: ['k'], label: 'Previous span' },
+      { keys: ['← / →'], label: 'Collapse or expand span group' },
       { keys: [']'], label: 'Next trace' },
       { keys: ['['], label: 'Previous trace' },
       { keys: ['c'], label: 'Compare with another trace' },
       { keys: ['Esc'], label: 'Back to all traces' },
+    ],
+  },
+  {
+    title: 'Replay studio',
+    items: [
+      { keys: ['Space'], label: 'Play / Pause playback' },
+      { keys: ['←'], label: 'Previous step' },
+      { keys: ['→'], label: 'Next step' },
     ],
   },
 ]
@@ -52,24 +61,24 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
     return null
   return (
     <div className="fixed inset-0 z-[70] flex items-start justify-center px-4 pt-[10vh]">
-      <button aria-label="Close shortcuts" className="animate-fade-in absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" className="animate-fade-in relative w-full max-w-2xl overflow-hidden rounded-xl border border-line bg-surface shadow-pop">
-        <header className="flex items-center justify-between border-b border-line px-5 py-3">
-          <h2 className="text-[15px] font-semibold text-fg">Keyboard shortcuts</h2>
+      <button type="button" aria-label="Close shortcuts" className="animate-fade-in absolute inset-0 bg-black/60 backdrop-blur-[2px]" onClick={onClose} />
+      <div role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" className="animate-scale-in relative w-full max-w-2xl overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-pop">
+        <header className="flex items-center justify-between border-b border-line px-6 py-4">
+          <h2 className="text-[18px] font-semibold tracking-tight text-fg">Keyboard shortcuts</h2>
           <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}><X /></Button>
         </header>
-        <div className="grid max-h-[70vh] grid-cols-1 gap-6 overflow-y-auto p-5 sm:grid-cols-2">
+        <div className="grid max-h-[70vh] grid-cols-1 gap-7 overflow-y-auto p-6 sm:grid-cols-2">
           {GROUPS.map(group => (
             <section key={group.title} className={group.title === 'Go to' ? 'sm:row-span-2' : undefined}>
-              <h3 className="mb-2 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{group.title}</h3>
-              <ul className="flex flex-col gap-1.5">
+              <h3 className="mb-3 text-[12px] font-medium tracking-[0.05em] uppercase text-fg-subtle">{group.title}</h3>
+              <ul className="flex flex-col gap-2.5">
                 {group.items.map(item => (
-                  <li key={item.label} className="flex items-center justify-between gap-4 text-[13px]">
+                  <li key={item.label} className="flex items-center justify-between gap-4 text-[14px]">
                     <span className="text-fg-muted">{item.label}</span>
-                    <span className="flex shrink-0 items-center gap-1">
+                    <span className="flex shrink-0 items-center gap-1.5">
                       {item.keys.map((key, index) => (
-                        <span key={index} className="flex items-center gap-1">
-                          {index > 0 && item.keys[0] === 'g' && <span className="text-[11px] text-fg-subtle">then</span>}
+                        <span key={index} className="flex items-center gap-1.5">
+                          {index > 0 && item.keys[0] === 'g' && <span className="text-[12px] text-fg-subtle">then</span>}
                           <Kbd>{key}</Kbd>
                         </span>
                       ))}

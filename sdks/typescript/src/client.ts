@@ -1,25 +1,29 @@
 import { encodeSpans } from "./otlp.js";
 import type { Attributes, Exporter, ScorePayload, SpanData } from "./types.js";
-import { debug, env, envFlag } from "./util.js";
+import { debug, envAny, envFlagAny } from "./util.js";
 import { VERSION } from "./version.js";
 
 export interface InitOptions {
-  /** AgentMesh server (or any OTLP/HTTP JSON receiver). Default: AGENTMESH_ENDPOINT or http://127.0.0.1:8787 */
+  /** Faultline server (or any OTLP/HTTP JSON receiver). Default: FAULTLINE_ENDPOINT (or AGENTMESH_ENDPOINT) or http://127.0.0.1:8787 */
   endpoint?: string;
-  /** Sent as a Bearer token. Default: AGENTMESH_API_KEY */
+  /** Sent as a Bearer token. Default: FAULTLINE_API_KEY (or AGENTMESH_API_KEY) */
   apiKey?: string;
-  /** Default: AGENTMESH_SERVICE_NAME, OTEL_SERVICE_NAME, or "agentmesh-app" */
+  /** Default: FAULTLINE_SERVICE_NAME, AGENTMESH_SERVICE_NAME, OTEL_SERVICE_NAME, or "faultline-app" */
   serviceName?: string;
-  /** Default: AGENTMESH_ENVIRONMENT */
+  /** Default: FAULTLINE_ENVIRONMENT (or AGENTMESH_ENVIRONMENT) */
   environment?: string;
-  /** Set false (or AGENTMESH_TRACING_ENABLED=false) to turn tracing into a no-op. */
+  /** Set false (or FAULTLINE_TRACING_ENABLED=false) to turn tracing into a no-op. */
   enabled?: boolean;
-  /** Record inputs, outputs, and prompts. Default: AGENTMESH_CAPTURE_CONTENT or true */
+  /** Record inputs, outputs, and prompts. Default: FAULTLINE_CAPTURE_CONTENT (or AGENTMESH_CAPTURE_CONTENT) or true */
   captureContent?: boolean;
   flushIntervalMs?: number;
   maxBatchSize?: number;
   /** Spans beyond this many unsent ones are dropped instead of growing memory. */
   maxQueueSize?: number;
+  /** HTTP request timeout in milliseconds (default: FAULTLINE_TIMEOUT_MS or 10000). */
+  timeoutMs?: number;
+  /** Bounded retries for 408/429/5xx and transient network failures (default: FAULTLINE_MAX_RETRIES or 3). */
+  maxRetries?: number;
   /** Extra HTTP headers for every request. */
   headers?: Record<string, string>;
   /** Replace the HTTP exporter, e.g. with an InMemoryExporter in tests. */
@@ -36,18 +40,30 @@ export interface ClientConfig {
   flushIntervalMs: number;
   maxBatchSize: number;
   maxQueueSize: number;
+  timeoutMs: number;
+  maxRetries: number;
   headers: Record<string, string>;
 }
 
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
+const RETRYABLE_HTTP = new Set([408, 429, 500, 502, 503, 504]);
 
-/** Sends OTLP/JSON to an AgentMesh server. */
+function redactSecretTokens(text: string): string {
+  return text
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{16,}/gi, "[REDACTED]")
+    .replace(/\bflt_(?:live|test)_[A-Za-z0-9_-]{12,}\b/g, "[REDACTED]")
+    .replace(/\bsk-[A-Za-z0-9_-]{16,}\b/g, "[REDACTED]");
+}
+
+/** Sends OTLP/JSON to a Faultline server. */
 export class HttpExporter implements Exporter {
   constructor(
     readonly endpoint: string,
     readonly apiKey?: string,
     readonly headers: Record<string, string> = {},
     readonly timeoutMs = 10_000,
+    readonly maxRetries = 3,
+    readonly backoffMs = 250,
   ) {
     this.endpoint = endpoint.replace(/\/+$/, "");
   }
@@ -67,34 +83,54 @@ export class HttpExporter implements Exporter {
     await this.request("POST", "/api/scores", JSON.stringify(score));
   }
 
+  private retryDelayMs(attempt: number, retryAfterHeader: string | null): number {
+    if (retryAfterHeader) {
+      const seconds = Number(retryAfterHeader);
+      if (Number.isFinite(seconds) && seconds >= 0) {
+        return Math.min(seconds * 1000, 10_000);
+      }
+    }
+    const base = Math.min(this.backoffMs * 2 ** attempt, 10_000);
+    return Math.round(base * (0.8 + Math.random() * 0.4));
+  }
+
   async request(method: string, path: string, body?: string): Promise<unknown> {
     const headers: Record<string, string> = {
       Accept: "application/json",
-      "User-Agent": `agentmesh-typescript-sdk/${VERSION}`,
+      "User-Agent": `faultline-typescript-sdk/${VERSION}`,
       ...this.headers,
     };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
     let lastError: unknown;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    const totalAttempts = 1 + Math.max(Math.min(Math.floor(this.maxRetries), 10), 0);
+    for (let attempt = 0; attempt < totalAttempts; attempt += 1) {
+      let retryAfterHeader: string | null = null;
       try {
         const response = await fetch(`${this.endpoint}${path}`, {
           method,
           headers,
           body,
-          signal: AbortSignal.timeout(this.timeoutMs),
+          signal: AbortSignal.timeout(Math.max(this.timeoutMs, 100)),
         });
         const text = await response.text();
         // A success is final even when the body is not JSON (a proxy's "OK"); retrying would send the spans twice.
         if (response.ok) return parseBody(text);
-        const error = new AgentMeshHttpError(response.status, `${method} ${path} failed with HTTP ${response.status}: ${text.slice(0, 300)}`);
-        if (response.status < 500 && response.status !== 429) throw error;
+        retryAfterHeader = response.headers.get("retry-after");
+        const error = new AgentMeshHttpError(
+          response.status,
+          `${method} ${path} failed with HTTP ${response.status}: ${redactSecretTokens(text.slice(0, 300))}`,
+        );
+        if (!RETRYABLE_HTTP.has(response.status) && response.status < 500) throw error;
         lastError = error;
       } catch (error) {
-        if (error instanceof AgentMeshHttpError && error.status < 500 && error.status !== 429) throw error;
+        if (error instanceof AgentMeshHttpError && !RETRYABLE_HTTP.has(error.status) && error.status < 500) throw error;
         lastError = error;
       }
-      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 500));
+      if (attempt + 1 < totalAttempts) {
+        const delayMs = this.retryDelayMs(attempt, retryAfterHeader);
+        if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
     }
     throw lastError;
   }
@@ -156,21 +192,25 @@ export class AgentMeshClient {
   private dropped = 0;
 
   constructor(options: InitOptions = {}) {
+    const envTimeout = Number(envAny("FAULTLINE_TIMEOUT_MS", "AGENTMESH_TIMEOUT_MS"));
+    const envRetries = Number(envAny("FAULTLINE_MAX_RETRIES", "AGENTMESH_MAX_RETRIES"));
     this.config = {
-      endpoint: options.endpoint ?? env("AGENTMESH_ENDPOINT") ?? "http://127.0.0.1:8787",
-      apiKey: options.apiKey ?? (env("AGENTMESH_API_KEY") || undefined),
-      serviceName: options.serviceName ?? env("AGENTMESH_SERVICE_NAME") ?? env("OTEL_SERVICE_NAME") ?? "agentmesh-app",
-      environment: options.environment ?? (env("AGENTMESH_ENVIRONMENT") || undefined),
-      enabled: options.enabled ?? envFlag("AGENTMESH_TRACING_ENABLED", true),
-      captureContent: options.captureContent ?? envFlag("AGENTMESH_CAPTURE_CONTENT", true),
+      endpoint: options.endpoint ?? envAny("FAULTLINE_ENDPOINT", "AGENTMESH_ENDPOINT") ?? "http://127.0.0.1:8787",
+      apiKey: options.apiKey ?? (envAny("FAULTLINE_API_KEY", "AGENTMESH_API_KEY") || undefined),
+      serviceName: options.serviceName ?? envAny("FAULTLINE_SERVICE_NAME", "AGENTMESH_SERVICE_NAME", "OTEL_SERVICE_NAME") ?? "faultline-app",
+      environment: options.environment ?? (envAny("FAULTLINE_ENVIRONMENT", "AGENTMESH_ENVIRONMENT") || undefined),
+      enabled: options.enabled ?? envFlagAny(["FAULTLINE_TRACING_ENABLED", "AGENTMESH_TRACING_ENABLED"], true),
+      captureContent: options.captureContent ?? envFlagAny(["FAULTLINE_CAPTURE_CONTENT", "AGENTMESH_CAPTURE_CONTENT"], true),
       flushIntervalMs: options.flushIntervalMs ?? 1000,
       maxBatchSize: options.maxBatchSize ?? 512,
       maxQueueSize: options.maxQueueSize ?? 10_000,
+      timeoutMs: options.timeoutMs ?? (Number.isFinite(envTimeout) && envTimeout > 0 ? envTimeout : 10_000),
+      maxRetries: options.maxRetries ?? (Number.isFinite(envRetries) && envRetries >= 0 ? Math.floor(envRetries) : 3),
       headers: options.headers ?? {},
     };
     this.resource = {
       "service.name": this.config.serviceName,
-      "telemetry.sdk.name": "agentmesh",
+      "telemetry.sdk.name": "faultline",
       "telemetry.sdk.language": "nodejs",
       "telemetry.sdk.version": VERSION,
     };
@@ -178,7 +218,7 @@ export class AgentMeshClient {
     this.exporter =
       options.exporter ??
       (this.config.enabled
-        ? new HttpExporter(this.config.endpoint, this.config.apiKey, this.config.headers)
+        ? new HttpExporter(this.config.endpoint, this.config.apiKey, this.config.headers, this.config.timeoutMs, this.config.maxRetries)
         : new NoopExporter());
   }
 
@@ -279,6 +319,11 @@ export async function flush(): Promise<void> {
 export async function shutdown(): Promise<void> {
   await current?.shutdown();
 }
+
+export const FaultlineClient = AgentMeshClient;
+export type FaultlineClient = AgentMeshClient;
+export const FaultlineHttpError = AgentMeshHttpError;
+export type FaultlineHttpError = AgentMeshHttpError;
 
 function installExitHook(): void {
   if (exitHookInstalled || typeof process === "undefined" || typeof process.once !== "function") return;

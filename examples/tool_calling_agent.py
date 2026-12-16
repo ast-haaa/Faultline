@@ -2,7 +2,8 @@ import asyncio
 import os
 from pathlib import Path
 
-from agentmesh import Agent, MockModelProvider, PermissionLevel, SQLiteStore, Task, ToolCallRequest, ToolRegistry, Workflow, tool
+from faultline import Agent, MockModelProvider, PermissionLevel, SQLiteStore, Task, ToolCallRequest, ToolRegistry, Workflow, tool
+from faultline.settings import default_db_path
 
 
 @tool("safe_file_summary", "Read a small local text file and return a summary", {"path": "string"})
@@ -13,10 +14,10 @@ def safe_file_summary(arguments, context):
 
 
 async def main() -> None:
-    store = SQLiteStore(os.getenv("AGENTMESH_DB", ".agentmesh/agentmesh.db"))
-    sample = Path(".agentmesh/sample_tool_input.txt")
+    store = SQLiteStore(os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path())
+    sample = Path(".faultline/sample_tool_input.txt")
     sample.parent.mkdir(parents=True, exist_ok=True)
-    sample.write_text("AgentMesh traces safe local tool calls with input, output, duration, and status.", encoding="utf-8")
+    sample.write_text("Faultline traces safe local tool calls with input, output, duration, and status.", encoding="utf-8")
     provider = MockModelProvider(["The safe local tool read the file and returned a traceable summary."])
     agent = Agent(
         "tool_analyst",

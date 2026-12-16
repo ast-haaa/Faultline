@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from agentmesh.storage import SQLiteStore
-from agentmesh.types import JsonObject, JsonValue, new_id, safe_json
+from agentmesh.protocols import ServiceStore, SupportsCheckpoints, SupportsIngestion, SupportsTracesRead
+from agentmesh.types import JsonObject, new_id, safe_json
 
 
 class ReplayEngine:
-    def __init__(self, store: SQLiteStore) -> None:
+    def __init__(self, store: ServiceStore) -> None:
         self.store = store
 
     def replay(self, trace_id: str) -> JsonObject:
@@ -15,7 +15,7 @@ class ReplayEngine:
         if trace is None:
             return {"trace_id": trace_id, "found": False, "events": [], "checkpoints": []}
         events = self.store.list_events(trace_id)
-        checkpoints = self.store.list_checkpoints(trace_id)
+        checkpoints = self.store.list_checkpoints(trace_id) if isinstance(self.store, SupportsCheckpoints) else []
         return {
             "trace_id": trace_id,
             "found": True,
@@ -33,15 +33,22 @@ class ReplayEngine:
         }
 
     def export_json(self, trace_id: str) -> JsonObject:
+        if not isinstance(self.store, SupportsIngestion):
+            trace = self.store.get_trace(trace_id)
+            if trace is None:
+                return {"trace_id": trace_id, "found": False}
+            return {"trace_id": trace_id, "found": True, "trace": trace, "events": self.store.list_events(trace_id)}
         return self.store.export_trace(trace_id)
 
     def import_json(self, payload: JsonObject) -> str:
+        if not isinstance(self.store, SupportsIngestion):
+            raise ValueError("Trace import requires an ingestion-capable store.")
         return self.store.import_trace(payload)
 
 
 @dataclass(slots=True)
 class FailedRunDiagnosis:
-    store: SQLiteStore
+    store: SupportsTracesRead
 
     def diagnose(self, trace_id: str) -> JsonObject:
         trace = self.store.get_trace(trace_id)
@@ -85,7 +92,7 @@ class FailedRunDiagnosis:
 
 @dataclass(slots=True)
 class TimeTravelDebugger:
-    store: SQLiteStore
+    store: SupportsCheckpoints
 
     def inspect(self, checkpoint_id: str) -> JsonObject | None:
         return self.store.get_checkpoint(checkpoint_id)

@@ -33,7 +33,7 @@ import {
 import { Badge, StatusBadge, StatusDot } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card, EmptyState, KeyValue, PageHeader, Skeleton } from '../components/ui/Card'
-import { CodeTabs, CopyableId, JsonViewer } from '../components/ui/Code'
+import { CodeBlock, CodeTabs, CopyableId } from '../components/ui/Code'
 import { DataTable } from '../components/ui/DataTable'
 import { Field, SearchInput, Select, Textarea, TextField } from '../components/ui/Field'
 import { Drawer } from '../components/ui/Overlay'
@@ -150,10 +150,10 @@ export function DatasetsPage({
   )
 
   return (
-    <>
+      <div className="flex flex-col gap-6 animate-fade-in">
       <PageHeader
         title="Datasets & Experiments"
-        description="Curate regression test suites, evaluate multi-turn agents across prompt/model iterations, and gate CI releases."
+        description="Curate golden regression test sets, evaluate agent iterations side-by-side, and gate CI releases."
         actions={newDatasetAction}
       />
       <NewDatasetDrawer
@@ -204,12 +204,12 @@ export function DatasetsPage({
               </div>
             )}
           >
-            <div className="border-b border-line p-2">
+            <div className="border-b border-line p-3">
               <SearchInput
                 value={datasetSearch}
                 onChange={setDatasetSearch}
                 placeholder="Filter datasets..."
-                className="w-full text-xs"
+                className="w-full"
               />
             </div>
             <ul className="max-h-[68vh] divide-y divide-line overflow-y-auto">
@@ -218,10 +218,11 @@ export function DatasetsPage({
                 return (
                   <li key={item.dataset_id}>
                     <button
+                      type="button"
                       className={cn(
-                        'flex w-full flex-col gap-0.5 px-3.5 py-2.5 text-left transition-colors cursor-pointer',
+                        'flex w-full cursor-pointer flex-col gap-1 px-4 py-3 text-left transition-colors',
                         active
-                          ? 'bg-surface-2 shadow-[inset_2px_0_0_var(--accent)] font-medium'
+                          ? 'bg-surface-2 font-medium shadow-[inset_3px_0_0_var(--accent)]'
                           : 'hover:bg-surface-2/60',
                       )}
                       onClick={() => {
@@ -229,10 +230,10 @@ export function DatasetsPage({
                         setView({ kind: 'experiments' })
                       }}
                     >
-                      <span className={cn('truncate text-[13px]', active ? 'font-semibold text-fg' : 'text-fg')}>
+                      <span className={cn('truncate text-[14px]', active ? 'font-semibold text-fg' : 'text-fg')}>
                         {item.name}
                       </span>
-                      <span className="text-[11px] text-fg-subtle">
+                      <span className="text-[12.5px] text-fg-subtle">
                         {item.item_count} items · {item.experiment_count} runs
                         {item.last_experiment_at ? ` · ${formatRelative(item.last_experiment_at)}` : ''}
                       </span>
@@ -248,14 +249,14 @@ export function DatasetsPage({
             ? (
                 <div className="flex min-w-0 flex-col gap-4">
                   {/* Dataset Header Bar */}
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center gap-2">
-                      <FlaskConical className="size-4 text-fg" />
-                      <h2 className="text-base font-semibold text-fg">{dataset.name}</h2>
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center gap-2.5">
+                      <FlaskConical className="size-4.5 text-fg" />
+                      <h2 className="text-[20px] font-semibold tracking-tight text-fg">{dataset.name}</h2>
                       <CopyableId value={dataset.dataset_id} />
                     </div>
                     {dataset.description && (
-                      <p className="text-xs text-fg-muted">{dataset.description}</p>
+                      <p className="text-[14px] text-fg-muted">{dataset.description}</p>
                     )}
                   </div>
 
@@ -314,7 +315,7 @@ export function DatasetsPage({
               )}
         </div>
       )}
-    </>
+      </div>
   )
 }
 
@@ -406,9 +407,10 @@ function ExperimentsView({
               Close
             </Button>
           </div>
-          <div className="rounded-md border border-line bg-[#08080a] p-3 font-mono text-xs text-fg overflow-x-auto whitespace-pre">
-            {`# Run in CI pipeline to block regressions:\nfaultline experiments run --dataset ${dataset} --task app.py:answer --evaluator exact_match --fail-under exact_match=0.9`}
-          </div>
+          <CodeBlock
+            language="shell"
+            code={`# Run in CI pipeline to block regressions:\nfaultline experiments run --dataset ${dataset} --task app.py:answer --evaluator exact_match --fail-under exact_match=0.9`}
+          />
         </div>
       )}
 

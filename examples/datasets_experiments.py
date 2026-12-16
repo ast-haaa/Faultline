@@ -1,19 +1,22 @@
 """Turn traces into a regression dataset, run two versions of an agent over it, and compare.
 
 Runs offline: the "model" and the LLM judge are deterministic stand-ins. Swap in real calls
-(an OpenAI/Anthropic client, or any AgentMesh ModelProvider) to use it for real.
+(an OpenAI/Anthropic client, or any Faultline ModelProvider) to use it for real.
 
     python examples/datasets_experiments.py
-    agentmesh dashboard      # then open Datasets & Evals
+    faultline dashboard      # then open Datasets & Evals
 """
 
 from __future__ import annotations
 
-import agentmesh
-from agentmesh import Contains, ExactMatch, LLMJudge
-from agentmesh.stores import create_store
+import os
 
-DB = ".agentmesh/agentmesh.db"
+import faultline
+from faultline import Contains, ExactMatch, LLMJudge
+from faultline.settings import default_db_path
+from faultline.stores import create_store
+
+DB = os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path()
 KNOWLEDGE = {
     "refund": "Refunds reach your card within 5 business days.",
     "canada": "Yes, we ship to Canada in 4-7 business days.",
@@ -21,17 +24,17 @@ KNOWLEDGE = {
 }
 
 
-@agentmesh.observe(kind="retrieval")
+@faultline.observe(kind="retrieval")
 def search_docs(question: str) -> str:
     return next((text for key, text in KNOWLEDGE.items() if key in question.lower()), "")
 
 
-@agentmesh.observe(kind="agent")
+@faultline.observe(kind="agent")
 def support_agent_v1(question: str) -> str:
     return "Please contact support." if "canada" in question.lower() else search_docs(question)
 
 
-@agentmesh.observe(kind="agent")
+@faultline.observe(kind="agent")
 def support_agent_v2(question: str) -> str:
     return search_docs(question) or "I don't know yet."
 
@@ -43,13 +46,13 @@ def judge(prompt: str) -> str:
 
 
 def main() -> None:
-    agentmesh.init(db_path=DB, service_name="support-bot")
+    faultline.init(db_path=DB, service_name="support-bot")
     store = create_store(DB)
 
     # 1. Record a production-like trace, then keep its good answer as a test case.
-    with agentmesh.trace("support", input="How long does a refund take?") as root:
+    with faultline.trace("support", input="How long does a refund take?") as root:
         root.set_output(support_agent_v2("How long does a refund take?"))
-    agentmesh.flush()
+    faultline.flush()
     store.delete_dataset("support-regressions")  # start fresh each time the example runs
     store.create_dataset("support-regressions", description="Questions with approved answers")
     store.add_trace_to_dataset("support-regressions", root.trace_id)
@@ -63,8 +66,8 @@ def main() -> None:
 
     # 2. Run both versions over the dataset and score every answer.
     evaluators = [ExactMatch(), Contains(), LLMJudge("correctness", judge=judge)]
-    v1 = agentmesh.run_experiment("support-regressions", support_agent_v1, evaluators, name="support v1")
-    v2 = agentmesh.run_experiment("support-regressions", support_agent_v2, evaluators, name="support v2")
+    v1 = faultline.run_experiment("support-regressions", support_agent_v1, evaluators, name="support v1")
+    v2 = faultline.run_experiment("support-regressions", support_agent_v2, evaluators, name="support v2")
     print(v1.format_summary())
     print(v2.format_summary())
 
@@ -74,7 +77,7 @@ def main() -> None:
     for item in comparison["items"]:
         if item["change"] != "unchanged":
             print(f"  {item['change']:>9}: {item['input']}")
-    agentmesh.shutdown()
+    faultline.shutdown()
 
 
 if __name__ == "__main__":

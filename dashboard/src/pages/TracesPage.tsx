@@ -1,8 +1,6 @@
 import {
-  AlertOctagon,
   ChevronDown,
   Download,
-  Filter,
   SlidersHorizontal,
   Waypoints,
   X,
@@ -11,7 +9,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
 import { Badge, StatusDot } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { Card, EmptyState, Skeleton } from '../components/ui/Card'
+import { Card, PageHeader, Skeleton } from '../components/ui/Card'
 import { axisProps, ChartTooltip } from '../components/ui/Chart'
 import { CopyableId } from '../components/ui/Code'
 import { DataTable } from '../components/ui/DataTable'
@@ -77,7 +75,6 @@ export function TracesPage({
 }) {
   const [search, setSearch] = useState(filters.q ?? '')
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false)
-  const [expandedTraceId, setExpandedTraceId] = useState<string | null>(null)
 
   const set = (patch: TraceFilters) => {
     const next = { ...filters, ...patch }
@@ -106,51 +103,37 @@ export function TracesPage({
   const modelOptions = [...new Set(models.map(model => model.model))]
 
   return (
-    <div className="flex flex-col gap-4 animate-fade-in">
-      {/* Top Header Summary Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-fg-subtle">
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-fg text-sm tracking-tight">Execution Traces</span>
-          <span>·</span>
-          <span>{formatNumber(traces.length)}{hasMore ? '+' : ''} runs</span>
-          {errors > 0 && (
-            <>
-              <span>·</span>
-              <span className="font-medium text-danger-text">{formatNumber(errors)} failed</span>
-            </>
-          )}
-          <span>·</span>
-          <span>{rangeTitle.toLowerCase()}</span>
-        </div>
-        <div className="flex items-center gap-2">
+    <div className="flex flex-col gap-5 animate-fade-in">
+      <PageHeader
+        title="Execution Traces"
+        badge={errors > 0 ? <Badge tone="danger">{formatNumber(errors)} failed</Badge> : undefined}
+        description={`${formatNumber(traces.length)}${hasMore ? '+' : ''} recorded agent executions across ${rangeTitle.toLowerCase()}. Click any execution row to inspect spans and payloads.`}
+        actions={(
           <Button
-            size="xs"
-            variant="ghost"
-            icon={<Download className="size-3.5" />}
+            size="sm"
+            variant="secondary"
+            icon={<Download />}
             disabled={traces.length === 0}
             onClick={() => downloadCsv(traces)}
-            title="Export shown traces as CSV"
+            title="Export visible traces as CSV"
           >
             Export CSV
           </Button>
-        </div>
-      </div>
+        )}
+      />
 
-      {/* Main Execution Container */}
-      <div className="rounded-xl border border-line/60 bg-surface/30 overflow-hidden">
-        {/* Streamlined Filter Toolbar */}
-        <div className="flex flex-col gap-2.5 p-3 border-b border-line/60 bg-surface/40">
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Search Input */}
+      <Card flush>
+        {/* Filter Toolbar */}
+        <div className="flex flex-col gap-3 border-b border-line bg-surface-2/35 p-4">
+          <div className="flex flex-wrap items-center gap-2.5">
             <SearchInput
-              className="w-full sm:w-64 h-8 text-xs"
+              className="w-full sm:w-72"
               value={search}
               onChange={setSearch}
               onSubmit={() => set({ q: search })}
               placeholder="Search traces, workflows, errors..."
             />
 
-            {/* Status Segmented */}
             <Segmented
               size="sm"
               value={filters.status ?? ''}
@@ -158,10 +141,9 @@ export function TracesPage({
               options={STATUS_OPTIONS}
             />
 
-            {/* Quick Workflow filter */}
             <Select
               aria-label="Workflow"
-              className="w-36 sm:w-40 text-xs hidden md:inline-flex"
+              className="hidden w-44 text-[13.5px] md:inline-flex"
               value={filters.workflow ?? ''}
               onChange={event => set({ workflow: event.target.value })}
             >
@@ -173,50 +155,48 @@ export function TracesPage({
               ))}
             </Select>
 
-            {/* Advanced Filters Button */}
-            <Button
-              size="sm"
-              variant={activeKeys.length > 0 || filterDrawerOpen ? 'secondary' : 'ghost'}
-              icon={<SlidersHorizontal className="size-3.5" strokeWidth={1.5} />}
-              onClick={() => setFilterDrawerOpen(v => !v)}
-              className="text-xs ml-auto"
-            >
-              Filters
-              {activeKeys.length > 0 && (
-                <span className="ml-1 rounded-full bg-fg px-1.5 py-0.2 text-[10px] font-mono text-canvas">
-                  {activeKeys.length}
-                </span>
+            <div className="ml-auto flex items-center gap-2">
+              {(activeKeys.length > 0 || filters.status || filters.q) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<X />}
+                  onClick={() => {
+                    setSearch('')
+                    onFilters({})
+                  }}
+                >
+                  Reset
+                </Button>
               )}
-              <ChevronDown
-                className={cn('size-3 ml-0.5 transition-transform duration-150', filterDrawerOpen && 'rotate-180')}
-              />
-            </Button>
 
-            {/* Clear Filters */}
-            {(activeKeys.length > 0 || filters.status || filters.q) && (
               <Button
                 size="sm"
-                variant="ghost"
-                icon={<X className="size-3" />}
-                onClick={() => {
-                  setSearch('')
-                  onFilters({})
-                }}
-                className="text-xs text-fg-subtle hover:text-fg"
+                variant={activeKeys.length > 0 || filterDrawerOpen ? 'secondary' : 'ghost'}
+                icon={<SlidersHorizontal strokeWidth={1.6} />}
+                onClick={() => setFilterDrawerOpen(v => !v)}
               >
-                Reset
+                <span>Filters</span>
+                {activeKeys.length > 0 && (
+                  <span className="ml-1 rounded-full bg-accent px-1.5 py-0.5 font-mono text-[11px] font-semibold text-accent-fg">
+                    {activeKeys.length}
+                  </span>
+                )}
+                <ChevronDown
+                  className={cn('size-3.5 transition-transform duration-150', filterDrawerOpen && 'rotate-180')}
+                />
               </Button>
-            )}
+            </div>
           </div>
 
-          {/* Contextual Expandable Filter Drawer */}
+          {/* Contextual Advanced Filters */}
           {filterDrawerOpen && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-line/40 animate-fade-in text-xs">
+            <div className="animate-fade-in grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
               <div>
-                <label className="block text-[11px] font-medium text-fg-subtle mb-1">Model</label>
+                <label className="mb-1.5 block text-[12px] font-medium text-fg-muted">Model</label>
                 <Select
                   aria-label="Model"
-                  className="w-full text-xs"
+                  className="w-full"
                   value={filters.model ?? ''}
                   onChange={event => set({ model: event.target.value })}
                 >
@@ -230,10 +210,10 @@ export function TracesPage({
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-fg-subtle mb-1">Provider</label>
+                <label className="mb-1.5 block text-[12px] font-medium text-fg-muted">Provider</label>
                 <Select
                   aria-label="Provider"
-                  className="w-full text-xs"
+                  className="w-full"
                   value={filters.provider ?? ''}
                   onChange={event => set({ provider: event.target.value })}
                 >
@@ -249,7 +229,7 @@ export function TracesPage({
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-fg-subtle mb-1">Agent</label>
+                <label className="mb-1.5 block text-[12px] font-medium text-fg-muted">Agent</label>
                 <FilterInput
                   label="Agent"
                   placeholder="Filter by agent..."
@@ -259,7 +239,7 @@ export function TracesPage({
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-fg-subtle mb-1">Tool</label>
+                <label className="mb-1.5 block text-[12px] font-medium text-fg-muted">Tool</label>
                 <FilterInput
                   label="Tool"
                   placeholder="Filter by tool..."
@@ -269,17 +249,17 @@ export function TracesPage({
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-fg-subtle mb-1">Error Type</label>
+                <label className="mb-1.5 block text-[12px] font-medium text-fg-muted">Error Type</label>
                 <FilterInput
                   label="Error type"
-                  placeholder="e.g. rate_limit, context_overflow"
+                  placeholder="e.g. rate_limit"
                   value={filters.error_type ?? ''}
                   onCommit={value => set({ error_type: value })}
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-fg-subtle mb-1">Session ID</label>
+                <label className="mb-1.5 block text-[12px] font-medium text-fg-muted">Session ID</label>
                 <FilterInput
                   label="Session"
                   placeholder="e.g. chat-104"
@@ -290,34 +270,34 @@ export function TracesPage({
             </div>
           )}
 
-          {/* Active Filter Pills */}
           {activeKeys.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
               {activeKeys.map(key => (
                 <button
                   key={key}
-                  className="inline-flex h-5.5 items-center gap-1 rounded border border-line bg-surface-2/60 px-2 text-[11px] text-fg-muted hover:border-line-strong hover:text-fg transition-colors"
+                  type="button"
+                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[12px] text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
                   onClick={() => set({ [key]: '' })}
                   title={`Remove ${key} filter`}
                 >
                   <span className="text-fg-subtle">{key.replace('_', ' ')}:</span>
                   <span className="font-medium text-fg">{filters[key]}</span>
-                  <X className="size-2.5 ml-0.5 text-fg-subtle" />
+                  <X className="size-3 text-fg-subtle" />
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        {/* Compact Spark Timeline (if traces exist) */}
+        {/* Mini Activity Spark Timeline */}
         {traces.length > 0 && (
-          <div className="h-12 border-b border-line/40 px-3 pt-1 bg-surface-2/20">
+          <div className="h-14 border-b border-line bg-surface-2/20 px-4 pt-1.5">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={series} barCategoryGap={1} margin={{ top: 2, right: 0, bottom: 0, left: 0 }}>
-                <XAxis dataKey="label" {...axisProps} height={14} tickMargin={2} interval="preserveStartEnd" minTickGap={60} />
-                <Tooltip cursor={{ fill: 'rgba(255, 255, 255, 0.05)' }} content={<ChartTooltip />} />
-                <Bar dataKey="ok" name="Success" stackId="a" fill="#F5F5F5" maxBarSize={18} />
-                <Bar dataKey="errors" name="Failed" stackId="a" fill="#EF4444" radius={[2, 2, 0, 0]} maxBarSize={18} />
+              <BarChart data={series} barCategoryGap={2} margin={{ top: 2, right: 0, bottom: 0, left: 0 }}>
+                <XAxis dataKey="label" {...axisProps} fontSize={11} height={16} tickMargin={2} interval="preserveStartEnd" minTickGap={60} />
+                <Tooltip cursor={{ fill: 'var(--surface-2)' }} content={<ChartTooltip />} />
+                <Bar dataKey="ok" name="Success" stackId="a" fill="var(--chart-1)" maxBarSize={20} />
+                <Bar dataKey="errors" name="Failed" stackId="a" fill="var(--danger)" radius={[2, 2, 0, 0]} maxBarSize={20} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -325,9 +305,9 @@ export function TracesPage({
 
         {/* Execution Table */}
         {loading ? (
-          <div className="flex flex-col gap-2 p-4">
+          <div className="flex flex-col gap-2.5 p-5">
             {Array.from({ length: 8 }, (_, index) => (
-              <Skeleton key={index} className="h-9 w-full" />
+              <Skeleton key={index} className="h-12 w-full" />
             ))}
           </div>
         ) : (
@@ -335,39 +315,38 @@ export function TracesPage({
             rows={traces}
             rowKey={row => row.trace_id}
             onRow={row => onOpen(row.trace_id)}
-            minWidth={840}
+            minWidth={860}
             empty={
               activeKeys.length > 0 || filters.status || filters.q ? (
-                <div className="py-12 text-center">
-                  <Waypoints className="mx-auto size-6 text-fg-subtle/50 mb-2" strokeWidth={1.5} />
-                  <p className="text-xs font-medium text-fg">No traces match the applied filters</p>
-                  <p className="text-[11px] text-fg-subtle mt-0.5">Try widening your search terms or clearing filters.</p>
+                <div className="px-6 py-14 text-center">
+                  <Waypoints className="mx-auto mb-3 size-7 text-fg-subtle" strokeWidth={1.6} />
+                  <p className="text-[16px] font-semibold text-fg">No traces match your filters</p>
+                  <p className="mt-1 text-[14px] text-fg-muted">Try adjusting your search query or resetting active filters.</p>
                   <Button
-                    size="xs"
-                    variant="ghost"
-                    className="mt-3 text-xs"
+                    size="sm"
+                    variant="secondary"
+                    className="mt-4"
                     onClick={() => {
                       setSearch('')
                       onFilters({})
                     }}
                   >
-                    Reset all filters
+                    Reset filters
                   </Button>
                 </div>
               ) : (
-                <div className="py-12 text-center">
-                  <Waypoints className="mx-auto size-6 text-fg-subtle/50 mb-2" strokeWidth={1.5} />
-                  <p className="text-xs font-medium text-fg">No traces in {rangeTitle.toLowerCase()}</p>
-                  <p className="text-[11px] text-fg-subtle mt-0.5">
-                    Connect an agent via Python SDK, TypeScript SDK, or OpenTelemetry to start tracing.
+                <div className="px-6 py-14 text-center">
+                  <Waypoints className="mx-auto mb-3 size-7 text-fg-subtle" strokeWidth={1.6} />
+                  <p className="text-[16px] font-semibold text-fg">No traces in {rangeTitle.toLowerCase()}</p>
+                  <p className="mt-1 text-[14px] text-fg-muted">
+                    Instrument your agent via Python SDK, TypeScript SDK, or OpenTelemetry to record execution traces.
                   </p>
                 </div>
               )
             }
             rowClassName={row =>
               cn(
-                'group hover:bg-surface-2/40 cursor-pointer transition-colors',
-                row.status === 'failed' && 'shadow-[inset_2px_0_0_#EF4444]',
+                row.status === 'failed' && 'shadow-[inset_3px_0_0_var(--danger)] bg-danger-soft/5',
               )
             }
             columns={[
@@ -375,24 +354,20 @@ export function TracesPage({
                 label: 'Execution',
                 sortValue: row => row.workflow_name ?? row.name,
                 render: row => (
-                  <div className="flex min-w-0 items-center gap-3 py-1">
+                  <div className="flex min-w-0 items-center gap-3 py-0.5">
                     <StatusDot status={row.status} pulse={row.status === 'running'} />
                     <div className="min-w-0">
                       <div className="flex min-w-0 items-center gap-2">
-                        <span className="truncate font-medium text-[13px] text-fg group-hover:text-white">
+                        <span className="truncate text-[14px] font-medium text-fg">
                           {row.workflow_name ?? row.name}
                         </span>
-                        {row.session_id && (
-                          <span className="rounded bg-surface-3 px-1 py-0.2 font-mono text-[10px] text-fg-subtle">
-                            session
-                          </span>
-                        )}
-                        {row.is_demo && <Badge outline>demo</Badge>}
+                        {row.session_id && <Badge outline>session</Badge>}
+                        {row.is_demo && <Badge tone="warning">demo</Badge>}
                       </div>
-                      <div className="flex min-w-0 items-center gap-2 text-xs">
+                      <div className="mt-0.5 flex min-w-0 items-center gap-2.5 text-[12.5px]">
                         <CopyableId value={row.trace_id} />
                         {row.error_message && (
-                          <span className="max-w-sm truncate text-danger-text text-[11px]">
+                          <span className="max-w-sm truncate text-danger-text">
                             {row.error_type ? `${row.error_type}: ` : ''}{row.error_message}
                           </span>
                         )}
@@ -408,9 +383,9 @@ export function TracesPage({
                       sortValue: (row: TraceSummary) => row.model ?? '',
                       render: (row: TraceSummary) =>
                         row.model ? (
-                          <div className="flex flex-col text-xs">
-                            <span className="text-fg font-medium">{row.model}</span>
-                            <span className="text-[10.5px] text-fg-subtle">{row.provider}</span>
+                          <div className="flex flex-col">
+                            <span className="text-[13.5px] font-medium text-fg">{row.model}</span>
+                            {row.provider && <span className="text-[12px] text-fg-subtle">{row.provider}</span>}
                           </div>
                         ) : (
                           <span className="text-fg-subtle">-</span>
@@ -423,7 +398,7 @@ export function TracesPage({
                 align: 'right',
                 sortValue: row => numeric(row.span_count),
                 render: row => (
-                  <span className="font-mono text-xs text-fg-muted">{formatNumber(row.span_count)}</span>
+                  <span className="font-mono text-[13px] text-fg-muted">{formatNumber(row.span_count)}</span>
                 ),
               },
               {
@@ -431,7 +406,7 @@ export function TracesPage({
                 align: 'right',
                 sortValue: row => numeric(row.total_tokens),
                 render: row => (
-                  <span className="font-mono text-xs text-fg-muted">
+                  <span className="font-mono text-[13px] text-fg-muted">
                     {numeric(row.total_tokens) ? formatCompact(row.total_tokens) : '-'}
                   </span>
                 ),
@@ -441,7 +416,7 @@ export function TracesPage({
                 align: 'right',
                 sortValue: row => numeric(row.estimated_cost),
                 render: row => (
-                  <span className="font-mono text-xs text-fg-muted">
+                  <span className="font-mono text-[13.5px] font-medium text-fg">
                     {numeric(row.estimated_cost) ? formatMoney(row.estimated_cost) : '-'}
                   </span>
                 ),
@@ -449,17 +424,17 @@ export function TracesPage({
               {
                 label: 'Duration',
                 align: 'right',
-                width: '160px',
+                width: '180px',
                 sortValue: row => traceDuration(row),
                 render: row => (
-                  <div className="flex items-center justify-end gap-2 text-xs">
-                    <span className="hidden h-1 w-16 overflow-hidden rounded-full bg-surface-3 md:block">
+                  <div className="flex items-center justify-end gap-2.5">
+                    <span className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-surface-3 md:block">
                       <span
-                        className={cn('block h-full rounded-full', row.status === 'failed' ? 'bg-danger' : 'bg-fg')}
+                        className={cn('block h-full rounded-full transition-all', row.status === 'failed' ? 'bg-danger' : 'bg-fg')}
                         style={{ width: `${Math.max((traceDuration(row) / maxDuration) * 100, 3)}%` }}
                       />
                     </span>
-                    <span className="tabular font-mono text-xs w-14 text-right text-fg">
+                    <span className="tabular w-16 text-right font-mono text-[13px] text-fg">
                       {formatMs(traceDuration(row))}
                     </span>
                   </div>
@@ -471,7 +446,7 @@ export function TracesPage({
                 sortValue: row => Date.parse(row.started_at),
                 render: row => (
                   <span
-                    className="whitespace-nowrap text-xs text-fg-subtle"
+                    className="whitespace-nowrap text-[13px] text-fg-muted"
                     title={new Date(row.started_at).toLocaleString()}
                   >
                     {formatRelative(row.started_at)}
@@ -483,14 +458,14 @@ export function TracesPage({
         )}
 
         {hasMore && !loading && (
-          <div className="flex items-center justify-between gap-3 border-t border-line/60 px-4 py-2 text-xs text-fg-subtle bg-surface/30">
+          <div className="flex items-center justify-between gap-3 border-t border-line bg-surface-2/30 px-5 py-3 text-[13px] text-fg-muted">
             <span>Showing the latest {formatNumber(traces.length)} traces.</span>
-            <Button size="xs" variant="secondary" disabled={loadingMore} onClick={onLoadMore}>
+            <Button size="sm" variant="secondary" disabled={loadingMore} onClick={onLoadMore}>
               {loadingMore ? 'Loading...' : 'Load older traces'}
             </Button>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   )
 }
@@ -554,11 +529,8 @@ function FilterInput({
     <Input
       aria-label={label}
       placeholder={placeholder}
-      className="h-8 text-xs"
       value={text}
       onChange={event => setText(event.target.value)}
     />
   )
 }
-
-

@@ -1,6 +1,6 @@
 # Model Providers
 
-AgentMesh ships with seven provider implementations. Every provider implements the same interface, so you can swap between them without changing your workflow code.
+Faultline ships with seven provider implementations. Every provider implements the same interface, so you can swap between them without changing your workflow code.
 
 ---
 
@@ -9,7 +9,7 @@ AgentMesh ships with seven provider implementations. Every provider implements t
 Returns preset responses without making any API calls. Use this for all tests and CI pipelines — no API keys, no network.
 
 ```python
-from agentmesh import Agent, MockModelProvider
+from faultline import Agent, MockModelProvider
 
 provider = MockModelProvider([
     "First response",
@@ -28,7 +28,7 @@ Works with OpenAI, Azure OpenAI, and any API that implements the `/v1/chat/compl
 
 ```python
 import os
-from agentmesh import Agent, OpenAICompatibleProvider
+from faultline import Agent, OpenAICompatibleProvider
 
 provider = OpenAICompatibleProvider(
     base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
@@ -55,8 +55,8 @@ provider = OpenAICompatibleProvider(
 
 ```python
 import os
-from agentmesh import Agent
-from agentmesh.providers import AnthropicProvider
+from faultline import Agent
+from faultline.providers import AnthropicProvider
 
 provider = AnthropicProvider(
     api_key=os.environ["ANTHROPIC_API_KEY"],
@@ -72,8 +72,8 @@ agent = Agent("writer", "Writer", "Write clearly.", provider)
 
 ```python
 import os
-from agentmesh import Agent
-from agentmesh.providers import GeminiProvider
+from faultline import Agent
+from faultline.providers import GeminiProvider
 
 provider = GeminiProvider(
     api_key=os.environ["GEMINI_API_KEY"],
@@ -96,8 +96,8 @@ ollama pull llama3.2
 
 ```python
 import os
-from agentmesh import Agent
-from agentmesh.providers import OllamaProvider
+from faultline import Agent
+from faultline.providers import OllamaProvider
 
 provider = OllamaProvider(
     host=os.getenv("OLLAMA_HOST", "http://localhost:11434"),
@@ -115,7 +115,7 @@ vLLM exposes an OpenAI-compatible API, so use `OpenAICompatibleProvider` pointed
 
 ```python
 import os
-from agentmesh import Agent, OpenAICompatibleProvider
+from faultline import Agent, OpenAICompatibleProvider
 
 provider = OpenAICompatibleProvider(
     base_url=os.getenv("VLLM_BASE_URL", "http://localhost:8000/v1"),
@@ -133,7 +133,7 @@ agent = Agent("inference-agent", "Inference Agent", "Run fast inference.", provi
 Route requests to different providers based on the task type — use a cheap model for simple tasks and a powerful model for complex ones.
 
 ```python
-from agentmesh.providers import ModelRouter, RoutingRule
+from faultline.providers import ModelRouter, RouteRule
 
 router = ModelRouter(
     rules=[
@@ -153,7 +153,7 @@ agent = Agent("smart-agent", "Smart Agent", "Route tasks intelligently.", router
 Implement the `ModelProvider` protocol to add any provider:
 
 ```python
-from agentmesh.providers import ModelProvider
+from faultline.providers import ModelProvider
 
 class MyProvider(ModelProvider):
     async def complete(self, messages: list[dict], **kwargs) -> dict:
@@ -181,7 +181,7 @@ class MyProvider(ModelProvider):
 | `OLLAMA_HOST` | Ollama | Server URL (default: `http://localhost:11434`) |
 | `VLLM_BASE_URL` | vLLM | Server URL (default: `http://localhost:8000/v1`) |
 
-AgentMesh redacts all API keys before persisting trace data or exporting.
+Faultline redacts all API keys before persisting trace data or exporting.
 
 ---
 

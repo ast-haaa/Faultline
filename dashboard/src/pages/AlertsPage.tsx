@@ -8,7 +8,7 @@ import { JsonViewer } from '../components/ui/Code'
 import { DataTable } from '../components/ui/DataTable'
 import { SelectField, TextField } from '../components/ui/Field'
 import { ConfirmDialog, Drawer, Menu, Toast } from '../components/ui/Overlay'
-import { StatStrip } from '../components/ui/Stat'
+import { StatCard } from '../components/ui/Stat'
 import { Segmented } from '../components/ui/Tabs'
 import type { AlertEvent, AlertRule } from '../types'
 import { errorText, formatDateTime, formatRelative } from '../utils/format'
@@ -89,22 +89,15 @@ export function AlertsPage({
     }
   }
 
-  const statItems: Array<{ label: string; value: React.ReactNode; tone?: 'danger' | 'success' | 'warning' }> = [
-    { label: 'Firing now', value: firing, tone: firing ? 'danger' : undefined },
-    { label: 'Alert rules', value: `${rules.length - disabled} / ${rules.length}` },
-    { label: 'Notifications (24h)', value: recent, tone: recent ? 'warning' : undefined },
-    { label: 'Checked every', value: checkInterval === null ? '-' : checkInterval > 0 ? `${checkInterval}s` : 'Off' },
-  ]
-
   return (
-    <>
+    <div className="flex flex-col gap-6 animate-fade-in">
       <PageHeader
         title="Alerts"
-        description="Receive notifications via Slack, Discord, or webhooks when failure rates spike, spend jumps, or anomalies occur."
+        description="Automated notifications to Slack, Discord, or webhooks when error rates, costs, latencies, or loops breach thresholds."
         actions={(
           <>
-            <Button icon={<CheckCircle2 />} onClick={() => void act(() => checkAlerts(), 'Checked all rules.')}>Check now</Button>
-            <Button variant="primary" icon={<Plus />} onClick={() => setCreating(true)}>New alert rule</Button>
+            <Button size="sm" icon={<CheckCircle2 />} onClick={() => void act(() => checkAlerts(), 'Checked all rules.')}>Check now</Button>
+            <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setCreating(true)}>New alert rule</Button>
           </>
         )}
       />
@@ -113,7 +106,7 @@ export function AlertsPage({
       <ConfirmDialog
         open={Boolean(ruleToDelete)}
         title={`Delete alert rule "${ruleToDelete?.name}"?`}
-        description="This will permanently delete this alert rule and stop firing notifications for it."
+        description="This permanently deletes this alert rule and stops firing notifications for it."
         confirmLabel="Delete rule"
         confirmVariant="danger"
         onClose={() => setRuleToDelete(null)}
@@ -138,14 +131,18 @@ export function AlertsPage({
         }}
       />
 
-      {/* Summary strip */}
-      <StatStrip items={statItems} className="mb-4" />
+      {/* Individual Spacious KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Firing Now" icon={<ShieldAlert />} value={firing} tone={firing ? 'danger' : 'neutral'} sub="Rules in alert state" />
+        <StatCard label="Enabled Rules" icon={<BellRing />} value={`${rules.length - disabled} / ${rules.length}`} sub="Configured monitors" />
+        <StatCard label="Notifications (24h)" icon={<Send />} value={recent} tone={recent ? 'warning' : 'neutral'} sub="Delivered triggers" />
+        <StatCard label="Scheduler Interval" icon={<Timer />} value={checkInterval === null ? '-' : checkInterval > 0 ? `${checkInterval}s` : 'Off'} sub="Background evaluation cadence" />
+      </div>
 
       {/* Rules Table */}
       <Card
         flush
-        title="Alert rules"
-        className="mb-4"
+        title="Alert Rules"
         actions={(
           <Segmented
             size="sm"
@@ -320,7 +317,7 @@ export function AlertsPage({
               </ol>
             )}
       </Card>
-    </>
+    </div>
   )
 }
 

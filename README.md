@@ -1,6 +1,6 @@
-# AgentMesh
+# Faultline
 
-[![CI](https://github.com/raghuece455/AgentMesh/actions/workflows/ci.yml/badge.svg)](https://github.com/raghuece455/AgentMesh/actions/workflows/ci.yml)
+[![CI](https://github.com/ast-haaa/Faultline/actions/workflows/ci.yml/badge.svg)](https://github.com/ast-haaa/Faultline/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![Version](https://img.shields.io/badge/version-0.5.0-orange.svg)](CHANGELOG.md)
@@ -8,22 +8,22 @@
 [![MCP](https://img.shields.io/badge/MCP-server-black.svg)](docs/mcp.md)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-**AgentMesh is free, open-source, self-hosted observability and guardrails for AI agents and agent swarms: traces, swarm graphs, sessions, costs, automatic debugging insights, evaluations, alerts, policies, and a kill switch — for agents built with any framework, in Python or TypeScript.**
+**Faultline is free, open-source, self-hosted observability and guardrails for AI agents and agent swarms: traces, swarm graphs, sessions, costs, automatic debugging insights, evaluations, alerts, policies, and a kill switch — for agents built with any framework, in Python or TypeScript.**
 
-Agent runs are hard to debug once prompts, tools, retrieval, retries, sub-agents, and humans start influencing each other. AgentMesh records every run as an inspectable trace so you can answer *what happened*, *which step broke first*, *is it looping*, *how much it cost*, and *where the time went*.
+Agent runs are hard to debug once prompts, tools, retrieval, retries, sub-agents, and humans start influencing each other. Faultline records every run as an inspectable trace so you can answer *what happened*, *which step broke first*, *is it looping*, *how much it cost*, and *where the time went*.
 
-> **Bring your own stack.** Point any OpenTelemetry exporter at AgentMesh (OpenAI Agents SDK, Pydantic AI, LangGraph, CrewAI, Vercel AI SDK, ...), add one decorator to plain Python or TypeScript, or auto-instrument the OpenAI and Anthropic clients. Store traces in SQLite or PostgreSQL. No account, no cloud, MIT licensed.
+> **Bring your own stack.** Point any OpenTelemetry exporter at Faultline (OpenAI Agents SDK, Pydantic AI, LangGraph, CrewAI, Vercel AI SDK, ...), add one decorator to plain Python or TypeScript, or auto-instrument the OpenAI and Anthropic clients. Store traces in SQLite or PostgreSQL. No account, no cloud, MIT licensed.
 
 ![Trace detail with automatic insights: the first failure and its path, a tool-call loop, repeated prompts, and context growth](https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/trace-insights.png)
 
-<sub>A failed support-agent run, traced over OpenTelemetry: AgentMesh points at the first failing tool call, the refund tool being retried in a loop, and the context growing 5× across model calls.</sub>
+<sub>A failed support-agent run, traced over OpenTelemetry: Faultline points at the first failing tool call, the refund tool being retried in a loop, and the context growing 5× across model calls.</sub>
 
 ---
 
 ## What you get
 
 - **Works with any framework** — an OTLP/HTTP receiver (`/v1/traces`, JSON or protobuf) that understands the OpenTelemetry GenAI semantic conventions, OpenInference, OpenLLMetry, and Vercel AI SDK attributes. [Integrations →](docs/integrations.md)
-- **Python SDK** — `@agentmesh.observe`, `agentmesh.trace(session_id=..., user_id=...)`, `agentmesh.score(...)`; sync, async, and generators. [SDK →](docs/sdk.md)
+- **Python SDK** — `@faultline.observe`, `faultline.trace(session_id=..., user_id=...)`, `faultline.score(...)`; sync, async, and generators. [SDK →](docs/sdk.md)
 - **TypeScript SDK** — `npm install agentmesh-sdk`: `observe()`, `trace()`, `score()`, `instrumentOpenAI()`, `instrumentAnthropic()`, and `runExperiment()` for Node.js agents. [TypeScript →](docs/typescript-sdk.md)
 - **Auto-instrumentation** — `instrument_openai()` and `instrument_anthropic()`: Chat Completions, Responses, Embeddings, Messages, streaming, tool calls, cache and reasoning tokens.
 - **Automatic insights** — first failure with its causal path, tool-call loops, repeated identical prompts, runaway context growth, prompt-cache hit rate, self-time and cost hotspots.
@@ -31,18 +31,18 @@ Agent runs are hard to debug once prompts, tools, retrieval, retries, sub-agents
 - **Sessions and users** — multi-turn conversations grouped by `gen_ai.conversation.id`, with every turn's input, output, and feedback.
 - **Scores and feedback** — thumbs up/down in the dashboard, `POST /api/scores`, SDK scores, and OTel `gen_ai.evaluation.result` events, collected on the **Evaluations** page. [Evaluations →](docs/evaluations.md)
 - **Prompt registry** — every prompt your agents sent, versioned by content hash, with usage, cost, latency, and quality per version, so "which prompt is actually better" is a lookup. [Prompts →](docs/prompts.md)
-- **Datasets and experiments** — turn traces into test cases with one click, run a new prompt or model over them, and compare item by item: what regressed, what improved, what it cost. Gate releases in CI with `agentmesh experiments run --fail-under`. [Evals →](docs/datasets-and-experiments.md)
+- **Datasets and experiments** — turn traces into test cases with one click, run a new prompt or model over them, and compare item by item: what regressed, what improved, what it cost. Gate releases in CI with `faultline experiments run --fail-under`. [Evals →](docs/datasets-and-experiments.md)
 - **LLM-as-judge** — `LLMJudge("correctness", judge=...)` with any model, plus exact-match, contains, regex, JSON, and similarity evaluators; score production traces with `evaluate_traces()`.
 - **Egress and data access** — every host your agents reached and every store they read, from HTTP spans, URLs in tool arguments, retrievals and memory; new destinations flagged; and an allowlist rule that blocks a call to an unapproved domain before it is made. [Access →](docs/access.md)
 - **Guardrails and kill switch** — policies that block, pause, or limit tool calls, LLM calls, and agents *before they run*: stop tool loops, runaway spend, production deletes, unapproved models, and swarm fan-out; try a policy in `monitor` mode or simulate it on recorded traces first; halt a trace, an agent, a service, a swarm, or everything in one click. [Guardrails →](docs/guardrails.md)
 - **Human approvals** — a `require_approval` rule pauses the call and puts it on the **Approvals** page with its arguments; the agent waits (without blocking the event loop in async code) until someone approves or rejects, or the request times out. [Approvals →](docs/approvals.md)
 - **Alerts** — Slack, Discord, or signed webhook notifications for failure spikes, spend, expensive traces, p95 latency, agents stuck in tool loops, swarms that grow or spend too fast, agents looping between each other, and hosts reached for the first time. [Alerts →](docs/alerts.md)
-- **Accurate cost tracking** — per-million-token pricing with cache-read/cache-write rates, current Claude, GPT, and Gemini prices built in, `agentmesh pricing sync` for everything else.
-- **MCP server** — `agentmesh mcp` lets Claude Code, Cursor, or any MCP client list, inspect, diagnose, and score your traces, compare experiments, and check alerts. [MCP →](docs/mcp.md)
-- **SQLite or PostgreSQL** — SQLite for a zero-setup local install; `AGENTMESH_DB_URL=postgresql://...` for a shared team server, with every feature on both.
-- **Replay and time travel** — deterministic replay and checkpoint forking for workflows built with the AgentMesh runtime.
-- **Privacy and retention** — secret redaction, `AGENTMESH_CAPTURE_CONTENT=false`, content truncation, `agentmesh traces prune --older-than 30d`.
-- **Optional runtime** — AgentMesh also includes an async multi-agent runtime (workflows, tools with approval gates, budgets, RAG, memory) if you want orchestration and observability in one package.
+- **Accurate cost tracking** — per-million-token pricing with cache-read/cache-write rates, current Claude, GPT, and Gemini prices built in, `faultline pricing sync` for everything else.
+- **MCP server** — `faultline mcp` lets Claude Code, Cursor, or any MCP client list, inspect, diagnose, and score your traces, compare experiments, and check alerts. [MCP →](docs/mcp.md)
+- **SQLite or PostgreSQL** — SQLite for a zero-setup local install; `FAULTLINE_DB_URL=postgresql://...` for a shared team server, with every feature on both.
+- **Replay and time travel** — deterministic replay and checkpoint forking for workflows built with the Faultline runtime.
+- **Privacy and retention** — secret redaction, `FAULTLINE_CAPTURE_CONTENT=false`, content truncation, `faultline traces prune --older-than 30d`.
+- **Optional runtime** — Faultline also includes an async multi-agent runtime (workflows, tools with approval gates, budgets, RAG, memory) if you want orchestration and observability in one package.
 
 ### How it fits together
 
@@ -52,7 +52,7 @@ flowchart LR
         A["OpenTelemetry frameworks<br/>OpenAI Agents SDK, Pydantic AI,<br/>LangGraph, CrewAI, Vercel AI SDK"]
         B["Python and TypeScript SDKs<br/>observe(), trace()"]
         C["OpenAI and Anthropic clients<br/>instrument_openai()"]
-        D["AgentMesh runtime<br/>Workflow and Agent"]
+        D["Faultline runtime<br/>Workflow and Agent"]
     end
     B -.->|"checked before every tool call,<br/>LLM call, and agent start"| G["Guardrails: policies,<br/>limits, approvals, halts"]
     C -.-> G
@@ -83,11 +83,11 @@ Everything above the database is observation; **Guardrails** is the one part tha
 ## Observe an existing agent in 60 seconds
 
 ```bash
-pip install "agentmesh-ai[otlp]"
-agentmesh dashboard            # http://127.0.0.1:8787 — OTLP endpoint at /v1/traces
+pip install -e ".[otlp]"         # from source checkout (upstream PyPI: agentmesh-ai[otlp])
+faultline dashboard              # http://127.0.0.1:8787 — OTLP endpoint at /v1/traces
 ```
 
-> The PyPI package includes the full React dashboard. Add `[postgres]` for PostgreSQL storage. To run unreleased changes from GitHub, see [Quickstart from source](#quickstart-from-source).
+> Add `[postgres]` for PostgreSQL storage. See [Quickstart from source](#quickstart-from-source) for full source setup instructions.
 
 **Option A — any OpenTelemetry-instrumented framework:**
 
@@ -99,20 +99,20 @@ python my_agent.py
 **Option B — plain Python with the SDK:**
 
 ```python
-import agentmesh
+import faultline
 
-agentmesh.init(service_name="support-bot")     # writes to the local AgentMesh database
-agentmesh.instrument_anthropic()               # and/or agentmesh.instrument_openai()
+faultline.init(service_name="support-bot")     # writes to the local Faultline database
+faultline.instrument_anthropic()               # and/or faultline.instrument_openai()
 
-@agentmesh.observe(kind="tool")
+@faultline.observe(kind="tool")
 def lookup_order(order_id: str) -> dict: ...
 
-@agentmesh.observe(kind="agent")
+@faultline.observe(kind="agent")
 def support_agent(question: str) -> str: ...
 
-with agentmesh.trace("support-turn", session_id="chat-42", user_id="u-7"):
+with faultline.trace("support-turn", session_id="chat-42", user_id="u-7"):
     answer = support_agent("Where is my order?")
-    agentmesh.score("resolved", True)
+    faultline.score("resolved", True)
 ```
 
 Try it offline: `python examples/sdk_quickstart.py`, then open the **Sessions** and **Traces** pages.
@@ -133,7 +133,7 @@ await trace("support-turn", { sessionId: "chat-42" }, async () => lookupOrder("A
 **Option D — ask your coding agent:**
 
 ```bash
-claude mcp add agentmesh -- agentmesh mcp --db /absolute/path/.agentmesh/agentmesh.db
+claude mcp add faultline -- faultline mcp --db /absolute/path/.faultline/faultline.db
 # "Diagnose the most recent failed trace"
 ```
 
@@ -144,9 +144,9 @@ claude mcp add agentmesh -- agentmesh mcp --db /absolute/path/.agentmesh/agentme
 Save good (and bad) production answers as a dataset, run the new version over it, and compare:
 
 ```python
-from agentmesh import Contains, LLMJudge
+from faultline import Contains, LLMJudge
 
-result = agentmesh.run_experiment(
+result = faultline.run_experiment(
     "support-regressions",                      # built from traces with "Add to dataset"
     task=support_agent_v2,
     evaluators=[Contains(), LLMJudge("correctness", judge=call_my_llm)],
@@ -157,16 +157,16 @@ print(result.format_summary())
 
 ```bash
 # In CI: fail the build if quality drops or any item regresses against the last release
-agentmesh experiments run --dataset support-regressions --task app.py:support_agent_v2 \
+faultline experiments run --dataset support-regressions --task app.py:support_agent_v2 \
   --evaluator contains --fail-under contains=0.9 --baseline exp_1234 --fail-on-regression
 ```
 
 And get told when production misbehaves:
 
 ```bash
-agentmesh alerts add --name "tool loops" --kind loop_detected --threshold 4 --webhook https://hooks.slack.com/services/...
-agentmesh alerts add --name "checkout failures" --kind failure_rate --threshold 0.2 --window 15m --workflow checkout
-agentmesh alerts add --name "unknown egress" --kind new_destination --threshold 1 --access-kind network
+faultline alerts add --name "tool loops" --kind loop_detected --threshold 4 --webhook https://hooks.slack.com/services/...
+faultline alerts add --name "checkout failures" --kind failure_rate --threshold 0.2 --window 15m --workflow checkout
+faultline alerts add --name "unknown egress" --kind new_destination --threshold 1 --access-kind network
 ```
 
 Try both offline: `python examples/datasets_experiments.py`, then open **Datasets & Evals** and **Alerts**.
@@ -178,17 +178,17 @@ Try both offline: `python examples/datasets_experiments.py`, then open **Dataset
 A planner fans work out to researchers in other processes; they report to a writer. Each worker is its own trace, so trace by trace the run is invisible. Group them into a swarm:
 
 ```python
-with agentmesh.swarm("market research"):
-    with agentmesh.trace("orchestrator"):
-        context = agentmesh.swarm_context()            # send with each task
+with faultline.swarm("market research"):
+    with faultline.trace("orchestrator"):
+        context = faultline.swarm_context()            # send with each task
 
 # in each worker process
-with agentmesh.trace("research", spawned_by=task.context):
-    researcher(task)                                   # @agentmesh.observe(kind="agent")
-    agentmesh.send_message("writer", notes)
+with faultline.trace("research", spawned_by=task.context):
+    researcher(task)                                   # @faultline.observe(kind="agent")
+    faultline.send_message("writer", notes)
 ```
 
-The **Swarms** page draws the agent graph across traces (grouped by role for swarms of hundreds of agents), charts agents running over time, flags failed agents, runaway fan-out, deep nesting, and cost hotspots, and has a **Stop swarm** button that halts every agent in it. A policy can cap the swarm itself — total agents, agents running at once, agents started per minute, spend, tokens, runtime — counted across every process, and AgentMesh halts a swarm that goes past them. No SDK? Set the `agentmesh.swarm.id` resource attribute and add a span link to the spawning span. Try it offline: `python examples/agent_swarm.py`.
+The **Swarms** page draws the agent graph across traces (grouped by role for swarms of hundreds of agents), charts agents running over time, flags failed agents, runaway fan-out, deep nesting, and cost hotspots, and has a **Stop swarm** button that halts every agent in it. A policy can cap the swarm itself — total agents, agents running at once, agents started per minute, spend, tokens, runtime — counted across every process, and Faultline halts a swarm that goes past them. No SDK? Set the `faultline.swarm.id` resource attribute and add a span link to the spawning span. Try it offline: `python examples/agent_swarm.py`.
 
 ![Swarm view: activity over time, insights, and the agent graph](https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/swarm.png)
 
@@ -196,11 +196,11 @@ The **Swarms** page draws the agent graph across traces (grouped by role for swa
 
 ## Know what your agents touched
 
-After an incident the two questions are always the same: *did it talk to anything it shouldn't have?* and *what data did it read first?* AgentMesh answers both from the traces you already send — no extra SDK calls — by reading hosts out of HTTP spans and the URLs in tool arguments, plus retrievals, memory operations, databases, and files.
+After an incident the two questions are always the same: *did it talk to anything it shouldn't have?* and *what data did it read first?* Faultline answers both from the traces you already send — no extra SDK calls — by reading hosts out of HTTP spans and the URLs in tool arguments, plus retrievals, memory operations, databases, and files.
 
 ```bash
-agentmesh access summary --kind network     # every host reached, most used first, new ones flagged
-agentmesh alerts add --name "unknown egress" --kind new_destination --threshold 1 --access-kind network
+faultline access summary --kind network     # every host reached, most used first, new ones flagged
+faultline alerts add --name "unknown egress" --kind new_destination --threshold 1 --access-kind network
 ```
 
 The **Access** page flags anything reached for the first time in the range, a trace shows a **Reached** card, and a swarm gets an **Access** tab. To stop a call instead of recording it, a policy rule matching on `host` is an allowlist enforced before the request is made. [Access →](docs/access.md)
@@ -232,12 +232,12 @@ rules:
 ```
 
 ```bash
-agentmesh policy simulate policy.yaml --hours 24     # what would it have blocked yesterday?
-agentmesh policy apply policy.yaml
-agentmesh halt create --service support-bot --reason "Refund loop"   # kill switch
+faultline policy simulate policy.yaml --hours 24     # what would it have blocked yesterday?
+faultline policy apply policy.yaml
+faultline halt create --service support-bot --reason "Refund loop"   # kill switch
 ```
 
-A blocked call raises `agentmesh.PolicyViolation` inside the agent, a paused one waits on the **Approvals** page, and every decision shows up on the trace and the **Guardrails** page. Enforced in the Python SDK, OpenAI/Anthropic instrumentation, and the AgentMesh runtime; TypeScript SDK enforcement is next. Try it offline: `python examples/guardrails.py`.
+A blocked call raises `faultline.PolicyViolation` inside the agent, a paused one waits on the **Approvals** page, and every decision shows up on the trace and the **Guardrails** page. Enforced in the Python SDK, OpenAI/Anthropic instrumentation, and the Faultline runtime; TypeScript SDK enforcement is next. Try it offline: `python examples/guardrails.py`.
 
 ![Guardrails: policies in enforce and monitor mode, recent decisions, and an active halt](https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/guardrails.png)
 
@@ -248,25 +248,25 @@ A blocked call raises `agentmesh.PolicyViolation` inside the agent, a paused one
 ### Windows PowerShell
 
 ```powershell
-git clone https://github.com/raghuece455/AgentMesh.git
-cd AgentMesh
+git clone https://github.com/ast-haaa/Faultline.git
+cd Faultline
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[otlp]"
-python -m agentmesh.cli demo seed --reset
-python -m agentmesh.cli dashboard --host 127.0.0.1 --port 8790
+faultline demo seed --reset
+faultline dashboard --host 127.0.0.1 --port 8790
 ```
 
 ### macOS/Linux
 
 ```bash
-git clone https://github.com/raghuece455/AgentMesh.git
-cd AgentMesh
+git clone https://github.com/ast-haaa/Faultline.git
+cd Faultline
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ".[otlp]"
-python -m agentmesh.cli demo seed --reset
-python -m agentmesh.cli dashboard --host 127.0.0.1 --port 8790
+faultline demo seed --reset
+faultline dashboard --host 127.0.0.1 --port 8790
 ```
 
 Open [http://127.0.0.1:8790](http://127.0.0.1:8790) — you'll see the full dashboard with seeded demo traces.
@@ -274,7 +274,7 @@ Open [http://127.0.0.1:8790](http://127.0.0.1:8790) — you'll see the full dash
 In a second terminal, run real examples against the live dashboard:
 
 ```bash
-AGENTMESH_DB_URL=.agentmesh/agentmesh.db python examples/sdk_quickstart.py   # SDK tracing, no API keys
+FAULTLINE_DB_URL=.faultline/faultline.db python examples/sdk_quickstart.py   # SDK tracing, no API keys
 python examples/hello_agent.py
 python examples/researcher_writer_reviewer.py
 python examples/tool_calling_agent.py
@@ -292,18 +292,18 @@ See [Setup.md](Setup.md) for the full setup guide including provider configurati
 docker compose up --build
 ```
 
-Open [http://127.0.0.1:8787](http://127.0.0.1:8787). Demo data is seeded on start (set `AGENTMESH_DEMO_SEED=false` to keep your own traces). The port is published on localhost only; before exposing it, set `AGENTMESH_AUTH_MODE=api_key` and `AGENTMESH_API_KEY` in `.env` — see [docs/docker.md](docs/docker.md).
+Open [http://127.0.0.1:8787](http://127.0.0.1:8787). Demo data is seeded on start (set `FAULTLINE_DEMO_SEED=false` or `AGENTMESH_DEMO_SEED=false` to keep your own traces). The port is published on localhost only; before exposing it, set `FAULTLINE_AUTH_MODE=api_key` and `FAULTLINE_API_KEY` in `.env` — see [docs/docker.md](docs/docker.md).
 
 ---
 
 ## Built-in Runtime Example
 
-If you are starting a new project, the AgentMesh runtime gives you orchestration with tracing, budgets, approvals, and replay built in:
+If you are starting a new project, the Faultline runtime gives you orchestration with tracing, budgets, approvals, and replay built in:
 
 ```python
 import asyncio
 
-from agentmesh import Agent, MockModelProvider, Workflow, WorkflowMode
+from faultline import Agent, MockModelProvider, Workflow, WorkflowMode
 
 
 async def main() -> None:
@@ -385,7 +385,7 @@ The local dashboard is built around production debugging workflows, with a comma
 ## Architecture
 
 ```
-AgentMesh
+Faultline
 ├── Ingestion         OTLP/HTTP receiver (JSON + protobuf), GenAI semconv / OpenInference / OpenLLMetry mapping
 ├── SDKs              Python and TypeScript: observe, trace, span, score, OpenAI + Anthropic auto-instrumentation
 ├── Analysis          Root cause, loop detection, context growth, cache usage, hotspots
@@ -476,7 +476,7 @@ examples/
 ├── guardrails.py                   # Block, break a loop, approve, and halt with a policy (offline)
 ├── agent_swarm.py                  # A planner, 12 researchers in workers, a writer: one swarm (offline)
 ├── policies/                       # Ready-to-apply policy files: production safety, swarm limits
-├── otel_genai_export.py            # Standard OpenTelemetry GenAI spans -> AgentMesh
+├── otel_genai_export.py            # Standard OpenTelemetry GenAI spans -> Faultline
 ├── llm_client_auto_instrumentation.py  # instrument_openai() / instrument_anthropic()
 ├── hello_agent.py                  # Single-agent workflow
 ├── researcher_writer_reviewer.py   # 3-agent sequential pipeline
@@ -501,49 +501,49 @@ sdks/typescript/examples/
 ## CLI
 
 ```bash
-agentmesh init
-agentmesh run examples/research_team.py
-agentmesh dashboard                                   # also serves OTLP at /v1/traces
-agentmesh mcp                                         # MCP server over stdio
-agentmesh demo seed
-agentmesh ingest trace.otlp.json                      # import an OTLP/JSON file
-agentmesh sessions list
-agentmesh swarms list                                 # agent swarms; agentmesh swarms show <swarm_id>
-agentmesh swarms check                                # evaluate swarm-wide limits now (the server also does this)
-agentmesh access summary                              # hosts reached and stores read; --kind network
-agentmesh access list --target pastebin --exact       # every access to one destination
-agentmesh sessions show <session_id>
-agentmesh traces list
-agentmesh traces show <trace_id>
-agentmesh traces insights <trace_id>                  # root cause, loops, context growth, hotspots
-agentmesh traces prune --older-than 30d [--dry-run]
-agentmesh datasets import support-regressions items.jsonl
-agentmesh datasets add-trace support-regressions <trace_id>
-agentmesh experiments run --dataset support-regressions --task app.py:answer --evaluator exact_match --fail-under exact_match=0.9
-agentmesh experiments compare <baseline_id> <candidate_id>
-agentmesh alerts add --name "daily spend" --kind cost --threshold 50 --window 1d --webhook <url>
-agentmesh alerts add --name "unknown egress" --kind new_destination --threshold 1 --access-kind network
-agentmesh alerts check                                # evaluate rules once (e.g. from cron)
-agentmesh policy apply policy.yaml                    # guardrails: block, pause, or limit agents
-agentmesh policy simulate policy.yaml --hours 24      # what a policy would have blocked
-agentmesh policy decisions --status blocked           # what it actually blocked
-agentmesh halt create --service support-bot           # kill switch; agentmesh halt release <id>
-agentmesh halt create --swarm <swarm_id>              # stop every agent in a swarm, in every process
-agentmesh pricing show claude-sonnet-5
-agentmesh pricing sync
-agentmesh traces export <trace_id> --out trace.json
-agentmesh traces export <trace_id> --format otel-json --out trace.otel.json
-agentmesh replay <trace_id> --mode deterministic
-agentmesh replay <trace_id> --mode simulated
-agentmesh replay <trace_id> --mode live --allow-side-effects
-agentmesh diagnose <trace_id>
-agentmesh costs summary
-agentmesh costs summary --dimension model
-agentmesh checkpoints list <trace_id>
-agentmesh checkpoints show <checkpoint_id>
-agentmesh doctor
-agentmesh validate traces
-agentmesh version
+faultline init
+faultline run examples/research_team.py
+faultline dashboard                                   # also serves OTLP at /v1/traces
+faultline mcp                                         # MCP server over stdio
+faultline demo seed
+faultline ingest trace.otlp.json                      # import an OTLP/JSON file
+faultline sessions list
+faultline swarms list                                 # agent swarms; faultline swarms show <swarm_id>
+faultline swarms check                                # evaluate swarm-wide limits now (the server also does this)
+faultline access summary                              # hosts reached and stores read; --kind network
+faultline access list --target pastebin --exact       # every access to one destination
+faultline sessions show <session_id>
+faultline traces list
+faultline traces show <trace_id>
+faultline traces insights <trace_id>                  # root cause, loops, context growth, hotspots
+faultline traces prune --older-than 30d [--dry-run]
+faultline datasets import support-regressions items.jsonl
+faultline datasets add-trace support-regressions <trace_id>
+faultline experiments run --dataset support-regressions --task app.py:answer --evaluator exact_match --fail-under exact_match=0.9
+faultline experiments compare <baseline_id> <candidate_id>
+faultline alerts add --name "daily spend" --kind cost --threshold 50 --window 1d --webhook <url>
+faultline alerts add --name "unknown egress" --kind new_destination --threshold 1 --access-kind network
+faultline alerts check                                # evaluate rules once (e.g. from cron)
+faultline policy apply policy.yaml                    # guardrails: block, pause, or limit agents
+faultline policy simulate policy.yaml --hours 24      # what a policy would have blocked
+faultline policy decisions --status blocked           # what it actually blocked
+faultline halt create --service support-bot           # kill switch; faultline halt release <id>
+faultline halt create --swarm <swarm_id>              # stop every agent in a swarm, in every process
+faultline pricing show claude-sonnet-5
+faultline pricing sync
+faultline traces export <trace_id> --out trace.json
+faultline traces export <trace_id> --format otel-json --out trace.otel.json
+faultline replay <trace_id> --mode deterministic
+faultline replay <trace_id> --mode simulated
+faultline replay <trace_id> --mode live --allow-side-effects
+faultline diagnose <trace_id>
+faultline costs summary
+faultline costs summary --dimension model
+faultline checkpoints list <trace_id>
+faultline checkpoints show <checkpoint_id>
+faultline doctor
+faultline validate traces
+faultline version
 ```
 
 ---
@@ -551,11 +551,11 @@ agentmesh version
 ## Security Model
 
 - Secrets (API keys, bearer tokens, private keys, credentials in URLs) are redacted before traces are stored, exported, or mirrored to a collector.
-- Optional API-key auth (`AGENTMESH_AUTH_MODE=api_key`) covers the dashboard, REST API, live event stream, WebSocket, and `/v1/traces`; the dashboard prompts for the key.
-- `AGENTMESH_CAPTURE_CONTENT=false` keeps prompt/response text, tool arguments, and retrieval queries out of storage; `/v1/traces` enforces a request size limit.
+- Optional API-key auth (`FAULTLINE_AUTH_MODE=api_key`) covers the dashboard, REST API, live event stream, WebSocket, and `/v1/traces`; the dashboard prompts for the key.
+- `FAULTLINE_CAPTURE_CONTENT=false` keeps prompt/response text, tool arguments, and retrieval queries out of storage; `/v1/traces` enforces a request size limit.
 - Tools declare permission levels (`READ`, `WRITE`, `EXECUTE`, `SENSITIVE`), and sensitive tools can require human approval before execution.
 - Policies can deny a call, pause it for human approval, or cap a trace or a whole swarm *before* it runs; a `host` rule is an egress allowlist enforced before the request is made.
-- Tool execution, memory writes, policy decisions, approvals, halts, and halt releases create audit records; `agentmesh traces prune` enforces retention and deletes swarm, policy, and access rows with their traces.
+- Tool execution, memory writes, policy decisions, approvals, halts, and halt releases create audit records; `faultline traces prune` enforces retention and deletes swarm, policy, and access rows with their traces.
 - Alert webhooks can be signed (HMAC-SHA256), never follow redirects, and their URLs and secrets are masked in the API and dashboard.
 
 See [SECURITY.md](SECURITY.md) for the full security policy and reporting instructions.
@@ -572,7 +572,7 @@ See [SECURITY.md](SECURITY.md) for the full security policy and reporting instru
 
 **Implemented — control:** policy engine with per-trace and swarm-wide limits, `monitor` mode and simulation on recorded traces, blocking human approvals, a kill switch for a trace / agent / service / swarm / everything, host allowlists that block egress before the call, and alerts for run, swarm, and new-destination anomalies over Slack, Discord, or signed webhooks.
 
-**Also:** MCP server, React dashboard (20 pages), AgentMesh runtime, CLI, Docker, CI.
+**Also:** MCP server, React dashboard (20 pages), Faultline runtime, CLI, Docker, CI.
 
 **Partial:** Dashboard auth is API-key only (no user accounts); guardrails are enforced in the Python SDK, the OpenAI/Anthropic instrumentation, and the runtime — TypeScript SDK enforcement is next; the alert and swarm-limit schedulers run inside one server process; no gRPC OTLP receiver (use a Collector).
 
@@ -582,26 +582,26 @@ See [SECURITY.md](SECURITY.md) for the full security policy and reporting instru
 
 ## FAQ
 
-**Do I have to build my agent with AgentMesh?**
-No. Send OpenTelemetry traces from any framework, wrap your own code with `@agentmesh.observe`, or instrument the OpenAI/Anthropic clients. The runtime is optional.
+**Do I have to build my agent with Faultline?**
+No. Send OpenTelemetry traces from any framework, wrap your own code with `@faultline.observe`, or instrument the OpenAI/Anthropic clients. The runtime is optional.
 
 **Does my data leave my machine?**
-Not unless you send it somewhere. Traces go to a local SQLite file, the dashboard runs locally, and AgentMesh has no telemetry of its own. Set `AGENTMESH_CAPTURE_CONTENT=false` to keep prompt and response text out of storage entirely.
+Not unless you send it somewhere. Traces go to a local SQLite file, the dashboard runs locally, and Faultline has no telemetry of its own. Set `FAULTLINE_CAPTURE_CONTENT=false` to keep prompt and response text out of storage entirely.
 
-**Can AgentMesh actually stop an agent, or only watch it?**
-It can stop it. Policies are evaluated *before* each tool call, LLM call, and agent start, so a denied call raises `PolicyViolation` instead of running, a `require_approval` call waits for a person, and a halt stops every agent in a trace, an agent, a service, or a whole swarm — in every process that runs guardrails. Swarm-wide limits are counted on the server, so 200 workers cannot each obey a limit and still blow through it together. Enforcement lives in the Python SDK, the OpenAI/Anthropic instrumentation, and the runtime today. A `host` rule blocks a request before it is made, but it reads the call AgentMesh is given — for hard network isolation, pair it with an egress proxy. See [docs/guardrails.md](docs/guardrails.md).
+**Can Faultline actually stop an agent, or only watch it?**
+It can stop it. Policies are evaluated *before* each tool call, LLM call, and agent start, so a denied call raises `PolicyViolation` instead of running, a `require_approval` call waits for a person, and a halt stops every agent in a trace, an agent, a service, or a whole swarm — in every process that runs guardrails. Swarm-wide limits are counted on the server, so 200 workers cannot each obey a limit and still blow through it together. Enforcement lives in the Python SDK, the OpenAI/Anthropic instrumentation, and the runtime today. A `host` rule blocks a request before it is made, but it reads the call Faultline is given — for hard network isolation, pair it with an egress proxy. See [docs/guardrails.md](docs/guardrails.md).
 
 **Is it really free?**
 Yes, MIT licensed, with no paid tier or usage limits. You pay only your model providers.
 
 **How accurate are the costs?**
-Token counts come from the provider responses. Prices are list prices per million tokens, including prompt-cache read/write rates; `agentmesh pricing show <model>` tells you which rule applied, and `agentmesh pricing sync` refreshes prices for models not built in. Batch discounts and negotiated rates are not applied; override them with `AGENTMESH_PRICING_JSON`.
+Token counts come from the provider responses. Prices are list prices per million tokens, including prompt-cache read/write rates; `faultline pricing show <model>` tells you which rule applied, and `faultline pricing sync` refreshes prices for models not built in. Batch discounts and negotiated rates are not applied; override them with `FAULTLINE_PRICING_JSON`.
 
 **Can my team share one instance?**
-Yes: run it with `AGENTMESH_AUTH_MODE=api_key` and `AGENTMESH_DB_URL=postgresql://...` behind a TLS reverse proxy and point everyone's exporters at it. There are no per-user accounts yet.
+Yes: run it with `FAULTLINE_AUTH_MODE=api_key` and `FAULTLINE_DB_URL=postgresql://...` behind a TLS reverse proxy and point everyone's exporters at it. There are no per-user accounts yet.
 
 **How do I know a prompt or model change didn't make things worse?**
-Save representative traces to a dataset (**Add to dataset** on any trace), then run `agentmesh.run_experiment` (or `agentmesh experiments run` in CI) for the old and new version and compare them in **Datasets & Evals**. See [docs/datasets-and-experiments.md](docs/datasets-and-experiments.md).
+Save representative traces to a dataset (**Add to dataset** on any trace), then run `faultline.run_experiment` (or `faultline experiments run` in CI) for the old and new version and compare them in **Datasets & Evals**. See [docs/datasets-and-experiments.md](docs/datasets-and-experiments.md).
 
 **My agents are in TypeScript. Does this work?**
 Yes. Use `agentmesh-sdk` from npm, or any OpenTelemetry exporter (the Vercel AI SDK's telemetry works as-is). See [docs/typescript-sdk.md](docs/typescript-sdk.md).
@@ -612,7 +612,7 @@ Yes. Use `agentmesh-sdk` from npm, or any OpenTelemetry exporter (the Vercel AI 
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions, development workflow, and contribution areas.
 
-Good first issues are labeled [`good first issue`](https://github.com/raghuece455/AgentMesh/issues?q=label%3A%22good+first+issue%22) in the issue tracker.
+Good first issues are labeled [`good first issue`](https://github.com/ast-haaa/Faultline/issues?q=label%3A%22good+first+issue%22) in the issue tracker.
 
 ---
 
@@ -641,14 +641,14 @@ Good first issues are labeled [`good first issue`](https://github.com/raghuece45
 
 ## Community
 
-- [GitHub Discussions](https://github.com/raghuece455/AgentMesh/discussions) — questions, ideas, show and tell
-- [GitHub Issues](https://github.com/raghuece455/AgentMesh/issues) — bug reports and feature requests
+- [GitHub Discussions](https://github.com/ast-haaa/Faultline/discussions) — questions, ideas, show and tell
+- [GitHub Issues](https://github.com/ast-haaa/Faultline/issues) — bug reports and feature requests
 - [CONTRIBUTING.md](CONTRIBUTING.md) — how to contribute
 
-If AgentMesh is useful to you, a ⭐ on GitHub helps others find it.
+If Faultline is useful to you, a ⭐ on GitHub helps others find it.
 
 ---
 
-## License
+## License & Attribution
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Built upon the upstream [AgentMesh](https://github.com/raghuece455/AgentMesh) project.

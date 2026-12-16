@@ -9,6 +9,7 @@ import secrets
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TypeAlias
+from urllib.parse import urlparse, urlunparse
 
 JsonScalar: TypeAlias = str | int | float | bool | None
 JsonValue: TypeAlias = JsonScalar | list["JsonValue"] | dict[str, "JsonValue"]
@@ -40,12 +41,17 @@ SECRET_KEYS = {
 
 SECRET_PATTERNS = [
     re.compile(r"Bearer\s+[A-Za-z0-9._~+/=-]{16,}", re.IGNORECASE),
+    re.compile(r"\bflt_(?:live|test)_[A-Za-z0-9_-]{12,}\b"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"),
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
+    re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"),
     re.compile(r"\b[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]+:[^@\s]+@[^/\s]+", re.IGNORECASE),
     re.compile(r"(?i)(password|passwd|pwd|api_key|apikey|token|secret|webhook_secret)=([^&\s]+)"),
+    re.compile(r'(?i)"(password|passwd|pwd|api_key|apikey|access_token|refresh_token|client_secret|webhook_secret|secret)"\s*:\s*"([^"]+)"'),
 ]
 
 REDACTED = "[REDACTED]"
@@ -124,6 +130,31 @@ def loads_json(value: str | None) -> JsonValue:
     return safe_json(decoded)
 
 
+def redact_text(value: str | None) -> str | None:
+    """Redact secret patterns from an optional plain-text string."""
+    if value is None:
+        return None
+    return _redact_text(value)
+
+
+def sanitize_db_target(value: str | None) -> str:
+    """Return a non-sensitive backend label without credentials or local paths."""
+    if not value:
+        return "unconfigured"
+    text = str(value).strip()
+    if text.startswith(("postgresql://", "postgres://")):
+        parsed = urlparse(text)
+        host = parsed.hostname or "postgres"
+        port = f":{parsed.port}" if parsed.port else ""
+        db_name = parsed.path if parsed.path and parsed.path != "/" else ""
+        scheme = parsed.scheme or "postgresql"
+        return urlunparse((scheme, f"{host}{port}", db_name, "", "", ""))
+    if text == ":memory:":
+        return "sqlite:///:memory:"
+    name = Path(text.removeprefix("sqlite:///")).name or "faultline.db"
+    return f"sqlite:///{name}"
+
+
 def _secret_key(lowered: str) -> bool:
     return (
         lowered in SECRET_KEYS
@@ -139,5 +170,10 @@ def _secret_key(lowered: str) -> bool:
 def _redact_text(value: str) -> str:
     text = value
     for pattern in SECRET_PATTERNS:
-        text = pattern.sub(lambda match: f"{match.group(1)}={REDACTED}" if pattern.pattern.startswith("(?i)") else REDACTED, text)
+        if pattern.pattern.startswith('(?i)"('):
+            text = pattern.sub(lambda match: f'"{match.group(1)}": "{REDACTED}"', text)
+        elif pattern.pattern.startswith("(?i)"):
+            text = pattern.sub(lambda match: f"{match.group(1)}={REDACTED}", text)
+        else:
+            text = pattern.sub(REDACTED, text)
     return text

@@ -12,27 +12,32 @@ import sqlite3
 from typing import Any
 
 from agentmesh.policy import Policy, PolicyError, parse_spec
-from agentmesh.types import JsonObject, dumps_json, loads_json, new_id, utc_now
+from agentmesh.tenant import current_workspace_id
+from agentmesh.types import JsonObject, dumps_json, loads_json, new_id, redact_text, utc_now
 
 HALT_SCOPES = ("all", "swarm", "trace", "agent", "service")
 
 POLICY_SCHEMA = [
     """
     create table if not exists policies (
-      policy_id text primary key,
-      name text not null unique,
+      workspace_id text not null default 'default',
+      policy_id text not null,
+      name text not null,
       description text,
       mode text not null,
       enabled integer not null default 1,
       spec_json text not null,
       source_text text,
       created_at text not null,
-      updated_at text not null
+      updated_at text not null,
+      primary key (workspace_id, policy_id),
+      constraint uq_policies_ws_name unique (workspace_id, name)
     )
     """,
     """
     create table if not exists policy_decisions (
-      decision_id text primary key,
+      workspace_id text not null default 'default',
+      decision_id text not null,
       trace_id text,
       span_id text,
       policy_id text,
@@ -46,24 +51,27 @@ POLICY_SCHEMA = [
       service text,
       reason text,
       details_json text not null,
-      created_at text not null
+      created_at text not null,
+      primary key (workspace_id, decision_id)
     )
     """,
-    "create index if not exists idx_policy_decisions_created on policy_decisions(created_at)",
-    "create index if not exists idx_policy_decisions_trace on policy_decisions(trace_id, created_at)",
+    "create index if not exists idx_policy_decisions_ws_created on policy_decisions(workspace_id, created_at)",
+    "create index if not exists idx_policy_decisions_ws_trace on policy_decisions(workspace_id, trace_id, created_at)",
     """
     create table if not exists policy_halts (
-      halt_id text primary key,
+      workspace_id text not null default 'default',
+      halt_id text not null,
       scope text not null,
       value text,
       reason text,
       created_by text,
       created_at text not null,
       released_at text,
-      released_by text
+      released_by text,
+      primary key (workspace_id, halt_id)
     )
     """,
-    "create index if not exists idx_policy_halts_active on policy_halts(released_at, created_at)",
+    "create index if not exists idx_policy_halts_ws_active on policy_halts(workspace_id, released_at, created_at)",
 ]
 
 
@@ -94,7 +102,11 @@ def _policy_json(row: Any, include_source: bool = True) -> JsonObject:
 
 
 def _find(conn: sqlite3.Connection, ref: str) -> Any:
-    return conn.execute("select * from policies where policy_id = ? or name = ?", (ref, ref)).fetchone()
+    ws = current_workspace_id()
+    return conn.execute(
+        "select * from policies where workspace_id = ? and (policy_id = ? or name = ?)",
+        (ws, ref, ref),
+    ).fetchone()
 
 
 def _validated(payload: JsonObject) -> tuple[Policy, str | None]:
@@ -118,6 +130,7 @@ def validate_policy(payload: JsonObject) -> JsonObject:
 
 
 def create_policy(conn: sqlite3.Connection, payload: JsonObject) -> JsonObject:
+    ws = current_workspace_id()
     policy, text = _validated(payload)
     if _find(conn, policy.name) is not None:
         raise PolicyError([f"a policy named '{policy.name}' already exists"])
@@ -125,15 +138,16 @@ def create_policy(conn: sqlite3.Connection, payload: JsonObject) -> JsonObject:
     policy_id = new_id("policy")
     conn.execute(
         """
-        insert into policies (policy_id, name, description, mode, enabled, spec_json, source_text, created_at, updated_at)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        insert into policies (workspace_id, policy_id, name, description, mode, enabled, spec_json, source_text, created_at, updated_at)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (policy_id, policy.name, policy.description, policy.mode, 1 if payload.get("enabled", True) else 0, dumps_json(policy.to_spec()), text, now, now),
+        (ws, policy_id, policy.name, policy.description, policy.mode, 1 if payload.get("enabled", True) else 0, dumps_json(policy.to_spec()), text, now, now),
     )
     return get_policy(conn, policy_id)  # type: ignore[return-value]
 
 
 def update_policy(conn: sqlite3.Connection, ref: str, payload: JsonObject) -> JsonObject | None:
+    ws = current_workspace_id()
     row = _find(conn, ref)
     if row is None:
         return None
@@ -160,7 +174,10 @@ def update_policy(conn: sqlite3.Connection, ref: str, payload: JsonObject) -> Js
     if changes:
         changes["updated_at"] = utc_now()
         assignments = ", ".join(f"{column} = ?" for column in changes)
-        conn.execute(f"update policies set {assignments} where policy_id = ?", (*changes.values(), row["policy_id"]))
+        conn.execute(
+            f"update policies set {assignments} where workspace_id = ? and policy_id = ?",
+            (*changes.values(), ws, row["policy_id"]),
+        )
     return get_policy(conn, row["policy_id"])
 
 
@@ -177,10 +194,11 @@ def _with_mode(source: str | None, policy: Policy) -> str | None:
 
 
 def delete_policy(conn: sqlite3.Connection, ref: str) -> bool:
+    ws = current_workspace_id()
     row = _find(conn, ref)
     if row is None:
         return False
-    conn.execute("delete from policies where policy_id = ?", (row["policy_id"],))
+    conn.execute("delete from policies where workspace_id = ? and policy_id = ?", (ws, row["policy_id"]))
     return True
 
 
@@ -190,14 +208,19 @@ def get_policy(conn: sqlite3.Connection, ref: str) -> JsonObject | None:
 
 
 def list_policies(conn: sqlite3.Connection) -> list[JsonObject]:
-    rows = conn.execute("select * from policies order by created_at asc").fetchall()
+    ws = current_workspace_id()
+    rows = conn.execute("select * from policies where workspace_id = ? order by created_at asc", (ws,)).fetchall()
     return [_policy_json(row, include_source=False) for row in rows]
 
 
 def enabled_policies(conn: sqlite3.Connection) -> list[Policy]:
     """Enabled policies as :class:`Policy` objects, skipping any that no longer validate."""
+    ws = current_workspace_id()
     policies: list[Policy] = []
-    for row in conn.execute("select policy_id, spec_json from policies where enabled = 1 order by created_at asc").fetchall():
+    for row in conn.execute(
+        "select policy_id, spec_json from policies where workspace_id = ? and enabled = 1 order by created_at asc",
+        (ws,),
+    ).fetchall():
         try:
             policies.append(Policy.from_spec(loads_json(row["spec_json"]) or {}, policy_id=row["policy_id"]))
         except PolicyError:
@@ -212,13 +235,15 @@ def enabled_policies(conn: sqlite3.Connection) -> list[Policy]:
 
 def save_decision(conn: sqlite3.Connection, decision: JsonObject) -> None:
     """Insert one decision; re-delivering the same ``decision_id`` is a no-op."""
+    ws = current_workspace_id()
     conn.execute(
         """
         insert or ignore into policy_decisions
-        (decision_id, trace_id, span_id, policy_id, policy_name, rule, action, enforced, kind, target, agent, service, reason, details_json, created_at)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (workspace_id, decision_id, trace_id, span_id, policy_id, policy_name, rule, action, enforced, kind, target, agent, service, reason, details_json, created_at)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
+            ws,
             decision.get("decision_id") or new_id("decision"),
             decision.get("trace_id"),
             decision.get("span_id"),
@@ -231,7 +256,7 @@ def save_decision(conn: sqlite3.Connection, decision: JsonObject) -> None:
             decision.get("target"),
             decision.get("agent"),
             decision.get("service"),
-            decision.get("reason"),
+            redact_text(str(decision["reason"])) if decision.get("reason") is not None else None,
             dumps_json(decision.get("details") or {}),
             decision.get("created_at") or utc_now(),
         ),
@@ -239,7 +264,14 @@ def save_decision(conn: sqlite3.Connection, decision: JsonObject) -> None:
 
 
 def decision_exists(conn: sqlite3.Connection, decision_id: str) -> bool:
-    return conn.execute("select 1 from policy_decisions where decision_id = ?", (decision_id,)).fetchone() is not None
+    ws = current_workspace_id()
+    return (
+        conn.execute(
+            "select 1 from policy_decisions where workspace_id = ? and decision_id = ?",
+            (ws, decision_id),
+        ).fetchone()
+        is not None
+    )
 
 
 def list_decisions(
@@ -249,8 +281,9 @@ def list_decisions(
     action: str | None = None,
     since: str | None = None,
 ) -> list[JsonObject]:
-    clauses: list[str] = []
-    params: list[Any] = []
+    ws = current_workspace_id()
+    clauses: list[str] = ["workspace_id = ?"]
+    params: list[Any] = [ws]
     if trace_id:
         clauses.append("trace_id = ?")
         params.append(trace_id)
@@ -264,7 +297,7 @@ def list_decisions(
     if since:
         clauses.append("created_at >= ?")
         params.append(since)
-    where = f"where {' and '.join(clauses)}" if clauses else ""
+    where = f"where {' and '.join(clauses)}"
     rows = conn.execute(
         f"select * from policy_decisions {where} order by created_at desc limit ?",
         (*params, max(min(int(limit), 1000), 1)),
@@ -292,6 +325,7 @@ def list_decisions(
 
 
 def decision_summary(conn: sqlite3.Connection, since: str) -> JsonObject:
+    ws = current_workspace_id()
     row = conn.execute(
         """
         select
@@ -301,9 +335,9 @@ def decision_summary(conn: sqlite3.Connection, since: str) -> JsonObject:
           sum(case when action = 'warn' then 1 else 0 end) as warnings,
           count(*) as total
         from policy_decisions
-        where created_at >= ?
+        where workspace_id = ? and created_at >= ?
         """,
-        (since,),
+        (ws, since),
     ).fetchone()
     return {key: int(row[key] or 0) for key in ("blocked", "approvals", "would_block", "warnings", "total")}
 
@@ -328,6 +362,7 @@ def _halt_json(row: Any) -> JsonObject:
 
 
 def create_halt(conn: sqlite3.Connection, payload: JsonObject) -> JsonObject:
+    ws = current_workspace_id()
     scope = str(payload.get("scope") or "")
     value = payload.get("value")
     if scope not in HALT_SCOPES:
@@ -339,42 +374,55 @@ def create_halt(conn: sqlite3.Connection, payload: JsonObject) -> JsonObject:
     halt_id = new_id("halt")
     conn.execute(
         """
-        insert into policy_halts (halt_id, scope, value, reason, created_by, created_at, released_at, released_by)
-        values (?, ?, ?, ?, ?, ?, null, null)
+        insert into policy_halts (workspace_id, halt_id, scope, value, reason, created_by, created_at, released_at, released_by)
+        values (?, ?, ?, ?, ?, ?, ?, null, null)
         """,
         (
+            ws,
             halt_id,
             scope,
             None if scope == "all" else str(value).strip(),
-            str(reason)[:500] if reason not in (None, "") else None,
+            redact_text(str(reason)[:500]) if reason not in (None, "") else None,
             str(created_by)[:200] if created_by not in (None, "") else None,
             utc_now(),
         ),
     )
-    return _halt_json(conn.execute("select * from policy_halts where halt_id = ?", (halt_id,)).fetchone())
+    return _halt_json(
+        conn.execute("select * from policy_halts where workspace_id = ? and halt_id = ?", (ws, halt_id)).fetchone()
+    )
 
 
 def release_halt(conn: sqlite3.Connection, halt_id: str, released_by: str | None = None) -> JsonObject | None:
-    row = conn.execute("select * from policy_halts where halt_id = ?", (halt_id,)).fetchone()
+    ws = current_workspace_id()
+    row = conn.execute("select * from policy_halts where workspace_id = ? and halt_id = ?", (ws, halt_id)).fetchone()
     if row is None:
         return None
     if row["released_at"] is None:
-        conn.execute("update policy_halts set released_at = ?, released_by = ? where halt_id = ?", (utc_now(), released_by, halt_id))
-        row = conn.execute("select * from policy_halts where halt_id = ?", (halt_id,)).fetchone()
+        conn.execute(
+            "update policy_halts set released_at = ?, released_by = ? where workspace_id = ? and halt_id = ?",
+            (utc_now(), released_by, ws, halt_id),
+        )
+        row = conn.execute("select * from policy_halts where workspace_id = ? and halt_id = ?", (ws, halt_id)).fetchone()
     return _halt_json(row)
 
 
 def list_halts(conn: sqlite3.Connection, active_only: bool = True, limit: int = 100) -> list[JsonObject]:
-    where = "where released_at is null" if active_only else ""
+    ws = current_workspace_id()
+    where = "where workspace_id = ? and released_at is null" if active_only else "where workspace_id = ?"
     rows = conn.execute(
-        f"select * from policy_halts {where} order by created_at desc limit ?", (max(min(int(limit), 1000), 1),)
+        f"select * from policy_halts {where} order by created_at desc limit ?",
+        (ws, max(min(int(limit), 1000), 1)),
     ).fetchall()
     return [_halt_json(row) for row in rows]
 
 
 def runtime_config(conn: sqlite3.Connection) -> JsonObject:
     """What an SDK needs to enforce: enabled policy specs and active halts."""
-    rows = conn.execute("select policy_id, spec_json from policies where enabled = 1 order by created_at asc").fetchall()
+    ws = current_workspace_id()
+    rows = conn.execute(
+        "select policy_id, spec_json from policies where workspace_id = ? and enabled = 1 order by created_at asc",
+        (ws,),
+    ).fetchall()
     return {
         "policies": [{"policy_id": row["policy_id"], "spec": loads_json(row["spec_json"]) or {}} for row in rows],
         "halts": list_halts(conn, active_only=True, limit=1000),
@@ -383,9 +431,10 @@ def runtime_config(conn: sqlite3.Connection) -> JsonObject:
 
 
 def get_approval(conn: sqlite3.Connection, approval_id: str) -> JsonObject | None:
+    ws = current_workspace_id()
     row = conn.execute(
-        "select approval_id, trace_id, agent, tool, arguments_json, status, reason, created_at, resolved_at from approvals where approval_id = ?",
-        (approval_id,),
+        "select approval_id, trace_id, agent, tool, arguments_json, status, reason, created_at, resolved_at from approvals where workspace_id = ? and approval_id = ?",
+        (ws, approval_id),
     ).fetchone()
     if row is None:
         return None

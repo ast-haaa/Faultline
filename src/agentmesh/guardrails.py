@@ -40,7 +40,8 @@ from typing import Any, Protocol
 
 from agentmesh.errors import AgentHalted, ApprovalDenied, PolicyViolation
 from agentmesh.policy import ActionContext, Decision, Policy, PolicyEngine, PolicyError, RunState, short_name
-from agentmesh.types import JsonObject
+from agentmesh.settings import env_flag, env_float
+from agentmesh.types import JsonObject, redact_text
 
 logger = logging.getLogger("agentmesh.guardrails")
 
@@ -159,9 +160,9 @@ class Guardrails:
         self.local_policies = [_as_policy(item) for item in policies or []]
         self.service = service
         self.environment = environment
-        self.refresh_seconds = refresh_seconds if refresh_seconds is not None else _env_float("AGENTMESH_GUARDRAILS_REFRESH_SECONDS", DEFAULT_REFRESH_SECONDS)
+        self.refresh_seconds = refresh_seconds if refresh_seconds is not None else env_float("FAULTLINE_GUARDRAILS_REFRESH_SECONDS", "AGENTMESH_GUARDRAILS_REFRESH_SECONDS", DEFAULT_REFRESH_SECONDS)
         self.approval_poll_seconds = approval_poll_seconds
-        self.fail_closed = fail_closed if fail_closed is not None else _env_flag("AGENTMESH_GUARDRAILS_FAIL_CLOSED", False)
+        self.fail_closed = fail_closed if fail_closed is not None else env_flag("FAULTLINE_GUARDRAILS_FAIL_CLOSED", "AGENTMESH_GUARDRAILS_FAIL_CLOSED", False)
         self.on_decisions = on_decisions
         # With content capture off, approval requests carry argument names but not values.
         self.capture_content = capture_content
@@ -222,7 +223,7 @@ class Guardrails:
             # Warn once when loading starts failing, not on every refresh.
             log = logger.debug if self._failing else logger.warning
             self._failing = True
-            log("Could not load guardrail policies (%s); %s", exc, "keeping the last loaded policies" if previous else "no policies loaded yet")
+            log("Could not load guardrail policies (%s); %s", redact_text(str(exc)) or type(exc).__name__, "keeping the last loaded policies" if previous else "no policies loaded yet")
             if previous is not None:
                 return _Loaded(previous.engine, previous.halts, time.monotonic(), previous.ok)
             return _Loaded(PolicyEngine(self.local_policies), [], time.monotonic(), False)
@@ -280,7 +281,7 @@ class Guardrails:
             )
             return [decision], decision
         if not loaded.ok and self.fail_closed and not loaded.engine:
-            decision = Decision("deny", True, "fail_closed", "Guardrail policies could not be loaded and AGENTMESH_GUARDRAILS_FAIL_CLOSED is set", context.kind, context.target)
+            decision = Decision("deny", True, "fail_closed", "Guardrail policies could not be loaded and FAULTLINE_GUARDRAILS_FAIL_CLOSED is set", context.kind, context.target)
             return [decision], decision
         if not loaded.engine or context.kind not in {"tool", "llm", "agent"}:
             return [], None
@@ -350,7 +351,7 @@ class Guardrails:
         )
         arguments = context.arguments if isinstance(context.arguments, dict) else {"input": context.arguments}
         if not self.capture_content:
-            arguments = {"argument_names": sorted(str(key) for key in arguments), "content": "not captured (AGENTMESH_CAPTURE_CONTENT=false)"}
+            arguments = {"argument_names": sorted(str(key) for key in arguments), "content": "not captured (FAULTLINE_CAPTURE_CONTENT=false)"}
         try:
             approval_id = self.backend.create_approval(context.trace_id, context.agent or context.name, context.target, {**arguments, "_policy": {"rule": verdict.rule, "reason": verdict.reason}})
         except Exception as exc:

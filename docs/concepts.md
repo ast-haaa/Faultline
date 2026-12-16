@@ -1,6 +1,6 @@
 # Core Concepts
 
-A quick reference to every term you'll encounter in AgentMesh.
+A quick reference to every term you'll encounter in Faultline.
 
 ---
 
@@ -9,7 +9,7 @@ A quick reference to every term you'll encounter in AgentMesh.
 An AI worker with a fixed role, a set of instructions, and a model provider powering its responses. Agents receive structured messages and return structured results. They do not hold state themselves — state lives in WorkflowMemory or the long-term memory store.
 
 ```python
-from agentmesh import Agent, MockModelProvider
+from faultline import Agent, MockModelProvider
 
 agent = Agent(
     name="researcher",
@@ -26,7 +26,7 @@ agent = Agent(
 The unit of work sent to an agent. A task carries a description, optional tool calls to execute, retry policy, timeout, and metadata.
 
 ```python
-from agentmesh import Task, ToolCallRequest
+from faultline import Task, ToolCallRequest
 
 task = Task(
     "Summarise the article",
@@ -42,7 +42,7 @@ task = Task(
 The orchestrator. A workflow holds agents, steps, and a mode that controls execution order. Every `workflow.run()` call generates a unique `trace_id` and records all activity automatically.
 
 ```python
-from agentmesh import Workflow, WorkflowMode
+from faultline import Workflow, WorkflowMode
 
 workflow = Workflow("my-pipeline", mode=WorkflowMode.SEQUENTIAL)
 workflow.add_agent(agent)
@@ -67,7 +67,7 @@ print(result.trace_id)
 A typed Python function that an agent can call during a task. Every tool call is recorded with input arguments, output, duration, permission level, and approval status.
 
 ```python
-from agentmesh import tool, PermissionLevel
+from faultline import tool, PermissionLevel
 
 @tool("read_file", "Read a local text file", {"path": "string"})
 def read_file(arguments, context):
@@ -89,7 +89,7 @@ Permission levels: `READ`, `WRITE`, `EXECUTE`, `SENSITIVE`.
 context.workflow_memory.set("summary", "AI adoption is accelerating")
 
 # Long-term — persisted to SQLite
-from agentmesh import SQLiteStore, SQLiteMemoryStore
+from faultline import SQLiteStore, SQLiteMemoryStore
 store = SQLiteStore()
 mem = SQLiteMemoryStore(store)
 mem.put("agent1", "profile", "last_topic", {"topic": "AI"})
@@ -110,9 +110,9 @@ The complete, immutable recording of one workflow run. A trace contains:
 
 Access via the dashboard or CLI:
 ```bash
-agentmesh traces list
-agentmesh traces show <trace_id>
-agentmesh traces export <trace_id> --out trace.json
+faultline traces list
+faultline traces show <trace_id>
+faultline traces export <trace_id> --out trace.json
 ```
 
 ---
@@ -128,8 +128,8 @@ A timed unit of work within a trace. Spans nest: the workflow span contains task
 A snapshot of the full workflow state (memory, completed steps, outputs) saved after each step. Checkpoints power time-travel debugging and replay from any point.
 
 ```bash
-agentmesh checkpoints list <trace_id>
-agentmesh checkpoints patch-memory <checkpoint_id> --set '{"topic": "new value"}'
+faultline checkpoints list <trace_id>
+faultline checkpoints patch-memory <checkpoint_id> --set '{"topic": "new value"}'
 ```
 
 ---
@@ -151,7 +151,7 @@ Re-executing a past trace without making real API calls. The recorded prompts, m
 A per-run spending limit. When exceeded, `BudgetExceeded` is raised and the workflow stops immediately.
 
 ```python
-from agentmesh import BudgetLimiter, Workflow
+from faultline import BudgetLimiter, Workflow
 
 workflow = Workflow("safe-run", budget=BudgetLimiter(max_cost_usd=1.00))
 ```
@@ -160,10 +160,10 @@ workflow = Workflow("safe-run", budget=BudgetLimiter(max_cost_usd=1.00))
 
 ## Provider
 
-The component that calls an LLM. AgentMesh includes providers for OpenAI-compatible APIs, Anthropic, Gemini, Ollama, vLLM, and a deterministic Mock. Providers implement a single interface so they are interchangeable.
+The component that calls an LLM. Faultline includes providers for OpenAI-compatible APIs, Anthropic, Gemini, Ollama, vLLM, and a deterministic Mock. Providers implement a single interface so they are interchangeable.
 
 ---
 
 ## RAG (Retrieval-Augmented Generation)
 
-A technique where an agent searches a document library before answering. AgentMesh records every retrieval — which query, which chunks, which similarity scores — so you can see exactly what information influenced the answer.
+A technique where an agent searches a document library before answering. Faultline records every retrieval — which query, which chunks, which similarity scores — so you can see exactly what information influenced the answer.

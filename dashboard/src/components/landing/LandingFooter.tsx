@@ -6,44 +6,41 @@ interface LandingFooterProps {
 
 export function LandingFooter({ onLaunchDashboard }: LandingFooterProps) {
   return (
-    <footer className="border-t border-[#222222] bg-transparent py-8 text-[#A1A1AA] pointer-events-auto">
-      <div className="max-w-6xl mx-auto px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-        {/* Brand */}
+    <footer className="w-full border-t border-white/[0.06] py-9 bg-black/60 text-[#A1A1AA]">
+      <div className="max-w-[1280px] mx-auto px-6 sm:px-10 flex flex-col sm:flex-row items-center justify-between gap-5">
         <div className="flex items-center gap-3">
           <FaultlineLogo size={18} />
-          <span className="text-xs text-[#52525B] font-mono">v0.5.0</span>
+          <span className="text-[12.5px] text-[#71717A]">
+            v0.5.0 · AI Agent Observability &amp; Replay Sandbox
+          </span>
         </div>
 
-        {/* Links */}
-        <div className="flex items-center gap-6 text-xs text-[#A1A1AA]">
-          <a
-            href="https://github.com/ast-haaa/Faultline#documentation"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-[#F5F5F5] transition-colors"
-          >
-            Documentation
+        <div className="flex items-center gap-6 flex-wrap justify-center">
+          <code className="font-mono text-[12px] text-[#94A3B8] bg-white/[0.04] border border-white/[0.08] px-2.5 py-1 rounded">
+            pip install faultline-ai
+          </code>
+          <a href="#features" className="text-[13px] text-[#71717A] hover:text-white transition-colors">
+            Architecture
+          </a>
+          <a href="#demo" className="text-[13px] text-[#71717A] hover:text-white transition-colors">
+            Inspector
           </a>
           <a
             href="https://github.com/ast-haaa/Faultline"
             target="_blank"
             rel="noopener noreferrer"
-            className="hover:text-[#F5F5F5] transition-colors"
+            className="text-[13px] text-[#71717A] hover:text-white transition-colors"
           >
             GitHub
           </a>
           <button
             type="button"
             onClick={onLaunchDashboard}
-            className="hover:text-[#F5F5F5] transition-colors"
+            className="text-[13px] text-[#71717A] hover:text-white transition-colors"
           >
             Dashboard
           </button>
-        </div>
-
-        {/* Attribution & License */}
-        <div className="text-xs text-[#52525B] font-mono">
-          <span>MIT Licensed · Open Source</span>
+          <span className="text-[12px] text-[#52525B]">MIT License · Based on AgentMesh</span>
         </div>
       </div>
     </footer>

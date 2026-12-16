@@ -5,6 +5,8 @@ import {
   createReplay,
   createReplayFromSpan,
   exportTrace,
+  getAuthConfig,
+  getAuthMe,
   getCostBreakdown,
   getCostCenterSummary,
   getEvaluationSummary,
@@ -13,6 +15,7 @@ import {
   getOverview,
   getTrace,
   getWorkflowGraph,
+  isUnauthorizedError,
   listAgents,
   listAlertRules,
   listApprovals,
@@ -31,10 +34,12 @@ import {
   listToolCalls,
   listTraces,
   listWorkflows,
+  logoutSession,
   rejectRequest,
   runEvaluation,
   setApiKey,
   subscribeLiveEvents,
+  switchWorkspace,
 } from './api'
 import type { ConnectionState, Section } from './appTypes'
 import { emptyData, type DashboardData, type LiveEventRecord, LEGACY_REDIRECT } from './appTypes'
@@ -57,7 +62,7 @@ import { EvaluationsHub } from './pages/EvaluationsHub'
 import { GuardrailsHub } from './pages/GuardrailsHub'
 import { SettingsHub } from './pages/SettingsHub'
 import { type TraceFilters } from './pages/TracesPage'
-import type { AlertRule, HaltRecord, JsonRecord, ReplayRun, SpanRecord, TraceDetail, TraceSummary, WorkflowGraph } from './types'
+import type { AlertRule, AuthConfig, AuthMe, HaltRecord, JsonRecord, ReplayRun, SpanRecord, TraceDetail, TraceSummary, WorkflowGraph } from './types'
 import { errorText, parseFailedEndpoint, stringValue } from './utils/format'
 import { defaultSpan, rangeStart, TIME_RANGES, type TimeRange } from './utils/traces'
 
@@ -165,11 +170,83 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
   const [selectedSwarmId, setSelectedSwarmId] = useState(link.swarmId)
   const [toast, setToast] = useState<{ message: string; tone?: 'neutral' | 'danger' | 'success' }>({ message: '' })
   const [version, setVersion] = useState<string | undefined>()
+  const [navTick, setNavTick] = useState(0)
+  const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null)
+  const [authMe, setAuthMe] = useState<AuthMe | null>(null)
+  const [authReady, setAuthReady] = useState(false)
+  const [workspaceTick, setWorkspaceTick] = useState(0)
   const liveRefreshTimer = useRef<number | null>(null)
+  const oauthEnabledRef = useRef(false)
+  oauthEnabledRef.current = Boolean(authConfig?.oauth_enabled)
+
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        const cfg = await getAuthConfig()
+        if (!active) return
+        setAuthConfig(cfg)
+        try {
+          const me = await getAuthMe()
+          if (!active) return
+          setAuthMe(me)
+          if (cfg.oauth_enabled && !me.authenticated) {
+            const loginBase = cfg.github_login_url || '/auth/github/login'
+            window.location.replace(`${loginBase}?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
+            return
+          }
+          setAuthReady(true)
+        } catch (caught) {
+          if (!active) return
+          const msg = errorText(caught)
+          if (cfg.oauth_enabled && isUnauthorizedError(msg)) {
+            const loginBase = cfg.github_login_url || '/auth/github/login'
+            window.location.replace(`${loginBase}?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
+            return
+          }
+          setAuthMe(null)
+          setAuthReady(true)
+        }
+      } catch {
+        if (active) setAuthReady(true)
+      }
+    })()
+    return () => { active = false }
+  }, [apiKeyVersion, workspaceTick])
 
   const dark = theme === 'dark' || (theme === 'system' && systemDark)
   const notify = useCallback((message: string, tone: 'neutral' | 'danger' | 'success' = 'neutral') => setToast({ message, tone }), [])
   const clearToast = useCallback(() => setToast({ message: '' }), [])
+
+  const handleSwitchWorkspace = useCallback(async (workspaceId: string) => {
+    try {
+      await switchWorkspace(workspaceId)
+      const me = await getAuthMe()
+      setAuthMe(me)
+      setData(emptyData)
+      setSelectedTraceId('')
+      setTraceDetail(null)
+      setSelectedSpan(null)
+      setWorkflowGraph(null)
+      setReplayResult(null)
+      setLiveEvents([])
+      setOlderTraces({ rows: [], lastPageFull: false, loading: false })
+      setWorkspaceTick(value => value + 1)
+      notify(`Switched workspace to ${me.workspace?.name ?? workspaceId}.`, 'success')
+    } catch (caught) {
+      notify(`Could not switch workspace: ${errorText(caught)}`, 'danger')
+    }
+  }, [notify])
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await logoutSession()
+    } catch {
+      // Clear client state even if session already expired.
+    }
+    setAuthMe(null)
+    window.location.assign('/')
+  }, [])
 
   const traceQuery = useMemo<JsonRecord>(() => {
     const query: JsonRecord = { limit: TRACE_PAGE_SIZE, ...traceFilters }
@@ -300,6 +377,11 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
     }
     catch (caught) {
       const message = caught instanceof Error ? caught.message : 'Dashboard request failed'
+      if (oauthEnabledRef.current && isUnauthorizedError(message)) {
+        const loginBase = authConfig?.github_login_url || '/auth/github/login'
+        window.location.replace(`${loginBase}?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
+        return
+      }
       setError(message)
       setConnection(current => ({
         ...current,
@@ -313,11 +395,13 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
       setLoading(false)
       setLoaded(true)
     }
-  }, [loadTrace])
+  }, [loadTrace, authConfig?.github_login_url])
 
   useEffect(() => {
+    if (!authReady)
+      return
     void refresh()
-  }, [traceQuery, apiKeyVersion, refresh])
+  }, [authReady, traceQuery, apiKeyVersion, workspaceTick, refresh])
 
   // Open the first workflow graph once workflows are known.
   useEffect(() => {
@@ -327,6 +411,8 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
   }, [data.workflows, workflowGraph])
 
   useEffect(() => {
+    if (!authReady)
+      return
     const onLiveEvent = (type: string, payloadText: string) => {
       if (type !== 'trace_event')
         return
@@ -360,7 +446,7 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
         window.clearTimeout(liveRefreshTimer.current)
       close()
     }
-  }, [refresh, apiKeyVersion])
+  }, [authReady, refresh, apiKeyVersion, workspaceTick])
 
   // Keep the address bar shareable: ?page=..., ?trace=..., the time range, and trace filters.
   useEffect(() => {
@@ -420,12 +506,13 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
   })
 
   // Opening a page from the sidebar or palette always shows its top level, so Traces returns to the list.
-  const navigate = useCallback((next: Section) => {
+  const navigate = useCallback((next: Section, tab?: string) => {
     setSection(next)
-    setSectionTab(undefined)
+    setSectionTab(tab)
     setSelectedTraceId('')
     setFocusedSession('')
     setSelectedSwarmId('')
+    setNavTick(tick => tick + 1)
     window.scrollTo({ top: 0 })
   }, [])
 
@@ -513,11 +600,32 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
   const page = (() => {
     switch (section) {
       case 'overview':
-        return <OverviewPage loaded={loaded} traces={data.traces} range={range} overview={data.overview} providers={data.providers} models={data.models} costs={data.costs} liveEvents={liveEvents} pendingApprovals={pendingApprovals} firingAlerts={firingAlerts} onTrace={openTrace} onSection={navigate} onFilterTraces={filters => { setTraceFilters(filters); navigate('traces') }} />
+        return (
+          <OverviewPage
+            loaded={loaded}
+            traces={data.traces}
+            range={range}
+            scope={scope}
+            overview={data.overview}
+            providers={data.providers}
+            models={data.models}
+            costs={data.costs}
+            workflows={data.workflows}
+            activeGraph={workflowGraph}
+            liveEvents={liveEvents}
+            pendingApprovals={pendingApprovals}
+            firingAlerts={firingAlerts}
+            activeHaltCount={activeHalts}
+            onTrace={openTrace}
+            onSection={navigate}
+            onFilterTraces={filters => { setTraceFilters(filters); navigate('traces') }}
+            onReplay={handleReplay}
+          />
+        )
       case 'traces':
         return (
           <TracesHub
-            key={section}
+            key={`${section}-${navTick}`}
             initialTab={sectionTab as 'traces' | 'sessions' | 'tools' | 'memory' | 'prompts' | undefined}
             loading={loading && !loaded}
             traces={allTraces}
@@ -563,7 +671,7 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
       case 'agents':
         return (
           <AgentsHub
-            key={section}
+            key={`${section}-${navTick}`}
             initialTab={sectionTab as 'agents' | 'swarms' | 'workflows' | undefined}
             agents={data.agents}
             traces={data.traces}
@@ -587,7 +695,7 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
       case 'evaluations':
         return (
           <EvaluationsHub
-            key={section}
+            key={`${section}-${navTick}`}
             initialTab={sectionTab as 'evaluations' | 'datasets' | undefined}
             summary={data.evaluationSummary}
             evaluations={data.evaluations}
@@ -601,7 +709,7 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
       case 'guardrails':
         return (
           <GuardrailsHub
-            key={section}
+            key={`${section}-${navTick}`}
             initialTab={sectionTab as 'guardrails' | 'approvals' | 'alerts' | 'access' | undefined}
             refreshKey={connection.lastSuccessfulRefresh}
             onTrace={openTrace}
@@ -616,11 +724,19 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
           />
         )
       case 'connect':
-        return <ConnectPage integrations={data.integrations} hasTraces={data.traces.length > 0} />
+        return (
+          <ConnectPage
+            integrations={data.integrations}
+            hasTraces={data.traces.length > 0}
+            authMe={authMe}
+            connection={connection}
+            error={error}
+          />
+        )
       default:
         return (
           <SettingsHub
-            key={section}
+            key={`${section}-${navTick}`}
             initialTab={sectionTab as 'settings' | 'models' | 'costs' | undefined}
             auditLogs={data.auditLogs}
             providers={data.providers}
@@ -629,6 +745,9 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
             theme={theme}
             onTheme={setTheme}
             onApiKey={key => { setApiKey(key); setApiKeyVersion(value => value + 1) }}
+            authMe={authMe}
+            onSwitchWorkspace={id => void handleSwitchWorkspace(id)}
+            onLogout={() => void handleLogout()}
             models={data.models}
             modelCalls={data.modelCalls}
             onTrace={openTrace}
@@ -674,16 +793,23 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
           onScope={setScope}
           liveStatus={connection.liveStatus}
           lastUpdated={connection.lastUpdated}
+          latestLiveEvent={liveEvents[0] ?? null}
+          onOpenTrace={openTrace}
           loading={loading}
           onRefresh={() => void refresh()}
           theme={theme}
           onTheme={setTheme}
           onMobileMenu={() => setMobileNav(true)}
+          authMe={authMe}
+          onSwitchWorkspace={id => void handleSwitchWorkspace(id)}
+          onLogout={() => void handleLogout()}
         />
-        <main className="mx-auto flex w-full max-w-[1600px] min-w-0 flex-1 flex-col gap-5 px-4 py-5 lg:px-6 lg:py-6">
+        <main className="mx-auto flex w-full max-w-[1600px] min-w-0 flex-1 flex-col gap-6 px-4 py-6 lg:px-7 lg:py-7">
           <ConnectionBanner
             connection={connection}
             error={error}
+            oauthEnabled={Boolean(authConfig?.oauth_enabled)}
+            loginUrl={authConfig?.github_login_url}
             onRetry={() => void refresh()}
             onApiKey={key => {
               setApiKey(key)
@@ -691,19 +817,22 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
             }}
           />
           {/* Until the first successful load, show placeholders rather than empty pages full of zeros. */}
-          {connection.lastSuccessfulRefresh || section === 'settings'
+          {connection.lastSuccessfulRefresh || section === 'settings' || section === 'connect'
             ? (
-                <div key={traceOpen ? `trace-${selectedTraceId}` : section} className="animate-fade-in flex min-w-0 flex-col gap-5">
-                  {page}
-                </div>
-              )
+              <div key={traceOpen ? `trace-${selectedTraceId}` : section} className="animate-fade-in flex min-w-0 flex-col gap-6">
+                {page}
+              </div>
+            )
             : !error && (
-                <div className="flex flex-col gap-5" aria-busy="true">
-                  <Skeleton className="h-10 w-72" />
-                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-[106px] rounded-xl" />)}</div>
-                  <div className="grid grid-cols-1 gap-4 xl:grid-cols-3"><Skeleton className="h-72 rounded-xl xl:col-span-2" /><Skeleton className="h-72 rounded-xl" /></div>
+              <div className="flex flex-col gap-6" aria-busy="true">
+                <Skeleton className="h-12 w-72" />
+                <Skeleton className="h-24 w-full rounded-xl" />
+                <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+                  <Skeleton className="h-[380px] rounded-xl xl:col-span-7" />
+                  <Skeleton className="h-[380px] rounded-xl xl:col-span-5" />
                 </div>
-              )}
+              </div>
+            )}
         </main>
       </div>
       <CommandPalette
@@ -711,6 +840,8 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
         onClose={() => setCommandOpen(false)}
         traces={data.traces}
         sessions={data.sessions}
+        agents={data.agents}
+        workflows={data.workflows}
         onSection={navigate}
         onTrace={openTrace}
         onSession={openSession}

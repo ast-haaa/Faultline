@@ -6,9 +6,9 @@ import { ClipboardCheck, FlaskConical } from 'lucide-react'
 import { useState } from 'react'
 import type { Section } from '../appTypes'
 import { Tabs } from '../components/ui/Tabs'
+import type { EvaluationRecord, EvaluationSummary } from '../types'
 import { DatasetsPage } from './DatasetsPage'
 import { EvaluationsPage } from './EvaluationsPage'
-import type { EvaluationRecord, EvaluationSummary } from '../types'
 
 type TabId = 'evaluations' | 'datasets'
 
@@ -40,7 +40,7 @@ export function EvaluationsHub({
 
   return (
     <div className="flex min-w-0 flex-col gap-0">
-      <Tabs value={tab} onChange={setTab} items={TAB_ITEMS} className="mb-5" />
+      <Tabs value={tab} onChange={setTab} items={TAB_ITEMS} className="mb-6" />
       {tab === 'evaluations'
         ? (
             <EvaluationsPage
@@ -49,6 +49,7 @@ export function EvaluationsHub({
               onRun={onRun}
               onTrace={onTrace}
               onSection={onSection}
+              onOpenDatasets={() => setTab('datasets')}
             />
           )
         : (

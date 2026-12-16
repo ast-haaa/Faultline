@@ -1,6 +1,6 @@
 import asyncio
 
-from agentmesh import Agent, MockModelProvider, PermissionLevel, SQLiteStore, Task, ToolCallRequest, ToolRegistry, Workflow, tool
+from faultline import Agent, MockModelProvider, PermissionLevel, SQLiteStore, Task, ToolCallRequest, ToolRegistry, Workflow, tool
 
 
 @tool("calculator", "Add two numbers", {"a": "number", "b": "number"})
@@ -18,7 +18,7 @@ async def main() -> None:
         ToolRegistry([calculator]),
         {PermissionLevel.READ},
     )
-    workflow = Workflow("tool-using-agent", store=SQLiteStore(".agentmesh/examples.db"))
+    workflow = Workflow("tool-using-agent", store=SQLiteStore(".faultline/examples.db"))
     workflow.add_agent(agent)
     workflow.add_step("analyst", Task("Calculate the answer", tool_calls=[ToolCallRequest("calculator", {"a": 20, "b": 22})]))
 

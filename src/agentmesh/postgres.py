@@ -23,11 +23,15 @@ from __future__ import annotations
 
 import re
 import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from decimal import Decimal
-from typing import Any
+from typing import Any, TypeVar
 
 from agentmesh.dependencies import optional_import
+from agentmesh.settings import env_float, env_int
 from agentmesh.storage import SQLiteStore
+from agentmesh.tenant import current_workspace_id, workspace_scope
 
 _WRITE_PREFIXES = ("insert", "update", "delete", "create", "alter", "drop", "replace")
 _STRING_OR_CODE = re.compile(r"('(?:[^']|'')*')|(\"(?:[^\"]|\"\")*\")")
@@ -37,81 +41,225 @@ _FOREIGN_KEY = re.compile(r",\s*foreign\s+key\s*\([^)]*\)\s*references\s+\w+\s*\
 _REFERENCES = re.compile(r"\s+references\s+\w+\s*\([^)]*\)", re.IGNORECASE)
 
 
+_R = TypeVar("_R")
+
+
 class PostgreSQLStore(SQLiteStore):
-    """AgentMesh storage on PostgreSQL: runtime traces, OTLP/SDK ingestion, sessions, scores,
-    datasets, experiments, and alerts. Requires ``pip install "agentmesh-ai[postgres]"``."""
+    """AgentMesh/Faultline storage on PostgreSQL: runtime traces, OTLP/SDK ingestion,
+    sessions, auth, workspaces, datasets, experiments, guardrails, and RLS support.
+    Requires ``pip install "agentmesh-ai[postgres]"``."""
+
+    _dialect = "postgres"
 
     def __init__(self, dsn: str) -> None:  # noqa: D107 - intentionally does not call SQLiteStore.__init__
         self.dsn = dsn
         self.path = None  # type: ignore[assignment]
         self._lock = threading.RLock()
-        self._conn = PostgresConnection(dsn)  # type: ignore[assignment]
+        pool_min = max(env_int("FAULTLINE_DB_POOL_MIN", None, 1), 1)
+        pool_max = max(env_int("FAULTLINE_DB_POOL_MAX", None, 10), pool_min)
+        pool_timeout = max(env_float("FAULTLINE_DB_POOL_TIMEOUT", None, 10.0), 1.0)
+        self._conn = PostgresConnection(
+            dsn,
+            pool_min=pool_min,
+            pool_max=pool_max,
+            pool_timeout=pool_timeout,
+        )  # type: ignore[assignment]
         with self._lock:
             _upgrade_legacy_schema(self._conn)
         self._migrate()
+        self._conn._primary_keys.clear()
 
     def _schema_is_ready(self) -> bool:
         rows = self._conn.execute(
             "select table_name as name from information_schema.tables where table_schema = current_schema()"
         ).fetchall()
         names = {str(row["name"]) for row in rows}
-        return {"workflows", "events", "workflow_runs", "spans", "schema_migrations", "traces"} <= names
+        return {"workflows", "events", "workflow_runs", "spans", "schema_migrations", "traces", "users", "workspaces", "api_keys"} <= names
+
+    def _run_in_workspace(self, workspace_id: str, fn: Callable[[], _R]) -> _R:
+        with workspace_scope(workspace_id):
+            with self._conn.transaction(workspace_id=workspace_id):
+                return fn()
+
+    @contextmanager
+    def system_auth_context(self) -> Iterator[None]:
+        """Execute auth token/key lookups with transaction-local app.system_auth='1' for RLS lookup."""
+        with self._conn.transaction(workspace_id=current_workspace_id(), system_auth=True):
+            yield
 
 
 class PostgresConnection:
-    """The subset of ``sqlite3.Connection`` AgentMesh uses, backed by psycopg 3."""
+    """The subset of ``sqlite3.Connection`` AgentMesh uses, backed by psycopg 3 (+ optional ConnectionPool)."""
 
-    def __init__(self, dsn: str) -> None:
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        pool_min: int = 1,
+        pool_max: int = 10,
+        pool_timeout: float = 10.0,
+    ) -> None:
         self._psycopg = optional_import("psycopg", "postgres")
         self.dsn = dsn
+        self._pool = self._build_pool(dsn, pool_min=pool_min, pool_max=pool_max, pool_timeout=pool_timeout)
         self._raw = self._connect()
         self._in_transaction = False
+        self._tx_depth = 0
+        self._local = threading.local()
         self._primary_keys: dict[str, list[str]] = {}
         self._translations: dict[str, str | None] = {}
+
+    @staticmethod
+    def _build_pool(dsn: str, *, pool_min: int, pool_max: int, pool_timeout: float) -> Any | None:
+        try:
+            from psycopg_pool import ConnectionPool
+        except ImportError:
+            return None
+        return ConnectionPool(
+            conninfo=dsn,
+            min_size=pool_min,
+            max_size=pool_max,
+            timeout=pool_timeout,
+            open=True,
+            kwargs={"autocommit": True, "prepare_threshold": None},
+        )
 
     def _connect(self) -> Any:
         # No server-side prepared statements: they break behind transaction-pooling proxies
         # (PgBouncer, Supabase/Neon poolers), and the translated SQL is already cached here.
         return self._psycopg.connect(self.dsn, autocommit=True, prepare_threshold=None)
 
-    def execute(self, sql: str, params: Any = ()) -> PostgresCursor:
-        translated = self._translate(sql)
-        if translated is None:
-            return PostgresCursor(None)
+    def _active_raw(self) -> Any:
+        pinned = getattr(self._local, "raw", None)
+        if pinned is not None:
+            return pinned
         if self._raw.closed or self._raw.broken:
             if self._in_transaction:
                 self._in_transaction = False
                 raise self._psycopg.OperationalError("PostgreSQL connection lost during a transaction")
             self._raw = self._connect()
-        if not self._in_transaction and translated.lstrip()[:7].lower().startswith(_WRITE_PREFIXES):
-            self._raw.execute("begin")
+        return self._raw
+
+    @contextmanager
+    def transaction(self, *, workspace_id: str | None = None, system_auth: bool = False) -> Iterator[Any]:
+        """Run a multi-statement workspace-scoped transaction, pooled when psycopg_pool is available."""
+        ws = current_workspace_id(workspace_id)
+        depth = int(getattr(self._local, "depth", 0))
+        if depth > 0 and getattr(self._local, "raw", None) is not None:
+            existing_ws = getattr(self._local, "workspace_id", None)
+            if existing_ws and existing_ws != ws:
+                raise RuntimeError(f"Cross-workspace nested transaction attempt: {existing_ws!r} -> {ws!r}")
+            raw = self._local.raw
+            if system_auth:
+                raw.execute("select set_config('app.system_auth', '1', true)")
+            self._local.depth = depth + 1
+            try:
+                yield raw
+            finally:
+                self._local.depth = depth
+            return
+
+        pool = self._pool
+        if pool is not None:
+            ctx = pool.connection()
+            raw = ctx.__enter__()
+        else:
+            ctx = None
+            raw = self._active_raw()
+
+        try:
+            self._local.raw = raw
+            self._local.workspace_id = ws
+            self._local.depth = 1
+            self._tx_depth += 1
+            raw.execute("begin")
             self._in_transaction = True
-        cursor = self._raw.cursor(row_factory=_row_factory)
+            raw.execute("select set_config('app.workspace_id', %s, true)", (ws,))
+            if system_auth:
+                raw.execute("select set_config('app.system_auth', '1', true)")
+            yield raw
+            raw.execute("commit")
+            self._in_transaction = False
+        except Exception:
+            self._in_transaction = False
+            try:
+                if not raw.closed:
+                    raw.execute("rollback")
+            except self._psycopg.Error:
+                if ctx is None:
+                    raw.close()
+            raise
+        finally:
+            self._local.depth = 0
+            self._local.workspace_id = None
+            self._local.raw = None
+            self._tx_depth = max(0, self._tx_depth - 1)
+            self._in_transaction = self._tx_depth > 0
+            if ctx is not None:
+                ctx.__exit__(None, None, None)
+
+    def execute_native(self, sql: str, params: Any = ()) -> PostgresCursor:
+        """Execute native PostgreSQL SQL/DDL without SQLite FK stripping or identifier rewriting."""
+        raw = self._active_raw()
+        if not self._in_transaction and sql.lstrip()[:7].lower().startswith(_WRITE_PREFIXES):
+            raw.execute("begin")
+            self._in_transaction = True
+        cursor = raw.cursor(row_factory=_row_factory)
+        try:
+            cursor.execute(sql, tuple(_adapt(value) for value in params or ()))
+        except Exception:
+            if self._in_transaction and getattr(self._local, "depth", 0) == 0:
+                self.rollback()
+            raise
+        return PostgresCursor(cursor)
+
+    def execute(self, sql: str, params: Any = ()) -> PostgresCursor:
+        translated = self._translate(sql)
+        if translated is None:
+            return PostgresCursor(None)
+        raw = self._active_raw()
+        if not self._in_transaction and translated.lstrip()[:7].lower().startswith(_WRITE_PREFIXES):
+            raw.execute("begin")
+            self._in_transaction = True
+            ws = current_workspace_id()
+            if ws:
+                raw.execute("select set_config('app.workspace_id', %s, true)", (ws,))
+        cursor = raw.cursor(row_factory=_row_factory)
         try:
             cursor.execute(translated, tuple(_adapt(value) for value in params or ()))
         except Exception:
-            if self._in_transaction:
+            if self._in_transaction and getattr(self._local, "depth", 0) == 0:
                 # PostgreSQL aborts the whole transaction on an error; end it so the connection stays usable.
                 self.rollback()
             raise
         return PostgresCursor(cursor)
 
     def commit(self) -> None:
+        if getattr(self._local, "depth", 0) > 0:
+            return
         if self._in_transaction:
             self._in_transaction = False
-            self._raw.execute("commit")
+            self._active_raw().execute("commit")
 
     def rollback(self) -> None:
+        if getattr(self._local, "depth", 0) > 0:
+            return
         if self._in_transaction:
             self._in_transaction = False
-            if not self._raw.closed:
+            raw = self._active_raw()
+            if not raw.closed:
                 try:
-                    self._raw.execute("rollback")
+                    raw.execute("rollback")
                 except self._psycopg.Error:
-                    self._raw.close()  # reconnect on next use rather than reuse a connection in an unknown state
+                    raw.close()  # reconnect on next use rather than reuse a connection in an unknown state
 
     def close(self) -> None:
-        self._raw.close()
+        try:
+            if not self._raw.closed:
+                self._raw.close()
+        finally:
+            if self._pool is not None:
+                self._pool.close()
 
     # -- dialect translation -------------------------------------------------------------
 

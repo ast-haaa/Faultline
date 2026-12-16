@@ -1,7 +1,8 @@
 import asyncio
 import os
 
-from agentmesh import Agent, MockModelProvider, PermissionLevel, SQLiteStore, Task, ToolCallRequest, ToolRegistry, Workflow, tool
+from faultline import Agent, MockModelProvider, PermissionLevel, SQLiteStore, Task, ToolCallRequest, ToolRegistry, Workflow, tool
+from faultline.settings import default_db_path
 
 
 @tool(
@@ -22,7 +23,7 @@ async def approve_tool(definition, arguments, context) -> bool:
 
 
 async def main() -> None:
-    store = SQLiteStore(os.getenv("AGENTMESH_DB", ".agentmesh/agentmesh.db"))
+    store = SQLiteStore(os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path())
     agent = Agent(
         "release_operator",
         "Release operator",
@@ -37,7 +38,7 @@ async def main() -> None:
         "release_operator",
         Task(
             "Send release notice after approval",
-            tool_calls=[ToolCallRequest("send_release_notice", {"recipient": "dev-team@example.com", "message": "AgentMesh alpha shipped"})],
+            tool_calls=[ToolCallRequest("send_release_notice", {"recipient": "dev-team@example.com", "message": "Faultline alpha shipped"})],
         ),
     )
 

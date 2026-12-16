@@ -1,12 +1,12 @@
 # Cost Tracking
 
-AgentMesh tracks every token used and every dollar spent across all agents, models, and workflow runs. You see cost by workflow, agent, model, and provider — in real time.
+Faultline tracks every token used and every dollar spent across all agents, models, and workflow runs. You see cost by workflow, agent, model, and provider — in real time.
 
 ---
 
 ## How Costs Are Calculated
 
-AgentMesh estimates spend from token counts returned by the provider combined with a pricing table for each model.
+Faultline estimates spend from token counts returned by the provider combined with a pricing table for each model.
 
 Cost status labels tell you how reliable the cost figure is:
 
@@ -25,7 +25,7 @@ Cost status labels tell you how reliable the cost figure is:
 Use `BudgetLimiter` to stop a workflow before it burns through your API budget. The limit is checked before every model call — when exceeded, `BudgetExceeded` is raised and the workflow stops immediately.
 
 ```python
-from agentmesh import BudgetLimiter, Workflow
+from faultline import BudgetLimiter, Workflow
 
 budget = BudgetLimiter(
     max_cost_usd=2.00,          # hard stop at $2 total spend
@@ -65,9 +65,9 @@ cost = (input - cache_read - cache_write) x input_rate
 
 A model's price is resolved in this order:
 
-1. **Overrides** from `AGENTMESH_PRICING_JSON`
+1. **Overrides** from `FAULTLINE_PRICING_JSON` (or `AGENTMESH_PRICING_JSON`)
 2. **Local providers** (Ollama, vLLM, LM Studio, llama.cpp, mock): always `local/free`
-3. **Synced community prices** from `agentmesh pricing sync` (`.agentmesh/pricing.json` or `AGENTMESH_PRICING_FILE`)
+3. **Synced community prices** from `faultline pricing sync` (`.faultline/pricing.json` or `FAULTLINE_PRICING_FILE`)
 4. **Built-in table**: current Claude models (including Fable 5.1, Opus 5, Sonnet 5, Haiku 4.5 and prompt-cache rates), Gemini 2.5, and common OpenAI models
 
 Model names are normalized before lookup, so dated snapshots and cloud-specific IDs resolve to the
@@ -78,17 +78,17 @@ Built-in prices are list prices. Batch discounts, data-residency multipliers, re
 endpoints and negotiated discounts are not applied, which is why the status is `estimated`.
 
 ```bash
-agentmesh pricing show claude-sonnet-5          # which rule applies, and why
-agentmesh pricing sync                          # download the LiteLLM community price list
-agentmesh pricing list
+faultline pricing show claude-sonnet-5          # which rule applies, and why
+faultline pricing sync                          # download the LiteLLM community price list
+faultline pricing list
 ```
 
 ### Overriding prices
 
-`AGENTMESH_PRICING_JSON` takes inline JSON or a path to a JSON file:
+`FAULTLINE_PRICING_JSON` takes inline JSON or a path to a JSON file:
 
 ```bash
-export AGENTMESH_PRICING_JSON='[
+export FAULTLINE_PRICING_JSON='[
   {"provider": "*", "model": "my-finetune", "input_per_mtok": 3.0, "output_per_mtok": 12.0, "cache_read_per_mtok": 0.3},
   {"provider": "openai", "model": "gpt-4o*", "input_per_mtok": 2.0, "output_per_mtok": 8.0, "status": "exact", "notes": "enterprise contract"}
 ]'
@@ -97,7 +97,7 @@ export AGENTMESH_PRICING_JSON='[
 `model` accepts glob patterns and `provider` accepts `*`. The shorthand
 `{"my-model": {"prompt": 0.002, "completion": 0.006}}` (USD per 1K tokens) is still accepted.
 
-If your instrumentation already knows the exact cost, send it as the `agentmesh.cost_usd` span
+If your instrumentation already knows the exact cost, send it as the `faultline.cost_usd` (or `agentmesh.cost_usd`) span
 attribute (or `span.set_usage(..., cost_usd=...)` in the SDK) and it is recorded with status `exact`.
 
 ---
@@ -106,16 +106,16 @@ attribute (or `span.set_usage(..., cost_usd=...)` in the SDK) and it is recorded
 
 ```bash
 # Total spend summary
-agentmesh costs summary
+faultline costs summary
 
 # Break down by model
-agentmesh costs summary --dimension model
+faultline costs summary --dimension model
 
 # Break down by agent
-agentmesh costs summary --dimension agent
+faultline costs summary --dimension agent
 
 # Break down by workflow
-agentmesh costs summary --dimension workflow
+faultline costs summary --dimension workflow
 ```
 
 ---

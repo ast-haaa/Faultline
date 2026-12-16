@@ -4,12 +4,19 @@ import logging
 import sqlite3
 from pathlib import Path
 
+from agentmesh.settings import default_db_path, is_cloud_mode
 from agentmesh.storage import SQLiteStore
 from agentmesh.tracing import TraceRecorder
 from agentmesh.types import JsonObject
 
 
-def seed_demo_data(db_path: str | Path = ".agentmesh/agentmesh.db", reset: bool = False) -> JsonObject:
+def seed_demo_data(db_path: str | Path | None = None, reset: bool = False) -> JsonObject:
+    if reset and is_cloud_mode():
+        raise RuntimeError(
+            "Destructive demo database reset (`demo seed --reset`) is forbidden in cloud mode (FAULTLINE_MODE=cloud)."
+        )
+    if db_path is None:
+        db_path = default_db_path()
     reset_mode = "none"
     if str(db_path).startswith(("postgresql://", "postgres://")):
         from agentmesh.stores import create_store
@@ -38,9 +45,9 @@ def seed_demo_data(db_path: str | Path = ".agentmesh/agentmesh.db", reset: bool 
             except sqlite3.OperationalError as exc:
                 if "locked" in str(exc).lower():
                     raise RuntimeError(
-                        "AgentMesh cannot reset the SQLite database while another process is holding a write lock. "
-                        "Stop the dashboard process using this database, then run `python -m agentmesh.cli demo seed --reset` again. "
-                        "You can also run `python -m agentmesh.cli demo seed` without --reset to append demo traces."
+                        "Faultline cannot reset the SQLite database while another process is holding a write lock. "
+                        "Stop the dashboard process using this database, then run `faultline demo seed --reset` again. "
+                        "You can also run `faultline demo seed` without --reset to append demo traces."
                     ) from exc
                 raise
             reset_mode = "in_place"
@@ -82,7 +89,7 @@ def _seed(store: SQLiteStore, database: str, reset: bool, reset_mode: str) -> Js
         "reset_mode": reset_mode,
         "traces_seeded": len(traces),
         "trace_ids": traces,
-        "message": "Seeded realistic AgentMesh observability data.",
+        "message": "Seeded realistic Faultline observability data.",
     }
 
 
@@ -189,7 +196,7 @@ def _seed_otel_support_session(store: SQLiteStore) -> list[str]:
                 resource=resource,
             )
         )
-        store.ingest_spans(spans, source="otlp")
+        store.ingest_spans(spans, source="otlp", is_demo=True)
         if answer is not None:
             store.save_score({"trace_id": trace_id, "name": "user_feedback", "value": True, "source": "feedback"})
         else:
@@ -224,7 +231,7 @@ def _seed_support_experiments(store: SQLiteStore) -> list[str]:
 
     class _StoreExporter(sdk.SpanExporter):
         def export(self, spans: list[object]) -> None:
-            store.ingest_spans(spans, source="sdk")
+            store.ingest_spans(spans, source="sdk", is_demo=True)
 
         def send_score(self, payload: JsonObject) -> None:
             store.save_score(payload)
@@ -349,7 +356,7 @@ def _seed_swarms(store: SQLiteStore) -> list[str]:
         span(orchestrator, "invoke_agent reviewer", 562, 636, at, parent=root, span_id=reviewer, attributes=agent_attrs("reviewer"), resource=resource),
         span(orchestrator, "chat gpt-5", 565, 630, at, parent=reviewer, attributes=llm_attrs("gpt-5", 31_000, 900, 0.0478), resource=resource),
     ]
-    store.ingest_spans(spans, source="otlp")
+    store.ingest_spans(spans, source="otlp", is_demo=True)
     topics = ["hyperscaler capex", "cooling vendors", "power constraints", "chip supply", "pricing trends", "regulation"]
     for index, topic in enumerate(topics):
         worker_trace = secrets.token_hex(16)
@@ -377,7 +384,7 @@ def _seed_swarms(store: SQLiteStore) -> list[str]:
                 checker = secrets.token_hex(8)
                 worker.append(span(worker_trace, "invoke_agent fact_checker", start + 70 + check * 8, start + 110 + check * 8, at, parent=researcher, span_id=checker, attributes=agent_attrs("fact_checker"), resource=worker_resource))
                 worker.append(span(worker_trace, "execute_tool verify_source", start + 72 + check * 8, start + 100 + check * 8, at, parent=checker, attributes=tool_attrs("verify_source", f'{{"claim": {check}}}'), resource=worker_resource))
-        store.ingest_spans(worker, source="otlp")
+        store.ingest_spans(worker, source="otlp", is_demo=True)
 
     # -- web crawl: one trace, 160 crawler agents, still running -------------------------------
     crawl_id = f"swarm_{secrets.token_hex(8)}"
@@ -404,7 +411,7 @@ def _seed_swarms(store: SQLiteStore) -> list[str]:
             crawl.append(span(crawl_trace, "chat gpt-4.1-mini", start + 13, end - 1, at, parent=crawler, attributes=llm_attrs("gpt-4.1-mini", 2_600, 240, 0.0014), resource=crawl_resource))
         if index % 20 == 0:
             crawl.append(span(crawl_trace, "GET cdn.example.net", start + 2, start + 4, at, parent=crawler, attributes=http_attrs(f"https://cdn.example.net/assets/{index}.css"), resource=crawl_resource))
-    store.ingest_spans(crawl, source="otlp")
+    store.ingest_spans(crawl, source="otlp", is_demo=True)
     return trace_ids
 
 
@@ -464,7 +471,7 @@ def _seed_guardrails(store: SQLiteStore) -> str:
 
     class _StoreExporter(sdk.SpanExporter):
         def export(self, spans: list[object]) -> None:
-            store.ingest_spans(spans, source="sdk")
+            store.ingest_spans(spans, source="sdk", is_demo=True)
 
     @sdk.observe(kind="tool", name="delete_account")
     def delete_account(customer_id: str, env: str) -> str:

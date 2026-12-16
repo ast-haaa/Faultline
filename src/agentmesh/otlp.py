@@ -11,13 +11,13 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-import os
 import re
 import zlib
 from typing import Any
 
 from agentmesh.ingest import SpanData, iso_from_unix_nano
-from agentmesh.types import JsonObject
+from agentmesh.settings import env_int, is_cloud_mode
+from agentmesh.types import JsonObject, redact_secrets, redact_text, safe_json
 
 _HEX_TRACE = re.compile(r"^[0-9a-fA-F]{32}$")
 _HEX_SPAN = re.compile(r"^[0-9a-fA-F]{16}$")
@@ -41,6 +41,7 @@ _KIND_TO_OTLP = {"INTERNAL": 1, "SERVER": 2, "CLIENT": 3, "PRODUCER": 4, "CONSUM
 
 
 DEFAULT_MAX_REQUEST_BYTES = 32 * 1024 * 1024
+DEFAULT_CLOUD_MAX_REQUEST_BYTES = 8 * 1024 * 1024
 
 
 class OTLPDecodeError(ValueError):
@@ -56,17 +57,15 @@ class ProtobufUnavailable(RuntimeError):
 
 
 def max_request_bytes() -> int:
-    """Largest accepted request body, before and after decompression (``AGENTMESH_MAX_OTLP_BYTES``)."""
-    try:
-        return max(int(os.getenv("AGENTMESH_MAX_OTLP_BYTES", str(DEFAULT_MAX_REQUEST_BYTES))), 1024)
-    except ValueError:
-        return DEFAULT_MAX_REQUEST_BYTES
+    """Largest accepted request body, before and after decompression (``FAULTLINE_MAX_OTLP_BYTES``)."""
+    default_limit = DEFAULT_CLOUD_MAX_REQUEST_BYTES if is_cloud_mode() else DEFAULT_MAX_REQUEST_BYTES
+    return max(env_int("FAULTLINE_MAX_OTLP_BYTES", "AGENTMESH_MAX_OTLP_BYTES", default_limit), 1024)
 
 
 def decompress(body: bytes, content_encoding: str | None, max_bytes: int | None = None) -> bytes:
     limit = max_bytes or max_request_bytes()
     if len(body) > limit:
-        raise OTLPPayloadTooLarge(f"Request body exceeds {limit} bytes (AGENTMESH_MAX_OTLP_BYTES)")
+        raise OTLPPayloadTooLarge(f"Request body exceeds {limit} bytes (FAULTLINE_MAX_OTLP_BYTES)")
     encoding = (content_encoding or "").strip().lower()
     if encoding == "gzip" or body[:2] == b"\x1f\x8b":
         wbits = 16 + zlib.MAX_WBITS
@@ -81,7 +80,7 @@ def decompress(body: bytes, content_encoding: str | None, max_bytes: int | None 
     except zlib.error as exc:
         raise OTLPDecodeError(f"Could not decompress request body: {exc}") from exc
     if len(output) > limit:
-        raise OTLPPayloadTooLarge(f"Decompressed request body exceeds {limit} bytes (AGENTMESH_MAX_OTLP_BYTES)")
+        raise OTLPPayloadTooLarge(f"Decompressed request body exceeds {limit} bytes (FAULTLINE_MAX_OTLP_BYTES)")
     if not decompressor.eof:
         raise OTLPDecodeError("Compressed request body is truncated")
     return output
@@ -114,7 +113,7 @@ def decode_protobuf(body: bytes) -> list[SpanData]:
         from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
     except ImportError as exc:
         raise ProtobufUnavailable(
-            'OTLP protobuf payloads need the otlp extra: pip install "agentmesh-ai[otlp]". '
+            'OTLP protobuf payloads need the otlp extra: pip install -e ".[otlp]" (or `pip install "agentmesh-ai[otlp]"`). '
             "Alternatively configure your exporter to send http/json."
         ) from exc
     request = ExportTraceServiceRequest()
@@ -276,6 +275,9 @@ def _value(raw: Any) -> Any:
 
 
 def _encode_span(span: SpanData) -> JsonObject:
+    status_obj: JsonObject = {"code": {"ok": 1, "error": 2}.get(span.status, 0)}
+    if span.status_message:
+        status_obj["message"] = redact_text(span.status_message) or ""
     encoded: JsonObject = {
         "traceId": span.trace_id,
         "spanId": span.span_id,
@@ -292,7 +294,7 @@ def _encode_span(span: SpanData) -> JsonObject:
             }
             for event in span.events
         ],
-        "status": {"code": {"ok": 1, "error": 2}.get(span.status, 0)},
+        "status": status_obj,
     }
     if span.parent_span_id:
         encoded["parentSpanId"] = span.parent_span_id
@@ -301,13 +303,14 @@ def _encode_span(span: SpanData) -> JsonObject:
             {"traceId": link["trace_id"], "spanId": link["span_id"], "attributes": _encode_attributes(link.get("attributes") or {})}
             for link in span.links
         ]
-    if span.status_message:
-        encoded["status"]["message"] = span.status_message  # type: ignore[index]
     return encoded
 
 
 def _encode_attributes(values: dict[str, Any]) -> list[JsonObject]:
-    return [{"key": key, "value": _encode_value(value)} for key, value in values.items() if value is not None]
+    raw_map: JsonObject = {str(key): safe_json(value) for key, value in values.items() if value is not None}
+    redacted = redact_secrets(raw_map)
+    safe_map = redacted if isinstance(redacted, dict) else raw_map
+    return [{"key": key, "value": _encode_value(value)} for key, value in safe_map.items() if value is not None]
 
 
 def _encode_value(value: Any) -> JsonObject:

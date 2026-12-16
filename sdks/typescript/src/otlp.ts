@@ -18,7 +18,7 @@ export function encodeSpans(spans: SpanData[], resource: Attributes, scopeVersio
         resource: { attributes: encodeAttributes(resource) },
         scopeSpans: [
           {
-            scope: { name: "agentmesh.sdk.typescript", version: scopeVersion },
+            scope: { name: "faultline.sdk.typescript", version: scopeVersion },
             spans: spans.map((span) => ({
               traceId: span.traceId,
               spanId: span.spanId,

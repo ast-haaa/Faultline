@@ -1,14 +1,14 @@
-# AgentMesh Setup Guide
+# Faultline Setup Guide
 
-This guide walks a new user from a fresh clone to a running AgentMesh dashboard, real workflow traces, provider configuration, and custom agent setup.
+This guide walks a new user from a fresh clone to a running Faultline dashboard, real workflow traces, provider configuration, and custom agent setup.
 
-AgentMesh is currently `v0.5.0`. It is an alpha for local development, evaluation, and single-team self-hosting, not a production v1.0 control plane.
+Faultline is currently `v0.5.0`. It is an alpha for local development, evaluation, and single-team self-hosting, not a production v1.0 control plane.
 
-> **Already have an agent?** You don't need the AgentMesh runtime to use the dashboard. See [docs/integrations.md](docs/integrations.md) to send traces from any OpenTelemetry-instrumented framework, or [docs/sdk.md](docs/sdk.md) to trace plain Python code.
+> **Already have an agent?** You don't need the Faultline runtime to use the dashboard. See [docs/integrations.md](docs/integrations.md) to send traces from any OpenTelemetry-instrumented framework, or [docs/sdk.md](docs/sdk.md) to trace plain Python code.
 
 ## 1. What You Get
 
-AgentMesh helps you build and inspect multi-agent AI workflows with:
+Faultline helps you build and inspect multi-agent AI workflows with:
 
 - Async Python agents and workflows.
 - Trace IDs for every workflow run.
@@ -54,8 +54,8 @@ On Windows, use PowerShell. On macOS/Linux, use a standard shell.
 ### Windows PowerShell
 
 ```powershell
-git clone https://github.com/raghuece455/AgentMesh.git
-cd AgentMesh
+git clone https://github.com/ast-haaa/Faultline.git
+cd Faultline
 
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -73,8 +73,8 @@ python -m venv .venv
 ### macOS/Linux
 
 ```bash
-git clone https://github.com/raghuece455/AgentMesh.git
-cd agentmesh
+git clone https://github.com/ast-haaa/Faultline.git
+cd Faultline
 
 python3 -m venv .venv
 source .venv/bin/activate
@@ -100,13 +100,13 @@ cd ..
 Seed demo data:
 
 ```bash
-python -m agentmesh.cli demo seed --reset
+faultline demo seed --reset
 ```
 
 Start the dashboard:
 
 ```bash
-python -m agentmesh.cli dashboard --host 127.0.0.1 --port 8790
+faultline dashboard --host 127.0.0.1 --port 8790
 ```
 
 Open:
@@ -156,59 +156,59 @@ Then refresh the dashboard and switch the environment filter to:
 List recent traces:
 
 ```bash
-python -m agentmesh.cli traces list
+faultline traces list
 ```
 
 Validate trace integrity:
 
 ```bash
-python -m agentmesh.cli validate traces
-python -m agentmesh.cli validate traces --json
+faultline validate traces
+faultline validate traces --json
 ```
 
-Export normal AgentMesh JSON:
+Export normal Faultline JSON:
 
 ```bash
-python -m agentmesh.cli traces export <trace_id> --out trace.json
+faultline traces export <trace_id> --out trace.json
 ```
 
 Export OpenTelemetry-compatible JSON:
 
 ```bash
-python -m agentmesh.cli traces export <trace_id> --format otel-json --out trace.otel.json
+faultline traces export <trace_id> --format otel-json --out trace.otel.json
 ```
 
 Replay deterministically from recorded model/tool outputs:
 
 ```bash
-python -m agentmesh.cli replay <trace_id> --mode deterministic
+faultline replay <trace_id> --mode deterministic
 ```
 
 Simulated replay:
 
 ```bash
-python -m agentmesh.cli replay <trace_id> --mode simulated
+faultline replay <trace_id> --mode simulated
 ```
 
 Live replay is intentionally guarded because it may call real providers/tools:
 
 ```bash
-python -m agentmesh.cli replay <trace_id> --mode live --allow-side-effects
+faultline replay <trace_id> --mode live --allow-side-effects
 ```
 
 ## 7. Environment Configuration
 
-AgentMesh reads configuration from environment variables and CLI flags.
+Faultline reads configuration from environment variables and CLI flags (supporting legacy `AGENTMESH_*` fallbacks).
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `AGENTMESH_DB` | SQLite database path | `.agentmesh/agentmesh.db` |
-| `AGENTMESH_DB_URL` | SQLite path or PostgreSQL DSN | unset |
-| `AGENTMESH_HOST` | Dashboard host | `127.0.0.1` |
-| `AGENTMESH_PORT` | Dashboard port | `8787` |
-| `AGENTMESH_AUTH_MODE` | `none` or `api_key` | `none` |
-| `AGENTMESH_API_KEY` | Bearer token for API key mode | unset |
-| `AGENTMESH_PRICING_JSON` | Custom model pricing rules | unset |
+| `FAULTLINE_DB` | SQLite database path | `.faultline/faultline.db` |
+| `FAULTLINE_DB_URL` | SQLite path or PostgreSQL DSN | unset |
+| `FAULTLINE_HOST` | Dashboard host | `127.0.0.1` |
+| `FAULTLINE_PORT` | Dashboard port | `8787` |
+| `FAULTLINE_AUTH_MODE` | `none` or `api_key` | `none` |
+| `FAULTLINE_API_KEY` | Bearer token for API key mode | unset |
+| `FAULTLINE_PRICING_JSON` | Custom model pricing rules | unset |
 | `OPENAI_API_KEY` | OpenAI-compatible provider key | unset |
 | `OPENAI_BASE_URL` | OpenAI-compatible base URL | `https://api.openai.com/v1` |
 | `OPENAI_MODEL` | OpenAI-compatible model | `gpt-4.1-mini` |
@@ -218,7 +218,7 @@ AgentMesh reads configuration from environment variables and CLI flags.
 | `GEMINI_API_KEY` | Gemini key for examples you create | unset |
 | `VLLM_BASE_URL` | vLLM OpenAI-compatible base URL | `http://localhost:8000/v1` |
 
-AgentMesh automatically loads a `.env` file if `python-dotenv` is installed:
+Faultline automatically loads a `.env` file if `python-dotenv` is installed:
 
 ```bash
 pip install -e ".[dotenv]"
@@ -229,8 +229,8 @@ Then place your keys in `.env`:
 ```bash
 OPENAI_API_KEY=sk-...
 ANTHROPIC_API_KEY=...
-AGENTMESH_AUTH_MODE=api_key
-AGENTMESH_API_KEY=replace-me
+FAULTLINE_AUTH_MODE=api_key
+FAULTLINE_API_KEY=replace-me
 ```
 
 The CLI reads `.env` on every invocation. If `python-dotenv` is not installed, environment variables must be set in the shell.
@@ -238,17 +238,17 @@ The CLI reads `.env` on every invocation. If `python-dotenv` is not installed, e
 Windows PowerShell:
 
 ```powershell
-$env:AGENTMESH_DB=".agentmesh\my-team.db"
-$env:AGENTMESH_AUTH_MODE="api_key"
-$env:AGENTMESH_API_KEY="replace-me"
+$env:FAULTLINE_DB=".faultline\my-team.db"
+$env:FAULTLINE_AUTH_MODE="api_key"
+$env:FAULTLINE_API_KEY="replace-me"
 ```
 
 macOS/Linux:
 
 ```bash
-export AGENTMESH_DB=.agentmesh/my-team.db
-export AGENTMESH_AUTH_MODE=api_key
-export AGENTMESH_API_KEY=replace-me
+export FAULTLINE_DB=.faultline/my-team.db
+export FAULTLINE_AUTH_MODE=api_key
+export FAULTLINE_API_KEY=replace-me
 ```
 
 When API key mode is enabled, call protected APIs with:
@@ -264,21 +264,21 @@ curl -H "Authorization: Bearer replace-me" http://127.0.0.1:8790/api/traces
 SQLite is the default and best choice for local development:
 
 ```bash
-python -m agentmesh.cli --db .agentmesh/my-local.db demo seed --reset
-python -m agentmesh.cli --db .agentmesh/my-local.db dashboard
+faultline --db .faultline/my-local.db demo seed --reset
+faultline --db .faultline/my-local.db dashboard
 ```
 
 In code:
 
 ```python
-from agentmesh import SQLiteStore
+from faultline import SQLiteStore
 
-store = SQLiteStore(".agentmesh/my-local.db")
+store = SQLiteStore(".faultline/my-local.db")
 ```
 
 ### PostgreSQL
 
-PostgreSQL (14+) supports every feature, and the test suite runs against both databases. Use it when several people or services share one AgentMesh server.
+PostgreSQL (14+) supports every feature, and the test suite runs against both databases. Use it when several people or services share one Faultline server.
 
 Install optional dependencies:
 
@@ -289,18 +289,19 @@ python -m pip install -e ".[postgres]"
 Use a DSN:
 
 ```bash
-python -m agentmesh.cli --db postgresql://agentmesh@localhost:5432/agentmesh dashboard
+faultline --db postgresql://agentmesh@localhost:5432/agentmesh dashboard
 ```
 
 ## 9. Create Your First Custom Agent Workflow
 
-Create `examples/my_first_agentmesh_workflow.py`:
+Create `examples/my_first_faultline_workflow.py`:
 
 ```python
 import asyncio
 import os
 
-from agentmesh import Agent, MockModelProvider, OpenAICompatibleProvider, SQLiteStore, Workflow
+from faultline import Agent, MockModelProvider, OpenAICompatibleProvider, SQLiteStore, Workflow
+from faultline.settings import default_db_path
 
 
 def provider():
@@ -315,9 +316,9 @@ def provider():
 
 
 async def main() -> None:
-    store = SQLiteStore(os.getenv("AGENTMESH_DB", ".agentmesh/agentmesh.db"))
+    store = SQLiteStore(os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path())
 
-    workflow = Workflow("my-first-agentmesh-workflow", store=store)
+    workflow = Workflow("my-first-faultline-workflow", store=store)
     workflow.add_agent(
         Agent(
             name="assistant",
@@ -326,7 +327,7 @@ async def main() -> None:
             provider=provider(),
         )
     )
-    workflow.add_step("assistant", "Explain how AgentMesh traces model calls")
+    workflow.add_step("assistant", "Explain how Faultline traces model calls")
 
     result = await workflow.run({"environment": "local"})
     print(f"trace_id={result.trace_id}")
@@ -340,10 +341,10 @@ if __name__ == "__main__":
 Run it:
 
 ```bash
-python examples/my_first_agentmesh_workflow.py
+python examples/my_first_faultline_workflow.py
 ```
 
-Open the dashboard and search for `my-first-agentmesh-workflow`.
+Open the dashboard and search for `my-first-faultline-workflow`.
 
 ## 10. Configure Model Providers
 
@@ -352,7 +353,7 @@ Open the dashboard and search for `my-first-agentmesh-workflow`.
 Use this for tests, CI, demos, and deterministic replay.
 
 ```python
-from agentmesh import MockModelProvider
+from faultline import MockModelProvider
 
 provider = MockModelProvider([
     "First deterministic response",
@@ -392,7 +393,7 @@ Code:
 
 ```python
 import os
-from agentmesh import OpenAICompatibleProvider
+from faultline import OpenAICompatibleProvider
 
 provider = OpenAICompatibleProvider(
     base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
@@ -415,7 +416,7 @@ Example:
 
 ```python
 import os
-from agentmesh import OpenAICompatibleProvider
+from faultline import OpenAICompatibleProvider
 
 provider = OpenAICompatibleProvider(
     base_url=os.environ["AZURE_OPENAI_BASE_URL"],
@@ -461,7 +462,7 @@ Code:
 
 ```python
 import os
-from agentmesh import OllamaProvider
+from faultline import OllamaProvider
 
 provider = OllamaProvider(
     model=os.environ["OLLAMA_MODEL"],
@@ -490,7 +491,7 @@ Code:
 
 ```python
 import os
-from agentmesh import AnthropicProvider
+from faultline import AnthropicProvider
 
 provider = AnthropicProvider(
     api_key=os.environ["ANTHROPIC_API_KEY"],
@@ -511,7 +512,7 @@ Code:
 
 ```python
 import os
-from agentmesh import GeminiProvider
+from faultline import GeminiProvider
 
 provider = GeminiProvider(
     api_key=os.environ["GEMINI_API_KEY"],
@@ -532,7 +533,7 @@ Code:
 
 ```python
 import os
-from agentmesh import VLLMProvider
+from faultline import VLLMProvider
 
 provider = VLLMProvider(
     model=os.environ["VLLM_MODEL"],
@@ -547,14 +548,14 @@ vLLM costs are marked `local/free` unless you configure pricing.
 ```python
 import asyncio
 
-from agentmesh import Agent, MockModelProvider, SQLiteStore, Workflow
+from faultline import Agent, MockModelProvider, SQLiteStore, Workflow
 
 
 async def main() -> None:
-    store = SQLiteStore(".agentmesh/agentmesh.db")
+    store = SQLiteStore(".faultline/faultline.db")
     provider = MockModelProvider([
         "Research summary: developers need traceability.",
-        "Draft: AgentMesh explains agent workflow behavior.",
+        "Draft: Faultline explains agent workflow behavior.",
         "Review: approved with minor edits.",
     ])
 
@@ -585,7 +586,7 @@ Tools are typed functions registered with an agent.
 import asyncio
 from pathlib import Path
 
-from agentmesh import (
+from faultline import (
     Agent,
     MockModelProvider,
     PermissionLevel,
@@ -606,7 +607,7 @@ def read_small_file(arguments, context):
 
 
 async def main() -> None:
-    store = SQLiteStore(".agentmesh/agentmesh.db")
+    store = SQLiteStore(".faultline/faultline.db")
     provider = MockModelProvider(["The file was read and summarized."])
 
     agent = Agent(
@@ -641,7 +642,7 @@ Use approval gates for actions such as sending emails, deleting data, writing fi
 ```python
 import asyncio
 
-from agentmesh import (
+from faultline import (
     Agent,
     MockModelProvider,
     PermissionLevel,
@@ -671,7 +672,7 @@ async def approve_tool(definition, arguments, context) -> bool:
 
 
 async def main() -> None:
-    store = SQLiteStore(".agentmesh/agentmesh.db")
+    store = SQLiteStore(".faultline/faultline.db")
     agent = Agent(
         "operator",
         "Release operator",
@@ -690,7 +691,7 @@ async def main() -> None:
             tool_calls=[
                 ToolCallRequest(
                     "send_notice",
-                    {"recipient": "team@example.com", "message": "AgentMesh demo"},
+                    {"recipient": "team@example.com", "message": "Faultline demo"},
                 )
             ],
         ),
@@ -710,9 +711,9 @@ The approval request, decision, and tool execution are persisted and shown in th
 Use SQLite memory for versioned long-term state:
 
 ```python
-from agentmesh import SQLiteMemoryStore, SQLiteStore
+from faultline import SQLiteMemoryStore, SQLiteStore
 
-store = SQLiteStore(".agentmesh/agentmesh.db")
+store = SQLiteStore(".faultline/faultline.db")
 memory = SQLiteMemoryStore(store)
 
 memory.put("researcher", "profile", "last_topic", {"topic": "observability"})
@@ -724,18 +725,18 @@ Use SQLite vector retrieval for local RAG:
 ```python
 import asyncio
 
-from agentmesh import RetrievalEngine, SQLiteStore, SQLiteVectorStore
+from faultline import RetrievalEngine, SQLiteStore, SQLiteVectorStore
 
 
 async def main() -> None:
-    store = SQLiteStore(".agentmesh/agentmesh.db")
+    store = SQLiteStore(".faultline/faultline.db")
     retrieval = RetrievalEngine(SQLiteVectorStore(store), top_k=2)
 
     await retrieval.ingest({
-        "docs/agentmesh.md": "AgentMesh traces model calls, tool calls, memory, and RAG retrievals."
+        "docs/faultline.md": "Faultline traces model calls, tool calls, memory, and RAG retrievals."
     })
 
-    results = await retrieval.retrieve("How does AgentMesh trace RAG?")
+    results = await retrieval.retrieve("How does Faultline trace RAG?")
     for result in results:
         print(result.to_json())
 
@@ -753,7 +754,7 @@ RAG retrievals appear in the dashboard Memory & RAG page and Trace Detail inspec
 
 ## 15. Cost Tracking And Pricing
 
-AgentMesh records token usage and cost confidence.
+Faultline records token usage and cost confidence.
 
 Cost statuses:
 
@@ -766,7 +767,7 @@ Cost statuses:
 Set custom pricing:
 
 ```bash
-export AGENTMESH_PRICING_JSON='[
+export FAULTLINE_PRICING_JSON='[
   {
     "provider": "openai-compatible",
     "model": "custom-model-*",
@@ -782,11 +783,11 @@ export AGENTMESH_PRICING_JSON='[
 View costs:
 
 ```bash
-python -m agentmesh.cli costs summary
-python -m agentmesh.cli costs summary --dimension workflow
-python -m agentmesh.cli costs summary --dimension agent
-python -m agentmesh.cli costs summary --dimension model
-python -m agentmesh.cli costs summary --dimension provider
+faultline costs summary
+faultline costs summary --dimension workflow
+faultline costs summary --dimension agent
+faultline costs summary --dimension model
+faultline costs summary --dimension provider
 ```
 
 ## 16. Dashboard API
@@ -794,7 +795,7 @@ python -m agentmesh.cli costs summary --dimension provider
 Start the dashboard:
 
 ```bash
-python -m agentmesh.cli dashboard --host 127.0.0.1 --port 8790
+faultline dashboard --host 127.0.0.1 --port 8790
 ```
 
 Useful endpoints:
@@ -821,7 +822,8 @@ GET /api/audit-logs
 With API key mode:
 
 ```bash
-curl -H "Authorization: Bearer $AGENTMESH_API_KEY" http://127.0.0.1:8790/api/traces
+```bash
+curl -H "Authorization: Bearer $FAULTLINE_API_KEY" http://127.0.0.1:8790/api/traces
 ```
 
 ## 17. Docker Demo
@@ -843,12 +845,13 @@ By default, Docker Compose seeds demo data into a named SQLite volume.
 Skip reseeding:
 
 ```bash
-AGENTMESH_DEMO_SEED=false docker compose up
+FAULTLINE_DEMO_SEED=false AGENTMESH_DEMO_SEED=false docker compose up
 ```
 
 Windows PowerShell:
 
 ```powershell
+$env:FAULTLINE_DEMO_SEED="false"
 $env:AGENTMESH_DEMO_SEED="false"
 docker compose up
 ```
@@ -882,19 +885,19 @@ cd ..
 Smoke tests expect a running dashboard. If you use a custom port:
 
 ```bash
-AGENTMESH_DASHBOARD_URL=http://127.0.0.1:8790 npm run test:smoke
+FAULTLINE_DASHBOARD_URL=http://127.0.0.1:8790 npm run test:smoke
 ```
 
 Windows PowerShell:
 
 ```powershell
-$env:AGENTMESH_DASHBOARD_URL="http://127.0.0.1:8790"
+$env:FAULTLINE_DASHBOARD_URL="http://127.0.0.1:8790"
 npm run test:smoke
 ```
 
 ## 19. Recommended Project Layout For Your App
 
-You can embed AgentMesh in your own repo like this:
+You can embed Faultline in your own repo like this:
 
 ```text
 my-ai-app/
@@ -906,7 +909,7 @@ my-ai-app/
 |-- tools/
 |   |-- safe_file_tools.py
 |-- docs/
-|-- .agentmesh/
+|-- .faultline/
 |-- run_workflow.py
 ```
 
@@ -924,7 +927,7 @@ Example provider factory:
 ```python
 import os
 
-from agentmesh import MockModelProvider, OllamaProvider, OpenAICompatibleProvider
+from faultline import MockModelProvider, OllamaProvider, OpenAICompatibleProvider
 
 
 def build_provider(route: str):
@@ -948,7 +951,7 @@ def build_provider(route: str):
 Seed demo data or run a workflow:
 
 ```bash
-python -m agentmesh.cli demo seed --reset
+faultline demo seed --reset
 python examples/hello_agent.py
 ```
 
@@ -957,13 +960,13 @@ python examples/hello_agent.py
 Stop the dashboard process using the same DB, then retry:
 
 ```bash
-python -m agentmesh.cli demo seed --reset
+faultline demo seed --reset
 ```
 
 Or use a separate DB:
 
 ```bash
-python -m agentmesh.cli --db .agentmesh/test.db demo seed --reset
+faultline --db .faultline/test.db demo seed --reset
 ```
 
 ### Port Already In Use
@@ -971,7 +974,7 @@ python -m agentmesh.cli --db .agentmesh/test.db demo seed --reset
 Use another port:
 
 ```bash
-python -m agentmesh.cli dashboard --host 127.0.0.1 --port 8791
+faultline dashboard --host 127.0.0.1 --port 8791
 ```
 
 ### Ollama Unavailable
@@ -987,7 +990,7 @@ If you only want to test the workflow shape, use `MockModelProvider`.
 
 ### Missing API Key
 
-If using OpenAI-compatible, Anthropic, Gemini, or a hosted provider, set the relevant key in your shell. AgentMesh redacts common secret patterns in traces, exports, and logs, but you should still avoid putting secrets directly in prompts, tool arguments, or source files.
+If using OpenAI-compatible, Anthropic, Gemini, or a hosted provider, set the relevant key in your shell. Faultline redacts common secret patterns in traces, exports, and logs, but you should still avoid putting secrets directly in prompts, tool arguments, or source files.
 
 ### Dashboard Build Fails
 
@@ -1017,7 +1020,7 @@ Implemented in `v0.4.0`:
 
 Partial or planned:
 
-- OTLP push *from* the AgentMesh runtime to an external collector.
+- OTLP push *from* the Faultline runtime to an external collector.
 - User login, RBAC, and workspace isolation.
 - Distributed workers and hosted deployment.
 - Advanced live replay with provider/model overrides.
@@ -1026,6 +1029,7 @@ For more detail, see:
 
 - `README.md` — project overview and quickstart
 - `HOW_IT_WORKS.md` — architecture diagrams and deep-dive explanations
+- `docs/cloud-setup.md` — cloud mode, GitHub OAuth setup, PostgreSQL migrations, RLS, and test commands
 - `docs/integrations.md` — trace agents built with any framework
 - `docs/sdk.md` — Python tracing SDK
 - `docs/mcp.md` — MCP server

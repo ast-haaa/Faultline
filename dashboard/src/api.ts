@@ -3,6 +3,8 @@ import type {
   AccessRecord,
   AgentSummary,
   ApprovalRecord,
+  AuthConfig,
+  AuthMe,
   Checkpoint,
   CompareResult,
   CostCenterSummary,
@@ -47,14 +49,23 @@ import type {
   TraceSummary,
   WorkflowGraph,
   WorkflowSummary,
+  WorkspaceApiKey,
+  WorkspaceApiKeyCreated,
+  WorkspaceSummary,
 } from './types'
 
-const API_KEY_STORAGE = 'agentmesh.apiKey'
+const API_KEY_STORAGE = 'faultline.apiKey'
+const LEGACY_API_KEY_STORAGE = 'agentmesh.apiKey'
+let sessionCsrfToken: string | null = null
 
-/** API key for servers running with AGENTMESH_AUTH_MODE=api_key, kept in this browser only. */
+export function setCsrfToken(token: string | null): void {
+  sessionCsrfToken = token || null
+}
+
+/** API key for servers running with FAULTLINE_AUTH_MODE=api_key (or AGENTMESH_AUTH_MODE), kept in this browser only. */
 export function getApiKey(): string {
   try {
-    return window.localStorage.getItem(API_KEY_STORAGE) ?? ''
+    return window.localStorage.getItem(API_KEY_STORAGE) ?? window.localStorage.getItem(LEGACY_API_KEY_STORAGE) ?? ''
   }
   catch {
     return ''
@@ -63,19 +74,27 @@ export function getApiKey(): string {
 
 export function setApiKey(key: string): void {
   try {
-    if (key)
+    if (key) {
       window.localStorage.setItem(API_KEY_STORAGE, key)
-    else
+    }
+    else {
       window.localStorage.removeItem(API_KEY_STORAGE)
+      window.localStorage.removeItem(LEGACY_API_KEY_STORAGE)
+    }
   }
   catch {
     // Storage can be unavailable (private mode, blocked site data); the key then lasts for this page only.
   }
 }
 
-function authHeaders(): Record<string, string> {
+function authHeaders(includeCsrf = false): Record<string, string> {
+  const headers: Record<string, string> = {}
   const key = getApiKey()
-  return key ? { Authorization: `Bearer ${key}` } : {}
+  if (key)
+    headers.Authorization = `Bearer ${key}`
+  if (includeCsrf && sessionCsrfToken)
+    headers['X-Faultline-CSRF'] = sessionCsrfToken
+  return headers
 }
 
 export function isUnauthorizedError(message: string): boolean {
@@ -83,9 +102,18 @@ export function isUnauthorizedError(message: string): boolean {
 }
 
 async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(path, { headers: authHeaders() })
-  if (!response.ok)
-    throw new Error(`GET ${path} failed with ${response.status}`)
+  const response = await fetch(path, { credentials: 'include', headers: authHeaders(false) })
+  if (!response.ok) {
+    let detail = ''
+    try {
+      const body = await response.json() as { detail?: { message?: string } | string; message?: string }
+      detail = typeof body.detail === 'string' ? body.detail : body.detail?.message ?? body.message ?? ''
+    }
+    catch {
+      detail = ''
+    }
+    throw new Error(`GET ${path} failed with ${response.status}${detail ? `: ${detail}` : ''}`)
+  }
   return response.json() as Promise<T>
 }
 
@@ -97,7 +125,8 @@ async function postJson<T>(path: string, payload?: unknown): Promise<T> {
 async function sendJson<T>(method: 'POST' | 'PATCH' | 'DELETE', path: string, payload?: unknown): Promise<T> {
   const response = await fetch(path, {
     method,
-    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...authHeaders(true) },
     body: method === 'DELETE' ? undefined : JSON.stringify(payload ?? {}),
   })
   if (!response.ok) {
@@ -195,7 +224,11 @@ export function listPrompts(): Promise<PromptSummary[]> {
 }
 
 export function listPromptHistory(promptId: string): Promise<PromptVersion[]> {
-  return getJson<PromptVersion[]>(`/api/prompts/${promptId}/versions`)
+  return getJson<PromptVersion[]>(`/api/prompts/${encodeURIComponent(promptId)}/versions`)
+}
+
+export function comparePrompts(left: string, right: string): Promise<{ left: PromptVersion | null; right: PromptVersion | null; cost_difference: number; quality_difference: number | null; text_changed: boolean }> {
+  return getJson(`/api/prompts/compare?left=${encodeURIComponent(left)}&right=${encodeURIComponent(right)}`)
 }
 
 export function listMemory(): Promise<MemoryRecord[]> {
@@ -445,6 +478,45 @@ export function listAlertEvents(limit = 50): Promise<AlertEvent[]> {
   return getJson<AlertEvent[]>(`/api/alerts/events?limit=${limit}`)
 }
 
+export function getAuthConfig(): Promise<AuthConfig> {
+  return getJson<AuthConfig>('/auth/config')
+}
+
+export async function getAuthMe(): Promise<AuthMe> {
+  const me = await getJson<AuthMe>('/auth/me')
+  setCsrfToken(me.csrf_token ?? null)
+  return me
+}
+
+export async function logoutSession(): Promise<{ logged_out: boolean }> {
+  const res = await postJson<{ logged_out: boolean }>('/auth/logout', {})
+  setCsrfToken(null)
+  return res
+}
+
+export function listWorkspaces(): Promise<WorkspaceSummary[]> {
+  return getJson<WorkspaceSummary[]>('/api/workspaces')
+}
+
+export function switchWorkspace(workspaceId: string): Promise<{ workspace: WorkspaceSummary }> {
+  return postJson<{ workspace: WorkspaceSummary }>('/api/workspaces/switch', { workspace_id: workspaceId })
+}
+
+export function listWorkspaceApiKeys(workspaceId: string): Promise<WorkspaceApiKey[]> {
+  return getJson<WorkspaceApiKey[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/api-keys`)
+}
+
+export function createWorkspaceApiKey(
+  workspaceId: string,
+  payload: { name: string; scopes?: string[]; expires_in_days?: number },
+): Promise<WorkspaceApiKeyCreated> {
+  return postJson<WorkspaceApiKeyCreated>(`/api/workspaces/${encodeURIComponent(workspaceId)}/api-keys`, payload)
+}
+
+export function revokeWorkspaceApiKey(workspaceId: string, keyId: string): Promise<WorkspaceApiKey> {
+  return postJson<WorkspaceApiKey>(`/api/workspaces/${encodeURIComponent(workspaceId)}/api-keys/${encodeURIComponent(keyId)}/revoke`, {})
+}
+
 export function getIntegrations(): Promise<IntegrationInfo> {
   return getJson<IntegrationInfo>('/api/integrations')
 }
@@ -457,7 +529,7 @@ export function subscribeLiveEvents(handlers: { onOpen: () => void; onEvent: (ty
   const controller = new AbortController()
   void (async () => {
     try {
-      const response = await fetch('/api/events/live', { headers: { Accept: 'text/event-stream', ...authHeaders() }, signal: controller.signal })
+      const response = await fetch('/api/events/live', { credentials: 'include', headers: { Accept: 'text/event-stream', ...authHeaders(false) }, signal: controller.signal })
       if (!response.ok || !response.body)
         throw new Error(`GET /api/events/live failed with ${response.status}`)
       handlers.onOpen()

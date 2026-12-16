@@ -1,66 +1,66 @@
 # Python tracing SDK
 
 Trace any Python agent code with a decorator and two context managers. The SDK has no
-dependencies beyond AgentMesh itself. Export errors are logged and dropped; the only exceptions it
+dependencies beyond Faultline itself. Export errors are logged and dropped; the only exceptions it
 raises into your application are [guardrail](guardrails.md) blocks from policies you save.
 
 ```python
-import agentmesh
+import faultline
 
-agentmesh.init(service_name="support-bot")   # local SQLite by default
+faultline.init(service_name="support-bot")   # local SQLite by default
 
 
-@agentmesh.observe(kind="tool")
+@faultline.observe(kind="tool")
 def lookup_order(order_id: str) -> dict:
     return {"order_id": order_id, "status": "shipped"}
 
 
-@agentmesh.observe(kind="agent")
+@faultline.observe(kind="agent")
 async def support_agent(question: str) -> str:
     order = lookup_order("A-1001")
     return f"Your order is {order['status']}."
 
 
 async def handle(question: str, chat_id: str, user_id: str) -> str:
-    with agentmesh.trace("support-turn", session_id=chat_id, user_id=user_id, tags=["prod"]):
+    with faultline.trace("support-turn", session_id=chat_id, user_id=user_id, tags=["prod"]):
         answer = await support_agent(question)
-        agentmesh.score("answered", True)
+        faultline.score("answered", True)
         return answer
 ```
 
-Then open the dashboard (`agentmesh dashboard`) or ask your coding agent through the
+Then open the dashboard (`faultline dashboard`) or ask your coding agent through the
 [MCP server](mcp.md).
 
 ---
 
-## `agentmesh.init(...)`
+## `faultline.init(...)`
 
 | Argument | Env var | Default | Meaning |
 |---|---|---|---|
-| `endpoint` | `AGENTMESH_ENDPOINT` | unset | Remote AgentMesh server, e.g. `http://agentmesh.internal:8787`. When set, spans are sent as OTLP/JSON to `<endpoint>/v1/traces`. |
-| `api_key` | `AGENTMESH_API_KEY` | unset | Bearer token for a server running with `AGENTMESH_AUTH_MODE=api_key` |
-| `db_path` | `AGENTMESH_DB_URL` | `.agentmesh/agentmesh.db` | Local database used when no endpoint is set |
-| `service_name` | `AGENTMESH_SERVICE_NAME` / `OTEL_SERVICE_NAME` | `agentmesh-app` | Shown on every trace |
-| `environment` | `AGENTMESH_ENVIRONMENT` | unset | e.g. `dev`, `staging`, `prod` |
-| `enabled` | `AGENTMESH_TRACING_ENABLED` | `true` | `false` turns every span into a no-op |
-| `capture_content` | `AGENTMESH_CAPTURE_CONTENT` | `true` | `false` never records inputs, outputs, prompts or completions |
+| `endpoint` | `FAULTLINE_ENDPOINT` | unset | Remote Faultline server, e.g. `http://faultline.internal:8787`. When set, spans are sent as OTLP/JSON to `<endpoint>/v1/traces`. |
+| `api_key` | `FAULTLINE_API_KEY` | unset | Bearer token for a server running with `FAULTLINE_AUTH_MODE=api_key` |
+| `db_path` | `FAULTLINE_DB_URL` | `.faultline/faultline.db` | Local database used when no endpoint is set |
+| `service_name` | `FAULTLINE_SERVICE_NAME` / `OTEL_SERVICE_NAME` | `faultline-app` | Shown on every trace |
+| `environment` | `FAULTLINE_ENVIRONMENT` | unset | e.g. `dev`, `staging`, `prod` |
+| `enabled` | `FAULTLINE_TRACING_ENABLED` | `true` | `false` turns every span into a no-op |
+| `capture_content` | `FAULTLINE_CAPTURE_CONTENT` | `true` | `false` never records inputs, outputs, prompts or completions |
 | `exporter` | | | Custom `SpanExporter`, e.g. `InMemoryExporter()` in tests |
-| `policies` | `AGENTMESH_POLICY_FILE` | none | Guardrail policies to enforce on top of saved ones: dicts, YAML/JSON text, file paths, or `Policy` objects. See [guardrails.md](guardrails.md) |
-| `guardrails` | `AGENTMESH_GUARDRAILS` | `true` | `false` turns off policy enforcement and halts in this process |
+| `policies` | `FAULTLINE_POLICY_FILE` | none | Guardrail policies to enforce on top of saved ones: dicts, YAML/JSON text, file paths, or `Policy` objects. See [guardrails.md](guardrails.md) |
+| `guardrails` | `FAULTLINE_GUARDRAILS` | `true` | `false` turns off policy enforcement and halts in this process |
 
-Calling `init()` is optional: the first span initializes the SDK from environment variables.
+Calling `init()` is optional: the first span initializes the SDK from environment variables (legacy `AGENTMESH_*` variables also work as fallbacks).
 
 Spans are exported from a background thread. Short-lived processes (scripts, serverless handlers,
-CLI tools) should call `agentmesh.flush()` before exiting; an `atexit` hook also flushes.
+CLI tools) should call `faultline.flush()` before exiting; an `atexit` hook also flushes.
 
 ---
 
-## `@agentmesh.observe`
+## `@faultline.observe`
 
 ```python
-@agentmesh.observe                                  # name = function's qualified name, kind = "chain"
-@agentmesh.observe(kind="tool", name="web_search")
-@agentmesh.observe(kind="llm", capture_input=False)
+@faultline.observe                                  # name = function's qualified name, kind = "chain"
+@faultline.observe(kind="tool", name="web_search")
+@faultline.observe(kind="llm", capture_input=False)
 ```
 
 Works on sync functions, `async def`, generators and async generators (the span covers the whole
@@ -78,13 +78,13 @@ value as the output. Exceptions are recorded with type, message and stack trace,
 
 ---
 
-## `agentmesh.trace(...)` and `agentmesh.span(...)`
+## `faultline.trace(...)` and `faultline.span(...)`
 
 ```python
-with agentmesh.trace("ticket-1234", session_id="chat-42", user_id="u-7", tags=["beta"], metadata={"plan": "pro"}):
+with faultline.trace("ticket-1234", session_id="chat-42", user_id="u-7", tags=["beta"], metadata={"plan": "pro"}):
     ...
 
-async with agentmesh.span("rerank", kind="retrieval", input=query) as span:
+async with faultline.span("rerank", kind="retrieval", input=query) as span:
     results = await rerank(query)
     span.set_output(results)
 ```
@@ -105,7 +105,7 @@ user is authenticated.
 | `record_exception(exc)` / `set_status("error", message)` | Mark the span failed |
 | `score(name, value, comment=...)` | Score this span |
 
-`agentmesh.get_current_span()` and `agentmesh.get_current_trace_id()` return the active span and
+`faultline.get_current_span()` and `faultline.get_current_trace_id()` return the active span and
 trace id (useful for linking logs or user feedback to a trace).
 
 ---
@@ -113,8 +113,8 @@ trace id (useful for linking logs or user feedback to a trace).
 ## Scores and user feedback
 
 ```python
-agentmesh.score("user_feedback", True, comment="Solved my problem")   # inside a trace
-agentmesh.score("correctness", 0.8, trace_id=saved_trace_id)          # later, e.g. from a feedback endpoint
+faultline.score("user_feedback", True, comment="Solved my problem")   # inside a trace
+faultline.score("correctness", 0.8, trace_id=saved_trace_id)          # later, e.g. from a feedback endpoint
 ```
 
 Values can be numbers, booleans or labels (strings). Scores also arrive through
@@ -126,15 +126,15 @@ Values can be numbers, booleans or labels (strings). Scores also arrive through
 ## Auto-instrumentation for model clients
 
 ```python
-import agentmesh
+import faultline
 from anthropic import Anthropic
 from openai import OpenAI
 
-agentmesh.instrument_openai()        # all OpenAI clients: chat.completions, responses, embeddings
-agentmesh.instrument_anthropic()     # all Anthropic clients: messages.create, messages.stream
+faultline.instrument_openai()        # all OpenAI clients: chat.completions, responses, embeddings
+faultline.instrument_anthropic()     # all Anthropic clients: messages.create, messages.stream
 
 client = OpenAI()
-agentmesh.instrument_openai(client)  # or instrument a single client instance
+faultline.instrument_openai(client)  # or instrument a single client instance
 ```
 
 Captured per call: provider (OpenAI, Azure OpenAI, and OpenAI-compatible endpoints such as Groq,
@@ -149,7 +149,7 @@ closed. Sync and async clients are both supported. `uninstrument_openai()` /
 ## Egress and data access
 
 ```python
-agentmesh.record_access("customers.invoices", kind="db", operation="read", detail="200 rows")
+faultline.record_access("customers.invoices", kind="db", operation="read", detail="200 rows")
 ```
 
 Hosts from HTTP spans and URLs in tool arguments, retrievals, and memory operations are recorded for
@@ -161,21 +161,21 @@ unapproved domain before it is made. See [access.md](access.md).
 ## Agent swarms
 
 ```python
-with agentmesh.swarm("market research"):                 # spans inside belong to the swarm
-    context = agentmesh.swarm_context()                  # hand to workers in other processes
+with faultline.swarm("market research"):                 # spans inside belong to the swarm
+    context = faultline.swarm_context()                  # hand to workers in other processes
 
-with agentmesh.trace("worker", spawned_by=context):     # in the worker: joins the swarm, links to the spawner
-    agentmesh.send_message("writer", notes)              # or agentmesh.handoff("reviewer", draft)
+with faultline.trace("worker", spawned_by=context):     # in the worker: joins the swarm, links to the spawner
+    faultline.send_message("writer", notes)              # or faultline.handoff("reviewer", draft)
 ```
 
-`Span.add_link(trace_id, span_id, link_type)` adds any other span link. `AGENTMESH_SWARM_ID` / `AGENTMESH_SWARM_NAME` put every trace a process starts into one swarm. See [swarms.md](swarms.md).
+`Span.add_link(trace_id, span_id, link_type)` adds any other span link. `FAULTLINE_SWARM_ID` / `FAULTLINE_SWARM_NAME` put every trace a process starts into one swarm. See [swarms.md](swarms.md).
 
 ---
 
 ## Guardrails
 
 Tool, LLM, and agent spans are checked against guardrail policies and halts before they run. A
-blocked call raises `agentmesh.PolicyViolation` (or `AgentHalted` / `ApprovalDenied`) from the
+blocked call raises `faultline.PolicyViolation` (or `AgentHalted` / `ApprovalDenied`) from the
 decorated function, the `with` block, or the instrumented client call, before the model request is
 sent. Spans you create without entering them can be checked with `span.enforce()` (or
 `await span.aenforce()`). Nothing is enforced until a policy or halt exists. See
@@ -186,14 +186,14 @@ sent. Spans you create without entering them can be checked with `span.enforce()
 ## Testing with the SDK
 
 ```python
-import agentmesh
-from agentmesh import InMemoryExporter
+import faultline
+from faultline import InMemoryExporter
 
 def test_agent_calls_search():
     exporter = InMemoryExporter()
-    agentmesh.init(exporter=exporter)
+    faultline.init(exporter=exporter)
     run_agent("question")
-    agentmesh.flush()
+    faultline.flush()
     assert any(span.name == "search" for span in exporter.spans)
 ```
 
@@ -204,9 +204,9 @@ def test_agent_calls_search():
 The SDK also runs your code over a dataset and scores it, with each item traced:
 
 ```python
-from agentmesh import ExactMatch, LLMJudge
+from faultline import ExactMatch, LLMJudge
 
-result = agentmesh.run_experiment(
+result = faultline.run_experiment(
     "support-regressions",
     task=support_agent,
     evaluators=[ExactMatch(), LLMJudge("correctness", judge=call_my_llm)],
@@ -215,7 +215,7 @@ result = agentmesh.run_experiment(
 print(result.format_summary())
 
 # Score traces already recorded in production:
-agentmesh.evaluate_traces([LLMJudge("helpfulness", judge=call_my_llm)], store=store, limit=100)
+faultline.evaluate_traces([LLMJudge("helpfulness", judge=call_my_llm)], store=store, limit=100)
 ```
 
 See [datasets-and-experiments.md](datasets-and-experiments.md). For Node.js agents, see [typescript-sdk.md](typescript-sdk.md).

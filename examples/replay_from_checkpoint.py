@@ -1,12 +1,13 @@
 import asyncio
 import os
 
-from agentmesh import Agent, MockModelProvider, SQLiteStore, TimeTravelDebugger, Workflow
-from agentmesh.evaluation import RunComparator
+from faultline import Agent, MockModelProvider, SQLiteStore, TimeTravelDebugger, Workflow
+from faultline.evaluation import RunComparator
+from faultline.settings import default_db_path
 
 
 async def main() -> None:
-    store = SQLiteStore(os.getenv("AGENTMESH_DB", ".agentmesh/agentmesh.db"))
+    store = SQLiteStore(os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path())
     provider = MockModelProvider(["original plan", "original final", "replayed final"])
     workflow = Workflow("replay-from-checkpoint-real", store=store)
     workflow.add_agent(Agent("planner", "Planner", "Create a plan.", provider, model="mock-planner"))

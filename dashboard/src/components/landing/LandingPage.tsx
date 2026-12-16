@@ -1,61 +1,111 @@
-import { LandingNavbar } from './LandingNavbar'
-import { HeroSection } from './HeroSection'
-import { DynamicTerminalDemo } from './DynamicTerminalDemo'
-import { WorkflowSection } from './WorkflowSection'
-import { LandingFooter } from './LandingFooter'
-import Galaxy from './Galaxy'
+import { useEffect, useRef } from 'react'
+import landingHtml from '../../../landing/index.html?raw'
 
 interface LandingPageProps {
   onLaunchDashboard: () => void
 }
 
+declare global {
+  interface Window {
+    __faultlineLandingCleanup?: () => void
+  }
+}
+
 export function LandingPage({ onLaunchDashboard }: LandingPageProps) {
-  return (
-    <div className="relative min-h-screen bg-[#000000] text-white font-sans selection:bg-neutral-800 selection:text-white antialiased overflow-x-hidden">
-      {/* Full-Page Fixed Background Galaxy */}
-      <div className="fixed inset-0 z-0 pointer-events-auto overflow-hidden">
-        <Galaxy
-          density={0.35}
-          glowIntensity={0.03}
-          flareIntensity={0}
-          starSpeed={0.18}
-          mouseRepulsion
-          clickWarp
-          starColors={['#ffffff', '#d4d4d8', '#71717a']}
-          hueShift={0}
-          saturation={0}
-          starSize={0.45}
-          twinkleIntensity={0}
-          speed={0.3}
-          rotationSpeed={0.015}
-          layers={4}
-          direction="forward"
-          repulsionStrength={1.5}
-          mouseInteraction
-          intro
-          lightMode={false}
-        />
-      </div>
+  const hostRef = useRef<HTMLDivElement>(null)
+  const launchRef = useRef(onLaunchDashboard)
+  launchRef.current = onLaunchDashboard
 
-      {/* Minimal Sticky Navigation */}
-      <LandingNavbar onLaunchDashboard={onLaunchDashboard} />
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
 
-      {/* Main Content: 3 Cohesive Sections with Transparent Backgrounds */}
-      <main className="relative z-10 pointer-events-none">
-        {/* Section 1: Hero with Orbital Anomaly 3D Visualization */}
-        <HeroSection onLaunchDashboard={onLaunchDashboard} />
+    let active = true
+    const authState = {
+      oauthEnabled: false,
+      authenticated: false,
+      githubLoginUrl: '/auth/github/login?redirect_to=%2Fdashboard',
+    }
+    void (async () => {
+      try {
+        const res = await fetch('/auth/config', { credentials: 'include' })
+        if (!res.ok || !active) return
+        const cfg = await res.json() as { oauth_enabled?: boolean; github_login_url?: string | null }
+        authState.oauthEnabled = Boolean(cfg.oauth_enabled)
+        if (cfg.github_login_url) {
+          authState.githubLoginUrl = `${cfg.github_login_url}?redirect_to=${encodeURIComponent('/dashboard')}`
+        }
+        if (authState.oauthEnabled) {
+          const meRes = await fetch('/auth/me', { credentials: 'include' })
+          if (meRes.ok && active) {
+            const me = await meRes.json() as { authenticated?: boolean }
+            authState.authenticated = Boolean(me.authenticated)
+          }
+        }
+      } catch {
+        // Local dev without auth endpoints continues into normal SPA launch.
+      }
+    })()
 
-        {/* Section 2: Interactive CLI Demonstration */}
-        <DynamicTerminalDemo />
+    const parser = new DOMParser()
+    const doc = parser.parseFromString(landingHtml, 'text/html')
 
-        {/* Section 3: Animated Execution Diagram (Trace → Diagnose → Replay) */}
-        <WorkflowSection />
-      </main>
+    const styleNodes: HTMLStyleElement[] = []
+    doc.querySelectorAll('style').forEach((srcStyle) => {
+      const styleEl = document.createElement('style')
+      styleEl.setAttribute('data-faultline-landing', '1')
+      styleEl.textContent = srcStyle.textContent
+      document.head.appendChild(styleEl)
+      styleNodes.push(styleEl)
+    })
 
-      {/* Minimal Footer */}
-      <div className="relative z-10 pointer-events-none">
-        <LandingFooter onLaunchDashboard={onLaunchDashboard} />
-      </div>
-    </div>
-  )
+    const scripts: string[] = []
+    doc.body.querySelectorAll('script').forEach((s) => {
+      if (s.textContent) scripts.push(s.textContent)
+      s.remove()
+    })
+
+    host.innerHTML = doc.body.innerHTML
+
+    const handleClick = (event: MouseEvent) => {
+      const rawTarget = event.target as HTMLElement | null
+      const githubSignIn = rawTarget?.closest('[data-github-signin]')
+      if (githubSignIn && authState.oauthEnabled) {
+        event.preventDefault()
+        if (authState.authenticated) {
+          launchRef.current()
+        } else {
+          window.location.assign(authState.githubLoginUrl)
+        }
+        return
+      }
+      const target = rawTarget?.closest('[data-launch-dashboard]')
+      if (target) {
+        event.preventDefault()
+        if (authState.oauthEnabled && !authState.authenticated) {
+          window.location.assign(authState.githubLoginUrl)
+          return
+        }
+        launchRef.current()
+      }
+    }
+    host.addEventListener('click', handleClick)
+
+    for (const code of scripts) {
+      new Function(code)()
+    }
+
+    return () => {
+      active = false
+      host.removeEventListener('click', handleClick)
+      try {
+        window.__faultlineLandingCleanup?.()
+      } catch {}
+      delete window.__faultlineLandingCleanup
+      styleNodes.forEach((el) => el.remove())
+      host.innerHTML = ''
+    }
+  }, [])
+
+  return <div ref={hostRef} />
 }

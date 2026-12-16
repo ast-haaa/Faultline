@@ -1,18 +1,30 @@
-import { Background, Controls, MarkerType, Position, ReactFlow, type Edge as FlowEdge, type Node as FlowNode } from '@xyflow/react'
+import {
+  Background,
+  BackgroundVariant,
+  MarkerType,
+  MiniMap,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  type Edge as FlowEdge,
+  type Node as FlowNode,
+} from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Network } from 'lucide-react'
-import { useMemo } from 'react'
+import { Focus, Map as MapIcon, Minus, Network, Plus, RotateCcw, Search, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { cn } from '../../lib/utils'
 import type { SwarmDetail, SwarmEdgeKind } from '../../types'
 import { formatMoney, formatNumber } from '../../utils/format'
 import { StatusDot } from '../ui/Badge'
+import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/Card'
 
-const NODE_WIDTH = 210
-const NODE_HEIGHT = 66
+const NODE_WIDTH = 236
+const NODE_HEIGHT = 76
 const MAX_ROWS = 10
-const ROW_STEP = NODE_HEIGHT + 18
-const COLUMN_GAP = 96
+const ROW_STEP = NODE_HEIGHT + 22
+const COLUMN_GAP = 104
 
 export const EDGE_STYLE: Record<SwarmEdgeKind, { color: string; dash?: string; label: string }> = {
   spawn: { color: 'var(--border-strong)', label: 'started' },
@@ -36,7 +48,6 @@ interface GraphItem {
   errors: number
 }
 
-/** Columns by depth (who started whom reads left to right); tall columns wrap into sub-columns. */
 function layout(items: GraphItem[]): { positions: Map<string, { x: number; y: number }>; rows: number } {
   const columns = new Map<number, GraphItem[]>()
   for (const item of items)
@@ -50,15 +61,46 @@ function layout(items: GraphItem[]): { positions: Map<string, { x: number; y: nu
     for (let chunk = 0; chunk < chunks; chunk++) {
       const slice = column.slice(chunk * MAX_ROWS, (chunk + 1) * MAX_ROWS)
       const offset = ((tallest - slice.length) * ROW_STEP) / 2
-      slice.forEach((item, row) => positions.set(item.id, { x: x + chunk * (NODE_WIDTH + 28), y: offset + row * ROW_STEP }))
+      slice.forEach((item, row) => positions.set(item.id, { x: x + chunk * (NODE_WIDTH + 32), y: offset + row * ROW_STEP }))
     }
-    x += chunks * (NODE_WIDTH + 28) + COLUMN_GAP
+    x += chunks * (NODE_WIDTH + 32) + COLUMN_GAP
   }
   return { positions, rows: tallest }
 }
 
-export function SwarmGraph({ detail, view, selected, onSelect }: { detail: SwarmDetail; view: 'agents' | 'roles'; selected: string | null; onSelect: (id: string) => void }) {
-  const { nodes, edges, rows } = useMemo(() => {
+export function SwarmGraph(props: {
+  detail: SwarmDetail
+  view: 'agents' | 'roles'
+  selected: string | null
+  onSelect: (id: string) => void
+  onClear?: () => void
+}) {
+  return (
+    <ReactFlowProvider>
+      <SwarmGraphInner {...props} />
+    </ReactFlowProvider>
+  )
+}
+
+function SwarmGraphInner({
+  detail,
+  view,
+  selected,
+  onSelect,
+  onClear,
+}: {
+  detail: SwarmDetail
+  view: 'agents' | 'roles'
+  selected: string | null
+  onSelect: (id: string) => void
+  onClear?: () => void
+}) {
+  const { fitView, zoomIn, zoomOut, setCenter } = useReactFlow()
+  const [showMinimap, setShowMinimap] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+
+  const graph = useMemo(() => {
     let items: GraphItem[]
     let rawEdges: Array<{ source: string; target: string; kind: SwarmEdgeKind; count: number }>
     if (view === 'roles') {
@@ -79,7 +121,6 @@ export function SwarmGraph({ detail, view, selected, onSelect }: { detail: Swarm
       rawEdges = detail.roles.edges
     }
     else {
-      // Order siblings by their parent's position, then by start time, so a fan-out stays together.
       const byKey = new Map(detail.nodes.map(node => [node.key, node]))
       const orderOf = (key: string | null, guard = 0): string => {
         const node = key ? byKey.get(key) : undefined
@@ -102,80 +143,190 @@ export function SwarmGraph({ detail, view, selected, onSelect }: { detail: Swarm
     }
     const known = new Set(items.map(item => item.id))
     const running = new Set(items.filter(item => item.status === 'running').map(item => item.id))
+    const filteredEdges = rawEdges.filter(edge => known.has(edge.source) && known.has(edge.target))
     const { positions, rows } = layout(items)
-    return {
-      rows,
-      nodes: items.map((item): FlowNode => ({
-        id: item.id,
-        position: positions.get(item.id) ?? { x: 0, y: 0 },
-        sourcePosition: Position.Right,
-        targetPosition: Position.Left,
-        draggable: false,
-        selectable: false,
-        style: { background: 'transparent', border: 0, padding: 0, width: NODE_WIDTH, height: NODE_HEIGHT },
-        data: {
-          label: (
-            <button
-              className={cn(
-                'group flex h-full w-full flex-col justify-between rounded-lg border bg-surface px-3 py-2 text-left shadow-card transition-all cursor-pointer',
-                selected === item.id
-                  ? 'border-accent ring-1 ring-accent bg-surface-2'
-                  : item.status === 'failed' || item.failed
-                    ? 'border-danger/60 bg-danger-soft/5 hover:border-danger'
-                    : 'border-line hover:border-line-strong hover:bg-surface-2/60',
-                item.status === 'running' && 'ring-1 ring-accent/30',
-              )}
-              onClick={() => onSelect(item.id)}
-            >
-              <span className="flex w-full items-center gap-2">
-                <StatusDot status={item.status} pulse={item.status === 'running'} />
-                <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg" title={item.name}>{item.name}</span>
-                {item.kind === 'role'
-                  ? <span className="tabular rounded border border-line bg-surface-2 px-1.5 text-[10.5px] font-medium text-fg-muted">×{formatNumber(item.instances)}</span>
-                  : <span className={cn('rounded px-1 text-[10px] font-medium uppercase border border-line/60', item.kind === 'agent' ? 'bg-surface-2 text-fg' : 'bg-surface-3 text-fg-muted')}>{item.kind}</span>}
-              </span>
-              <span className="flex w-full items-center gap-2 text-[11px] text-fg-subtle">
-                <span className="tabular">{formatNumber(item.calls)} calls</span>
-                {item.cost > 0 && <span className="tabular">{formatMoney(item.cost)}</span>}
-                {item.kind === 'role' && item.failed ? <span className="tabular font-medium text-danger-text">{formatNumber(item.failed)} failed</span> : item.errors ? <span className="tabular font-medium text-danger-text">{formatNumber(item.errors)} errors</span> : null}
-              </span>
-            </button>
-          ),
-        },
-      })),
-      edges: rawEdges
-        .filter(edge => known.has(edge.source) && known.has(edge.target))
-        .map((edge, index): FlowEdge => {
-          const style = EDGE_STYLE[edge.kind] ?? EDGE_STYLE.link
-          const isEdgeActive = running.has(edge.target) || (edge.kind !== 'spawn' && (running.has(edge.source) || running.has(edge.target)))
-          return {
-            id: `${edge.kind}-${edge.source}-${edge.target}-${index}`,
-            source: edge.source,
-            target: edge.target,
-            type: edge.kind === 'spawn' ? 'smoothstep' : 'default',
-            animated: isEdgeActive,
-            label: edge.count > 1 ? `×${edge.count}` : edge.kind === 'handoff' ? 'handoff' : undefined,
-            labelStyle: { fontSize: 10, fill: 'var(--fg-muted)' },
-            labelBgStyle: { fill: 'var(--surface)' },
-            markerEnd: edge.kind === 'spawn' ? undefined : { type: MarkerType.ArrowClosed, color: isEdgeActive ? 'var(--fg)' : style.color, width: 14, height: 14 },
-            style: { stroke: isEdgeActive ? 'var(--fg)' : style.color, strokeWidth: edge.kind === 'spawn' ? 1.5 : 1.25, strokeDasharray: style.dash },
-          }
-        }),
-    }
-  }, [detail, view, selected, onSelect])
 
-  if (nodes.length === 0)
-    return <EmptyState icon={<Network />} title="No agents yet" detail="Agents appear here as their spans arrive." />
-  const height = Math.min(Math.max(440, rows * ROW_STEP * 0.75 + 110), 760)
+    const connected = new Set<string>()
+    if (selected) {
+      connected.add(selected)
+      for (const edge of filteredEdges) {
+        if (edge.source === selected)
+          connected.add(edge.target)
+        if (edge.target === selected)
+          connected.add(edge.source)
+      }
+    }
+    const needle = searchQuery.trim().toLowerCase()
+    const hasSearch = needle.length > 0
+    const searchHits = new Set(hasSearch ? items.filter(item => item.name.toLowerCase().includes(needle)).map(i => i.id) : [])
+
+    return {
+      items,
+      positions,
+      rows,
+      nodes: items.map((item): FlowNode => {
+        const isSelected = selected === item.id
+        const isNeighbor = selected ? connected.has(item.id) && !isSelected : false
+        const isDimmed = (Boolean(selected) && !connected.has(item.id)) || (hasSearch && !searchHits.has(item.id) && !isSelected)
+        return {
+          id: item.id,
+          position: positions.get(item.id) ?? { x: 0, y: 0 },
+          sourcePosition: Position.Right,
+          targetPosition: Position.Left,
+          draggable: false,
+          selectable: false,
+          style: { background: 'transparent', border: 0, padding: 0, width: NODE_WIDTH, height: NODE_HEIGHT },
+          data: {
+            label: (
+              <button
+                type="button"
+                className={cn(
+                  'group flex h-full w-full cursor-pointer flex-col justify-between rounded-xl border bg-surface px-3.5 py-2.5 text-left shadow-card transition-all',
+                  isSelected
+                    ? 'scale-[1.02] border-accent bg-surface-2 ring-2 ring-accent/30 shadow-pop'
+                    : isNeighbor
+                      ? 'border-fg/55 bg-surface-2/80 ring-1 ring-fg/20'
+                      : item.status === 'failed' || item.failed
+                        ? 'border-danger/60 bg-danger-soft/5 hover:border-danger'
+                        : hasSearch && searchHits.has(item.id)
+                          ? 'border-fg ring-1 ring-fg/40'
+                          : 'border-line hover:border-line-strong hover:bg-surface-2/60',
+                  isDimmed && 'opacity-35 hover:opacity-85',
+                  item.status === 'running' && 'ring-1 ring-accent/30',
+                )}
+                onClick={() => onSelect(item.id)}
+              >
+                <span className="flex w-full items-center gap-2">
+                  <StatusDot status={item.status} pulse={item.status === 'running'} />
+                  <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-fg" title={item.name}>{item.name}</span>
+                  {item.kind === 'role'
+                    ? <span className="tabular rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-fg-muted">×{formatNumber(item.instances)}</span>
+                    : <span className={cn('rounded-md border border-line px-1.5 py-0.5 font-mono text-[10.5px] uppercase', item.kind === 'agent' ? 'bg-surface-2 text-fg' : 'bg-surface-3 text-fg-muted')}>{item.kind}</span>}
+                </span>
+                <span className="flex w-full items-center gap-2.5 font-mono text-[12px] text-fg-subtle">
+                  <span className="tabular">{formatNumber(item.calls)} calls</span>
+                  {item.cost > 0 && <span className="tabular">{formatMoney(item.cost)}</span>}
+                  {item.kind === 'role' && item.failed ? <span className="tabular font-medium text-danger-text">{formatNumber(item.failed)} failed</span> : item.errors ? <span className="tabular font-medium text-danger-text">{formatNumber(item.errors)} errors</span> : null}
+                </span>
+              </button>
+            ),
+          },
+        }
+      }),
+      edges: filteredEdges.map((edge, index): FlowEdge => {
+        const style = EDGE_STYLE[edge.kind] ?? EDGE_STYLE.link
+        const isEdgeHighlighted = Boolean(selected && (edge.source === selected || edge.target === selected))
+        const isEdgeActive = running.has(edge.target) || (edge.kind !== 'spawn' && (running.has(edge.source) || running.has(edge.target)))
+        const stroke = isEdgeHighlighted || isEdgeActive ? 'var(--fg)' : style.color
+        return {
+          id: `${edge.kind}-${edge.source}-${edge.target}-${index}`,
+          source: edge.source,
+          target: edge.target,
+          type: edge.kind === 'spawn' ? 'smoothstep' : 'default',
+          animated: isEdgeActive,
+          label: edge.count > 1 ? `×${edge.count}` : edge.kind === 'handoff' ? 'handoff' : undefined,
+          labelStyle: { fontSize: 11, fill: 'var(--fg-muted)' },
+          labelBgStyle: { fill: 'var(--surface)' },
+          markerEnd: edge.kind === 'spawn' ? undefined : { type: MarkerType.ArrowClosed, color: stroke, width: 14, height: 14 },
+          style: {
+            stroke,
+            strokeWidth: isEdgeHighlighted ? 2.2 : edge.kind === 'spawn' ? 1.6 : 1.35,
+            strokeDasharray: style.dash,
+            opacity: selected && !isEdgeHighlighted ? 0.2 : 0.9,
+          },
+        }
+      }),
+    }
+  }, [detail, view, selected, searchQuery, onSelect])
+
+  useEffect(() => {
+    if (graph.nodes.length > 0) {
+      const timer = window.setTimeout(() => {
+        fitView({ padding: 0.14, maxZoom: 1.1, duration: 300 })
+      }, 60)
+      return () => window.clearTimeout(timer)
+    }
+  }, [detail.swarm_id, view, graph.nodes.length, fitView])
+
+  const jumpToSearch = (query: string) => {
+    const needle = query.trim().toLowerCase()
+    if (!needle)
+      return
+    const hit = graph.items.find(item => item.name.toLowerCase().includes(needle))
+    if (!hit)
+      return
+    const pos = graph.positions.get(hit.id)
+    if (pos)
+      void setCenter(pos.x + NODE_WIDTH / 2, pos.y + NODE_HEIGHT / 2, { zoom: 1, duration: 320 })
+    onSelect(hit.id)
+  }
+
+  if (graph.nodes.length === 0)
+    return <EmptyState icon={<Network />} title="No agents yet" detail="Agents appear in the swarm topology as their spans arrive." />
+  const height = Math.min(Math.max(460, graph.rows * ROW_STEP * 0.78 + 120), 760)
   return (
-    <div className="min-w-0" style={{ height }}>
+    <div className="relative min-w-0 bg-canvas" style={{ height }}>
+      <div className="absolute top-3 right-3 z-10 flex items-center gap-1 rounded-xl border border-line bg-surface/90 p-1 shadow-card backdrop-blur-md">
+        {searchOpen && (
+          <div className="flex items-center border-r border-line pr-1.5 mr-0.5">
+            <input
+              autoFocus
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter')
+                  jumpToSearch(searchQuery)
+                else if (e.key === 'Escape') {
+                  setSearchOpen(false)
+                  setSearchQuery('')
+                }
+              }}
+              placeholder="Find node..."
+              aria-label="Find swarm node"
+              className="h-7 w-32 bg-transparent px-2 text-[12px] text-fg outline-none placeholder:text-fg-subtle"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery('')}
+                className="cursor-pointer p-1 text-fg-subtle hover:text-fg"
+              >
+                <X className="size-3" />
+              </button>
+            )}
+          </div>
+        )}
+        <Button size="icon-sm" variant={searchOpen ? 'secondary' : 'ghost'} title="Search nodes" aria-label="Search nodes" onClick={() => setSearchOpen(v => !v)}>
+          <Search className="size-3.5" />
+        </Button>
+        <Button size="icon-sm" variant="ghost" title="Zoom In" aria-label="Zoom In" onClick={() => zoomIn({ duration: 220 })}>
+          <Plus className="size-3.5" />
+        </Button>
+        <Button size="icon-sm" variant="ghost" title="Zoom Out" aria-label="Zoom Out" onClick={() => zoomOut({ duration: 220 })}>
+          <Minus className="size-3.5" />
+        </Button>
+        <Button size="icon-sm" variant="ghost" title="Fit to View" aria-label="Fit to View" onClick={() => fitView({ padding: 0.14, duration: 300 })}>
+          <Focus className="size-3.5" />
+        </Button>
+        <Button size="icon-sm" variant={showMinimap ? 'secondary' : 'ghost'} title="Toggle minimap" aria-label="Toggle minimap" onClick={() => setShowMinimap(v => !v)}>
+          <MapIcon className="size-3.5" />
+        </Button>
+        {selected && onClear && (
+          <Button size="icon-sm" variant="ghost" title="Clear selection" aria-label="Clear selection" onClick={onClear}>
+            <RotateCcw className="size-3.5" />
+          </Button>
+        )}
+      </div>
+
       <ReactFlow
         key={`${detail.swarm_id}-${view}`}
-        nodes={nodes}
-        edges={edges}
+        nodes={graph.nodes}
+        edges={graph.edges}
+        onPaneClick={() => onClear?.()}
         fitView
-        fitViewOptions={{ padding: 0.1, maxZoom: 1.1 }}
-        minZoom={0.1}
+        fitViewOptions={{ padding: 0.12, maxZoom: 1.1 }}
+        minZoom={0.12}
         maxZoom={1.6}
         nodesDraggable={false}
         nodesConnectable={false}
@@ -183,8 +334,8 @@ export function SwarmGraph({ detail, view, selected, onSelect }: { detail: Swarm
         onlyRenderVisibleElements
         proOptions={{ hideAttribution: true }}
       >
-        <Background color="var(--border)" gap={20} size={1} />
-        <Controls showInteractive={false} />
+        <Background variant={BackgroundVariant.Dots} color="var(--border-strong)" gap={20} size={1.1} />
+        {showMinimap && <MiniMap maskColor="rgba(0,0,0,0.55)" pannable zoomable />}
       </ReactFlow>
     </div>
   )

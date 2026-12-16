@@ -1,9 +1,9 @@
 # API Reference
 
-The dashboard backend is a FastAPI application exposed by `agentmesh.dashboard:create_app`. Start it with:
+The dashboard backend is a FastAPI application exposed by `faultline.dashboard:create_app` (and `agentmesh.dashboard:create_app`). Start it with:
 
 ```bash
-agentmesh dashboard --host 127.0.0.1 --port 8787
+faultline dashboard --host 127.0.0.1 --port 8787
 ```
 
 Interactive docs are available at [http://127.0.0.1:8787/docs](http://127.0.0.1:8787/docs).
@@ -15,8 +15,8 @@ Interactive docs are available at [http://127.0.0.1:8787/docs](http://127.0.0.1:
 By default the API is open (local mode). To require an API key:
 
 ```bash
-export AGENTMESH_AUTH_MODE=api_key
-export AGENTMESH_API_KEY=my-secret-key
+export FAULTLINE_AUTH_MODE=api_key
+export FAULTLINE_API_KEY=my-secret-key
 ```
 
 All `/api/*` routes, `POST /v1/traces`, and `WS /ws/events` then require:
@@ -25,7 +25,7 @@ All `/api/*` routes, `POST /v1/traces`, and `WS /ws/events` then require:
 Authorization: Bearer my-secret-key
 ```
 
-`X-AgentMesh-Api-Key: my-secret-key` is also accepted. `/`, `/assets/*`, `/healthz`, `/readyz`, and `/metrics` stay open.
+`X-Faultline-Api-Key: my-secret-key` (or legacy `X-AgentMesh-Api-Key`) is also accepted. `/`, `/assets/*`, `/healthz`, `/readyz`, and `/metrics` stay open.
 
 ---
 

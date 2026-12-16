@@ -1,7 +1,7 @@
 import asyncio
 import os
 
-from agentmesh import (
+from faultline import (
     Agent,
     MockModelProvider,
     PermissionLevel,
@@ -14,6 +14,7 @@ from agentmesh import (
     Workflow,
     tool,
 )
+from faultline.settings import default_db_path
 
 
 def chunk_text(text: str, size: int = 140) -> list[str]:
@@ -22,28 +23,28 @@ def chunk_text(text: str, size: int = 140) -> list[str]:
 
 
 async def main() -> None:
-    store = SQLiteStore(os.getenv("AGENTMESH_DB", ".agentmesh/agentmesh.db"))
+    store = SQLiteStore(os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path())
     retriever = RetrievalEngine(SQLiteVectorStore(store), top_k=2)
     document = (
-        "AgentMesh records traces, spans, model calls, tool calls, memory operations, "
+        "Faultline records traces, spans, model calls, tool calls, memory operations, "
         "and RAG retrievals. The dashboard can show which retrieved chunks influenced an answer. "
         "Human approval events and replay checkpoints are persisted with the same trace ID."
     )
     for index, chunk in enumerate(chunk_text(document, 18), start=1):
-        await retriever.vector_store.add_text("docs/agentmesh-observability.md", chunk, {"chunk": index})
+        await retriever.vector_store.add_text("docs/faultline-observability.md", chunk, {"chunk": index})
 
-    @tool("retrieve_agentmesh_docs", "Retrieve AgentMesh documentation chunks", {"query": "string"})
-    async def retrieve_agentmesh_docs(arguments, context):
+    @tool("retrieve_faultline_docs", "Retrieve Faultline documentation chunks", {"query": "string"})
+    async def retrieve_faultline_docs(arguments, context):
         results = await retriever.retrieve(str(arguments.get("query", "")), context)
         return [result.to_json() for result in results]
 
-    provider = MockModelProvider(["AgentMesh traces RAG by recording retrieved chunks and citations on the trace."])
+    provider = MockModelProvider(["Faultline traces RAG by recording retrieved chunks and citations on the trace."])
     agent = Agent(
         "rag_researcher",
         "RAG researcher",
         "Answer from retrieved chunks only.",
         provider,
-        ToolRegistry([retrieve_agentmesh_docs]),
+        ToolRegistry([retrieve_faultline_docs]),
         {PermissionLevel.READ},
     )
     workflow = Workflow("rag-document-qa-real", store=store)
@@ -51,9 +52,9 @@ async def main() -> None:
     workflow.add_step(
         "rag_researcher",
         Task(
-            "Answer how AgentMesh traces RAG",
+            "Answer how Faultline traces RAG",
             {"question": "Which document chunks influenced this answer?"},
-            [ToolCallRequest("retrieve_agentmesh_docs", {"query": "retrieved chunks influenced answer trace"})],
+            [ToolCallRequest("retrieve_faultline_docs", {"query": "retrieved chunks influenced answer trace"})],
         ),
     )
 

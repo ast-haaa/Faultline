@@ -51,7 +51,7 @@ export function GuardrailsHub({
 
   return (
     <div className="flex min-w-0 flex-col gap-0">
-      <Tabs value={tab} onChange={setTab} items={TAB_ITEMS} className="mb-5" />
+      <Tabs value={tab} onChange={setTab} items={TAB_ITEMS} className="mb-6" />
       {tab === 'guardrails'
         ? <GuardrailsPage refreshKey={refreshKey} onTrace={onTrace} onHaltsChanged={onHaltsChanged} />
         : tab === 'approvals'

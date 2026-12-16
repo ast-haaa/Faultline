@@ -16,15 +16,17 @@ Attribute conventions understood (first match wins):
 from __future__ import annotations
 
 import json
-import os
 import re
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 from agentmesh.pricing import estimate_model_cost
-from agentmesh.types import JsonObject, JsonValue, dumps_json, safe_json
+from agentmesh.settings import env_flag, env_int
+from agentmesh.tenant import current_workspace_id
+from agentmesh.types import JsonObject, JsonValue, dumps_json, redact_text, safe_json
 
 LLM_OPERATIONS = {"chat", "text_completion", "generate_content", "fetch_response"}
 MEMORY_OPERATIONS = {
@@ -198,7 +200,7 @@ def normalize_span(span: SpanData, capture_content: bool | None = None) -> Norma
     if category in {"llm", "embedding"}:
         _usage(normalized, attrs)
 
-    normalized.agent_name = _str(_first(attrs, "gen_ai.agent.name", "agent.name", "agentmesh.agent.name"))
+    normalized.agent_name = _str(_first(attrs, "gen_ai.agent.name", "agent.name", "faultline.agent.name", "agentmesh.agent.name"))
     if not normalized.agent_name and category == "agent":
         normalized.agent_name = _str(attrs.get("traceloop.entity.name")) or _strip_operation_prefix(
             span.name, "invoke_agent"
@@ -220,6 +222,7 @@ def normalize_span(span: SpanData, capture_content: bool | None = None) -> Norma
             attrs,
             "gen_ai.conversation.id",
             "session.id",
+            "faultline.session_id",
             "agentmesh.session_id",
             "langfuse.session.id",
             "ai.telemetry.metadata.sessionId",
@@ -232,19 +235,20 @@ def normalize_span(span: SpanData, capture_content: bool | None = None) -> Norma
             attrs,
             "user.id",
             "enduser.id",
+            "faultline.user_id",
             "agentmesh.user_id",
             "langfuse.user.id",
             "ai.telemetry.metadata.userId",
             "traceloop.association.properties.user_id",
         )
     )
-    normalized.tags = _tags(_first(attrs, "tag.tags", "agentmesh.tags", "langfuse.trace.tags"))
+    normalized.tags = _tags(_first(attrs, "tag.tags", "faultline.tags", "agentmesh.tags", "langfuse.trace.tags"))
     normalized.workflow_name = _str(
-        _first(attrs, "gen_ai.workflow.name", "agentmesh.workflow.name", "traceloop.workflow.name")
+        _first(attrs, "gen_ai.workflow.name", "faultline.workflow.name", "agentmesh.workflow.name", "traceloop.workflow.name")
     )
     normalized.environment = _str(
         _first(span.resource, "deployment.environment.name", "deployment.environment")
-        or _first(attrs, "agentmesh.environment", "deployment.environment.name")
+        or _first(attrs, "faultline.environment", "agentmesh.environment", "deployment.environment.name")
     )
     normalized.service_name = _str(span.resource.get("service.name"))
     prompt_name = _str(attrs.get("gen_ai.prompt.name"))
@@ -252,7 +256,7 @@ def normalize_span(span: SpanData, capture_content: bool | None = None) -> Norma
     normalized.prompt_version = f"{prompt_name}@{prompt_version}" if prompt_name and prompt_version else prompt_name
 
     if category == "retrieval":
-        normalized.retrieval_query = (
+        normalized.retrieval_query = redact_text(
             _str(_first(attrs, "gen_ai.retrieval.query.text", "input.value")) if capture else None
         )
         documents = _maybe_json(attrs.get("gen_ai.retrieval.documents"))
@@ -262,8 +266,9 @@ def normalize_span(span: SpanData, capture_content: bool | None = None) -> Norma
         normalized.data_source = _str(_first(attrs, "gen_ai.data_source.id", "db.system.name", "db.system"))
     if category == "memory":
         normalized.memory_store = _str(attrs.get("gen_ai.memory.store.id"))
-        normalized.memory_key = _str(attrs.get("gen_ai.memory.record.id")) or (
-            _str(attrs.get("gen_ai.memory.query.text")) if capture else None
+        normalized.memory_key = redact_text(
+            _str(attrs.get("gen_ai.memory.record.id"))
+            or (_str(attrs.get("gen_ai.memory.query.text")) if capture else None)
         )
 
     if capture:
@@ -296,9 +301,11 @@ def normalize_span(span: SpanData, capture_content: bool | None = None) -> Norma
 
 def ingest_spans(
     conn: sqlite3.Connection,
-    spans: list[SpanData],
+    spans: Sequence[SpanData],
     source: str = "otlp",
     capture_content: bool | None = None,
+    *,
+    is_demo: bool = False,
 ) -> JsonObject:
     """Write spans into the observability tables. Idempotent per span_id."""
     from agentmesh.access import write_access
@@ -318,14 +325,16 @@ def ingest_spans(
     for item in normalized:
         by_trace.setdefault(item.span.trace_id, []).append(item)
 
+    demo_flag = 1 if is_demo else 0
+
     # Provider health is aggregated lazily when it is read (list_provider_health),
     # so ingestion cost stays proportional to the batch, not the database.
     for trace_id, items in by_trace.items():
-        _upsert_trace(conn, trace_id, items, source)
+        _upsert_trace(conn, trace_id, items, source, demo_flag=demo_flag)
         write_trace_swarms(conn, trace_id, items)
         workflow = _workflow_for_trace(conn, trace_id)
         for item in items:
-            _write_span(conn, item, workflow)
+            _write_span(conn, item, workflow, demo_flag=demo_flag)
             _write_events(conn, item)
             if item.category in {"llm", "embedding"}:
                 _write_model_call(conn, item, workflow)
@@ -419,7 +428,7 @@ def _status(span: SpanData) -> tuple[str, str | None, str | None]:
     failed = span.status == "error" or bool(error_type)
     if not failed:
         return ("succeeded" if span.end_time else "running"), None, None
-    message = span.status_message or _str(exception_attrs.get("exception.message")) or error_type
+    message = redact_text(span.status_message or _str(exception_attrs.get("exception.message")) or error_type)
     return "failed", error_type or "error", message
 
 
@@ -483,7 +492,7 @@ def _usage(item: NormalizedSpan, attrs: dict[str, Any]) -> None:
             "ai.usage.totalTokens",
         )
     ) or (item.input_tokens + item.output_tokens)
-    reported = _float_or_none(_first(attrs, "agentmesh.cost_usd", "gen_ai.usage.cost", "llm.cost.total"))
+    reported = _float_or_none(_first(attrs, "faultline.cost_usd", "agentmesh.cost_usd", "gen_ai.usage.cost", "llm.cost.total"))
     if reported is not None:
         item.cost_usd, item.cost_status, item.cost_source = reported, "exact", "instrumentation"
         return
@@ -584,9 +593,17 @@ def _messages_from_events(events: list[dict[str, Any]]) -> tuple[JsonValue, list
 # ---------------------------------------------------------------------------
 
 
-def _upsert_trace(conn: sqlite3.Connection, trace_id: str, items: list[NormalizedSpan], source: str) -> None:
+def _upsert_trace(
+    conn: sqlite3.Connection,
+    trace_id: str,
+    items: list[NormalizedSpan],
+    source: str,
+    *,
+    demo_flag: int = 0,
+) -> None:
     from agentmesh.observability import _workflow_id
 
+    ws = current_workspace_id()
     root = next((item for item in items if not item.span.parent_span_id), None)
     batch_start = min(item.span.start_time for item in items)
     session_id = next((item.session_id for item in items if item.session_id), None)
@@ -595,7 +612,10 @@ def _upsert_trace(conn: sqlite3.Connection, trace_id: str, items: list[Normalize
     service_name = next((item.service_name for item in items if item.service_name), None)
     failed_child = next((item for item in items if item.status == "failed"), None)
 
-    existing = conn.execute("select * from workflow_runs where trace_id = ?", (trace_id,)).fetchone()
+    existing = conn.execute(
+        "select * from workflow_runs where workspace_id = ? and trace_id = ?",
+        (ws, trace_id),
+    ).fetchone()
     if existing is not None and existing["source"] == "runtime":
         return  # the AgentMesh runtime owns this trace record
 
@@ -603,9 +623,6 @@ def _upsert_trace(conn: sqlite3.Connection, trace_id: str, items: list[Normalize
     previous = previous if isinstance(previous, dict) else {}
     root_kind = "root" if root is not None else None
     if root is None and previous.get("root_kind") != "root":
-        # The top-most local span may have a remote parent (W3C traceparent from another
-        # service) that is never ingested. Use it as a provisional root; an earlier local
-        # root or a true root replaces it when it arrives.
         local_root = _local_root(conn, items)
         if local_root is not None and local_root.span.start_time <= str(
             previous.get("root_start") or local_root.span.start_time
@@ -657,27 +674,23 @@ def _upsert_trace(conn: sqlite3.Connection, trace_id: str, items: list[Normalize
         output_json = output_json or existing["output_json"]
         if root is None:
             error_type, error_message = existing["error_type"], existing["error_message"]
-        # A root that arrives after its children renames the run, but only on ``workflow_runs`` and
-        # ``traces`` below. The name each span and cost record carries is left as it was: rewriting
-        # a whole trace's rows to correct a label is the one write here that is not an append, and
-        # readers that need the current name take it from the run (see ``cost_by_dimension``).
 
     now = datetime.now(UTC).isoformat()
     conn.execute(
         """
-        insert into workflows_catalog (workflow_id, workflow_name, created_at, updated_at, metadata_json)
-        values (?, ?, ?, ?, ?)
-        on conflict(workflow_id) do update set updated_at = excluded.updated_at
+        insert into workflows_catalog (workspace_id, workflow_id, workflow_name, created_at, updated_at, metadata_json)
+        values (?, ?, ?, ?, ?, ?)
+        on conflict(workspace_id, workflow_id) do update set updated_at = excluded.updated_at
         """,
-        (workflow_id, name, now, now, dumps_json({"source": source})),
+        (ws, workflow_id, name, now, now, dumps_json({"source": source})),
     )
     conn.execute(
         """
         insert into workflow_runs
-        (run_id, trace_id, workflow_id, workflow_name, status, started_at, ended_at, duration_ms, input_json, output_json,
+        (workspace_id, run_id, trace_id, workflow_id, workflow_name, status, started_at, ended_at, duration_ms, input_json, output_json,
          error_type, error_message, environment, is_demo, metadata_json, session_id, user_id, tags_json, source, service_name)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
-        on conflict(run_id) do update set
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        on conflict(workspace_id, run_id) do update set
           workflow_id = excluded.workflow_id,
           workflow_name = excluded.workflow_name,
           status = excluded.status,
@@ -689,6 +702,7 @@ def _upsert_trace(conn: sqlite3.Connection, trace_id: str, items: list[Normalize
           error_type = excluded.error_type,
           error_message = excluded.error_message,
           environment = excluded.environment,
+          is_demo = excluded.is_demo,
           metadata_json = excluded.metadata_json,
           session_id = excluded.session_id,
           user_id = excluded.user_id,
@@ -696,6 +710,7 @@ def _upsert_trace(conn: sqlite3.Connection, trace_id: str, items: list[Normalize
           service_name = coalesce(excluded.service_name, workflow_runs.service_name)
         """,
         (
+            ws,
             trace_id,
             trace_id,
             workflow_id,
@@ -709,6 +724,7 @@ def _upsert_trace(conn: sqlite3.Connection, trace_id: str, items: list[Normalize
             error_type,
             error_message,
             environment,
+            demo_flag,
             dumps_json(metadata),
             session_id,
             user_id,
@@ -720,10 +736,11 @@ def _upsert_trace(conn: sqlite3.Connection, trace_id: str, items: list[Normalize
     conn.execute(
         """
         insert or replace into traces
-        (trace_id, run_id, workflow_id, workflow_name, status, started_at, ended_at, duration_ms, environment, is_demo, metadata_json)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+        (workspace_id, trace_id, run_id, workflow_id, workflow_name, status, started_at, ended_at, duration_ms, environment, is_demo, metadata_json)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
+            ws,
             trace_id,
             trace_id,
             workflow_id,
@@ -733,19 +750,18 @@ def _upsert_trace(conn: sqlite3.Connection, trace_id: str, items: list[Normalize
             ended_at,
             duration,
             environment,
+            demo_flag,
             dumps_json(metadata),
         ),
     )
-    # A provisional name (from a child batch) replaced by the root span's name leaves its catalog
-    # entry behind with no runs pointing at it. ``list_workflows`` drops those when it reads, rather
-    # than ingest deleting one per rename.
     error_json = dumps_json({"type": error_type, "message": error_message}) if error_message else dumps_json(None)
     conn.execute(
         """
-        insert or replace into workflows (trace_id, name, status, started_at, ended_at, input_json, output_json, error_json)
-        values (?, ?, ?, ?, ?, ?, ?, ?)
+        insert or replace into workflows (workspace_id, trace_id, name, status, started_at, ended_at, input_json, output_json, error_json)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
+            ws,
             trace_id,
             name,
             status,
@@ -760,13 +776,18 @@ def _upsert_trace(conn: sqlite3.Connection, trace_id: str, items: list[Normalize
 
 def _local_root(conn: sqlite3.Connection, items: list[NormalizedSpan]) -> NormalizedSpan | None:
     """Earliest entry-point span (server/consumer, agent, or workflow) whose parent is unknown."""
+    ws = current_workspace_id()
     batch_ids = {item.span.span_id for item in items}
     candidates = [
         item
         for item in items
         if item.span.parent_span_id not in batch_ids
         and (item.span.kind in {"SERVER", "CONSUMER"} or item.category in {"agent", "workflow"})
-        and conn.execute("select 1 from spans where span_id = ?", (item.span.parent_span_id,)).fetchone() is None
+        and conn.execute(
+            "select 1 from spans where workspace_id = ? and span_id = ?",
+            (ws, item.span.parent_span_id),
+        ).fetchone()
+        is None
     ]
     return min(candidates, key=lambda item: item.span.start_time, default=None)
 
@@ -779,21 +800,23 @@ def _trace_name(root: NormalizedSpan) -> str:
     return root.span.name or root.service_name or "trace"
 
 
-def _write_span(conn: sqlite3.Connection, item: NormalizedSpan, workflow: JsonObject) -> None:
+def _write_span(conn: sqlite3.Connection, item: NormalizedSpan, workflow: JsonObject, *, demo_flag: int = 0) -> None:
     from agentmesh.observability import _agent_id
 
+    ws = current_workspace_id()
     span = item.span
     conn.execute(
         """
         insert or replace into spans
-        (span_id, trace_id, run_id, workflow_id, workflow_name, parent_span_id, agent_id, agent_name, task_id, task_name,
+        (workspace_id, span_id, trace_id, run_id, workflow_id, workflow_name, parent_span_id, agent_id, agent_name, task_id, task_name,
          event_type, status, started_at, ended_at, duration_ms, input_json, output_json, error_type, error_message,
          retry_count, provider, model, prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, total_tokens,
          estimated_cost, temperature, top_p, max_tokens, prompt_version, tool_name, memory_operation, rag_document_ids_json,
          environment, is_demo, metadata_json, name, span_kind, cache_write_tokens)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
+            ws,
             span.span_id,
             span.trace_id,
             span.trace_id,
@@ -829,6 +852,7 @@ def _write_span(conn: sqlite3.Connection, item: NormalizedSpan, workflow: JsonOb
             MEMORY_OPERATIONS.get(item.operation or "") if item.category == "memory" else None,
             dumps_json([_doc_id(doc) for doc in item.documents]),
             item.environment or workflow.get("environment") or "local",
+            demo_flag,
             dumps_json({**item.metadata, "category": item.category, "cost_status": item.cost_status}),
             span.name,
             span.kind,
@@ -896,14 +920,16 @@ def _write_events(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
                 {**base, "input": item.input, "output": item.output, "error": error},
             )
         )
+    ws = current_workspace_id()
     for suffix, event_type, payload in rows:
         conn.execute(
             """
             insert or replace into events
-            (event_id, trace_id, span_id, parent_span_id, timestamp, event_type, actor, payload_json)
-            values (?, ?, ?, ?, ?, ?, ?, ?)
+            (workspace_id, event_id, trace_id, span_id, parent_span_id, timestamp, event_type, actor, payload_json)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                ws,
                 f"evt_{span.span_id}_{suffix}",
                 span.trace_id,
                 span.span_id,
@@ -919,6 +945,7 @@ def _write_events(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
 def _write_model_call(conn: sqlite3.Connection, item: NormalizedSpan, workflow: JsonObject) -> None:
     from agentmesh.observability import _agent_id, _context_window
 
+    ws = current_workspace_id()
     span = item.span
     agent_id = _agent_id(item.agent_name) if item.agent_name else None
     provider = item.provider or "unknown"
@@ -934,14 +961,15 @@ def _write_model_call(conn: sqlite3.Connection, item: NormalizedSpan, workflow: 
     conn.execute(
         """
         insert or replace into model_calls
-        (model_call_id, trace_id, span_id, parent_span_id, agent_id, agent_name, task_id, task_name, provider, model,
+        (workspace_id, model_call_id, trace_id, span_id, parent_span_id, agent_id, agent_name, task_id, task_name, provider, model,
          endpoint_alias, status, started_at, ended_at, duration_ms, prompt_version, prompt_json, output_json,
          prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, total_tokens, estimated_cost,
          cost_status, cost_source, temperature, top_p, max_tokens, context_window, error_type, error_message,
          request_id, retry_count, metadata_json, cache_write_tokens)
-        values (?, ?, ?, ?, ?, ?, null, null, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, null, null, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
         """,
         (
+            ws,
             span.span_id,
             span.trace_id,
             span.span_id,
@@ -980,12 +1008,13 @@ def _write_model_call(conn: sqlite3.Connection, item: NormalizedSpan, workflow: 
     conn.execute(
         """
         insert or replace into cost_records
-        (cost_record_id, trace_id, workflow_id, workflow_name, agent_id, agent_name, provider, model, status,
+        (workspace_id, cost_record_id, trace_id, workflow_id, workflow_name, agent_id, agent_name, provider, model, status,
          prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, total_tokens, estimated_cost,
          cost_status, cost_source, latency_ms, timestamp, metadata_json, cache_write_tokens)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
+            ws,
             f"cost_{span.span_id}",
             span.trace_id,
             workflow["workflow_id"],
@@ -1014,17 +1043,19 @@ def _write_model_call(conn: sqlite3.Connection, item: NormalizedSpan, workflow: 
 def _write_tool_call(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
     from agentmesh.observability import _agent_id
 
+    ws = current_workspace_id()
     span = item.span
     conn.execute(
         """
         insert or replace into tool_calls
-        (tool_call_id, trace_id, span_id, parent_span_id, agent_id, agent_name, tool_name, tool_type, status,
+        (workspace_id, tool_call_id, trace_id, span_id, parent_span_id, agent_id, agent_name, tool_name, tool_type, status,
          started_at, ended_at, duration_ms, permission_level, approval_status, risk_level, retry_count, side_effect,
          input_json, output_json, stdout, stderr, error_type, error_message, sandbox_logs_json, mcp_metadata_json,
          side_effects_json, metadata_json)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 'not_required', ?, 0, 0, ?, ?, null, null, ?, ?, '[]', ?, '[]', ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 'not_required', ?, 0, 0, ?, ?, null, null, ?, ?, '[]', ?, '[]', ?)
         """,
         (
+            ws,
             span.span_id,
             span.trace_id,
             span.span_id,
@@ -1051,18 +1082,20 @@ def _write_tool_call(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
 def _write_retrieval(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
     from agentmesh.observability import _agent_id, _preview
 
+    ws = current_workspace_id()
     span = item.span
     documents = item.documents
     first = documents[0] if documents and isinstance(documents[0], dict) else {}
     conn.execute(
         """
         insert or replace into rag_retrievals
-        (retrieval_id, trace_id, span_id, agent_id, agent_name, query, embedding_model, vector_store,
+        (workspace_id, retrieval_id, trace_id, span_id, agent_id, agent_name, query, embedding_model, vector_store,
          retrieved_documents_json, chunk_ids_json, chunk_preview, scores_json, source_metadata_json, used_in_answer,
          citation_mapping_json, timestamp, metadata_json)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 1, '{}', ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 1, '{}', ?, ?)
         """,
         (
+            ws,
             span.span_id,
             span.trace_id,
             span.span_id,
@@ -1084,15 +1117,17 @@ def _write_retrieval(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
 def _write_memory_operation(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
     from agentmesh.observability import _agent_id, _preview
 
+    ws = current_workspace_id()
     span = item.span
     conn.execute(
         """
         insert or replace into memory_operations
-        (operation_id, trace_id, span_id, agent_id, agent_name, memory_type, operation, key, value_preview, value_json,
+        (workspace_id, operation_id, trace_id, span_id, agent_id, agent_name, memory_type, operation, key, value_preview, value_json,
          version, redacted, timestamp, metadata_json)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, ?, ?)
         """,
         (
+            ws,
             span.span_id,
             span.trace_id,
             span.span_id,
@@ -1112,13 +1147,14 @@ def _write_memory_operation(conn: sqlite3.Connection, item: NormalizedSpan) -> N
 def _upsert_agent(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
     from agentmesh.observability import _agent_id
 
+    ws = current_workspace_id()
     timestamp = item.span.end_time or item.span.start_time
     conn.execute(
         """
         insert into agents
-        (agent_id, agent_name, role, instructions, provider, model, status, current_task, created_at, updated_at, metadata_json)
-        values (?, ?, ?, null, ?, ?, ?, ?, ?, ?, ?)
-        on conflict(agent_id) do update set
+        (workspace_id, agent_id, agent_name, role, instructions, provider, model, status, current_task, created_at, updated_at, metadata_json)
+        values (?, ?, ?, ?, null, ?, ?, ?, ?, ?, ?, ?)
+        on conflict(workspace_id, agent_id) do update set
           role = coalesce(excluded.role, agents.role),
           provider = coalesce(excluded.provider, agents.provider),
           model = coalesce(excluded.model, agents.model),
@@ -1127,6 +1163,7 @@ def _upsert_agent(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
           updated_at = case when excluded.updated_at > agents.updated_at then excluded.updated_at else agents.updated_at end
         """,
         (
+            ws,
             _agent_id(str(item.agent_name)),
             item.agent_name,
             item.agent_description,
@@ -1168,6 +1205,7 @@ def _write_evaluations(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
 
 
 POLICY_DECISION_EVENT = "agentmesh.policy.decision"
+POLICY_DECISION_EVENTS = {"faultline.policy.decision", POLICY_DECISION_EVENT}
 
 
 def _write_policy_decisions(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
@@ -1175,31 +1213,32 @@ def _write_policy_decisions(conn: sqlite3.Connection, item: NormalizedSpan) -> N
     from agentmesh.policy_store import save_decision
 
     for position, event in enumerate(item.span.events):
-        if event.get("name") != POLICY_DECISION_EVENT:
+        if event.get("name") not in POLICY_DECISION_EVENTS:
             continue
         attrs = event.get("attributes") or {}
-        details = attrs.get("agentmesh.policy.details")
+        details = attrs.get("faultline.policy.details") if "faultline.policy.details" in attrs else attrs.get("agentmesh.policy.details")
         if isinstance(details, str):
             try:
                 details = json.loads(details)
             except ValueError:
                 details = {"raw": details}
+        enforced_val = attrs.get("faultline.policy.enforced") if "faultline.policy.enforced" in attrs else attrs.get("agentmesh.policy.enforced")
         save_decision(
             conn,
             {
                 "decision_id": f"decision_{item.span.span_id}_{position}",
                 "trace_id": item.span.trace_id,
                 "span_id": item.span.span_id,
-                "policy_id": _str(attrs.get("agentmesh.policy.id")),
-                "policy_name": _str(attrs.get("agentmesh.policy.name")),
-                "rule": _str(attrs.get("agentmesh.policy.rule")) or "unknown",
-                "action": _str(attrs.get("agentmesh.policy.action")) or "deny",
-                "enforced": attrs.get("agentmesh.policy.enforced") not in (False, "false", 0),
-                "kind": _str(attrs.get("agentmesh.policy.kind")),
-                "target": _str(attrs.get("agentmesh.policy.target")),
-                "agent": _str(attrs.get("agentmesh.policy.agent")) or item.agent_name,
+                "policy_id": _str(_first(attrs, "faultline.policy.id", "agentmesh.policy.id")),
+                "policy_name": _str(_first(attrs, "faultline.policy.name", "agentmesh.policy.name")),
+                "rule": _str(_first(attrs, "faultline.policy.rule", "agentmesh.policy.rule")) or "unknown",
+                "action": _str(_first(attrs, "faultline.policy.action", "agentmesh.policy.action")) or "deny",
+                "enforced": enforced_val not in (False, "false", 0),
+                "kind": _str(_first(attrs, "faultline.policy.kind", "agentmesh.policy.kind")),
+                "target": _str(_first(attrs, "faultline.policy.target", "agentmesh.policy.target")),
+                "agent": _str(_first(attrs, "faultline.policy.agent", "agentmesh.policy.agent")) or item.agent_name,
                 "service": item.service_name,
-                "reason": _str(attrs.get("agentmesh.policy.reason")),
+                "reason": _str(_first(attrs, "faultline.policy.reason", "agentmesh.policy.reason")),
                 "details": details if isinstance(details, dict) else {},
                 "created_at": event.get("time") or item.span.start_time,
             },
@@ -1217,7 +1256,10 @@ def _inherited_agent(conn: sqlite3.Connection, item: NormalizedSpan, index: dict
                 return parent.agent_name
             parent_id = parent.span.parent_span_id
             continue
-        row = conn.execute("select agent_name, parent_span_id from spans where span_id = ?", (parent_id,)).fetchone()
+        row = conn.execute(
+            "select agent_name, parent_span_id from spans where workspace_id = ? and span_id = ?",
+            (current_workspace_id(), parent_id),
+        ).fetchone()
         if row is None:
             return None
         if row["agent_name"]:
@@ -1232,14 +1274,11 @@ def _inherited_agent(conn: sqlite3.Connection, item: NormalizedSpan, index: dict
 
 
 def content_capture_enabled() -> bool:
-    return os.getenv("AGENTMESH_CAPTURE_CONTENT", "true").strip().lower() not in {"0", "false", "no", "off"}
+    return env_flag("FAULTLINE_CAPTURE_CONTENT", "AGENTMESH_CAPTURE_CONTENT", True)
 
 
 def max_content_chars() -> int:
-    try:
-        return max(int(os.getenv("AGENTMESH_MAX_CONTENT_CHARS", "100000")), 256)
-    except ValueError:
-        return 100_000
+    return max(env_int("FAULTLINE_MAX_CONTENT_CHARS", "AGENTMESH_MAX_CONTENT_CHARS", 100_000), 256)
 
 
 def duration_ms(start: str | None, end: str | None) -> float | None:

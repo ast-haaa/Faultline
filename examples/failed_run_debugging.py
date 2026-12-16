@@ -1,9 +1,9 @@
 import asyncio
 import os
 
-from agentmesh import (
+from faultline import (
     Agent,
-    AgentMeshError,
+    FaultlineError,
     MockModelProvider,
     PermissionLevel,
     RetryPolicy,
@@ -14,17 +14,18 @@ from agentmesh import (
     Workflow,
     tool,
 )
-from agentmesh.debug import FailedRunDiagnosis
-from agentmesh.errors import ErrorKind
+from faultline.debug import FailedRunDiagnosis
+from faultline.errors import ErrorKind
+from faultline.settings import default_db_path
 
 
 @tool("unstable_tool", "Always fail so retry and diagnosis paths are visible")
 def unstable_tool(arguments, context):
-    raise AgentMeshError("Intentional tool failure for debugging example", ErrorKind.TOOL, {"arguments": arguments}, retryable=True)
+    raise FaultlineError("Intentional tool failure for debugging example", ErrorKind.TOOL, {"arguments": arguments}, retryable=True)
 
 
 async def main() -> None:
-    store = SQLiteStore(os.getenv("AGENTMESH_DB", ".agentmesh/agentmesh.db"))
+    store = SQLiteStore(os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path())
     agent = Agent(
         "debugger",
         "Debugging agent",
@@ -47,7 +48,7 @@ async def main() -> None:
     trace_id = ""
     try:
         await workflow.run({"environment": "local"})
-    except AgentMeshError as exc:
+    except FaultlineError as exc:
         trace_id = str(exc.details.get("trace_id", ""))
         print(f"failed=true kind={exc.kind.value}")
     if not trace_id:

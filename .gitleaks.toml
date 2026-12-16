@@ -1,4 +1,4 @@
-title = "AgentMesh secret scanning allowlist"
+title = "Faultline secret scanning allowlist"
 
 [allowlist]
 description = "Intentional fake secrets used to test redaction behavior. These are not valid credentials."

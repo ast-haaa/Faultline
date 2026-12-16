@@ -1,12 +1,12 @@
-import { ArrowUpRight, Bot, ChevronRight, Filter, Search, Sparkles } from 'lucide-react'
+import { Activity, AlertTriangle, ArrowUpRight, Bot, CheckCircle2, ChevronRight, Coins, Wrench } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Badge, StatusDot } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { Card, EmptyState, KeyValue, Meter, PageHeader } from '../components/ui/Card'
+import { Card, EmptyState, KeyValue, PageHeader } from '../components/ui/Card'
 import { DataTable } from '../components/ui/DataTable'
 import { SearchInput } from '../components/ui/Field'
 import { Drawer } from '../components/ui/Overlay'
-import { StatStrip } from '../components/ui/Stat'
+import { StatCard, StatStrip } from '../components/ui/Stat'
 import { Segmented } from '../components/ui/Tabs'
 import { cn } from '../lib/utils'
 import type { AgentSummary, ModelCallRecord, ToolCallRecord, TraceSummary } from '../types'
@@ -31,7 +31,6 @@ export function AgentsPage({
   const [filter, setFilter] = useState<AgentFilter>('all')
   const [selected, setSelected] = useState<AgentSummary | null>(null)
 
-  // Overall metrics across all agents
   const totals = useMemo(() => {
     let calls = 0
     let cost = 0
@@ -56,7 +55,6 @@ export function AgentsPage({
     return { calls, cost, healthyCount, unhealthyCount, avgSuccess }
   }, [agents])
 
-  // Filtered rows
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase()
     return agents.filter((agent) => {
@@ -72,7 +70,6 @@ export function AgentsPage({
     })
   }, [agents, query, filter])
 
-  // Data for the selected agent inspection drawer
   const agentTraces = useMemo(() => {
     if (!selected)
       return []
@@ -97,12 +94,12 @@ export function AgentsPage({
   }, [selected, toolCalls])
 
   return (
-    <>
+    <div className="flex flex-col gap-6 animate-fade-in">
       <PageHeader
         title="Agents"
-        description={`${agents.length} monitored ${agents.length === 1 ? 'agent' : 'agents'} across recorded traces. Click any agent row to inspect executions, models, and tools.`}
+        description={`${agents.length} monitored ${agents.length === 1 ? 'agent' : 'agents'} across recorded execution traces. Select any agent to inspect runs, models, and tools.`}
         actions={(
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Segmented
               size="sm"
               value={filter}
@@ -110,14 +107,11 @@ export function AgentsPage({
               options={[
                 { value: 'all', label: `All (${agents.length})` },
                 { value: 'healthy', label: `Healthy (${totals.healthyCount})` },
-                {
-                  value: 'unhealthy',
-                  label: `Degraded (${totals.unhealthyCount})`,
-                },
+                { value: 'unhealthy', label: `Degraded (${totals.unhealthyCount})` },
               ]}
             />
             <SearchInput
-              className="w-56"
+              className="w-64"
               value={query}
               onChange={setQuery}
               placeholder="Search agents, models, roles..."
@@ -126,202 +120,194 @@ export function AgentsPage({
         )}
       />
 
-      {/* Summary metrics strip */}
-      <div className="mb-4">
-        <StatStrip
-          items={[
-            { label: 'Agents', value: formatNumber(agents.length) },
-            { label: 'Total calls', value: formatNumber(totals.calls) },
-            {
-              label: 'Avg success',
-              value: formatPercent(totals.avgSuccess),
-              tone: totals.avgSuccess < 0.9 ? 'warning' : undefined,
-            },
-            {
-              label: 'Spend',
-              value: totals.cost ? formatMoney(totals.cost) : '-',
-            },
-            {
-              label: 'Needs attention',
-              value: formatNumber(totals.unhealthyCount),
-              tone: totals.unhealthyCount > 0 ? 'danger' : undefined,
-            },
-          ]}
+      {/* Individual Spacious KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <StatCard label="Registered Agents" icon={<Bot />} value={formatNumber(agents.length)} sub={`${totals.healthyCount} healthy`} />
+        <StatCard label="Model Calls" icon={<Activity />} value={formatNumber(totals.calls)} sub="Across active agents" />
+        <StatCard
+          label="Avg Success Rate"
+          icon={<CheckCircle2 />}
+          value={agents.length ? formatPercent(totals.avgSuccess) : '-'}
+          tone={agents.length && totals.avgSuccess < 0.9 ? 'warning' : 'neutral'}
+          sub="Mean completion reliability"
+        />
+        <StatCard label="Cumulative Spend" icon={<Coins />} value={totals.cost ? formatMoney(totals.cost) : '-'} sub="Estimated token cost" />
+        <StatCard
+          label="Needs Attention"
+          icon={<AlertTriangle />}
+          value={formatNumber(totals.unhealthyCount)}
+          tone={totals.unhealthyCount > 0 ? 'danger' : 'neutral'}
+          sub="Success < 85% or failed"
         />
       </div>
 
-      {agents.length === 0
-        ? (
-            <Card>
+      {agents.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<Bot />}
+            title="No agents monitored yet"
+            detail="Agents register automatically once spans carry gen_ai.agent.name or a Faultline SDK agent context."
+          />
+        </Card>
+      ) : (
+        <Card flush title="Agent Directory">
+          <DataTable
+            rows={filtered}
+            rowKey={agent => agent.agent_id}
+            minWidth={900}
+            onRow={agent => setSelected(agent)}
+            selectedRow={agent => selected?.agent_id === agent.agent_id}
+            rowClassName={agent =>
+              cn(
+                (agent.success_rate < 0.7 || agent.status === 'failed') && 'shadow-[inset_3px_0_0_var(--danger)] bg-danger-soft/5',
+              )}
+            empty={(
               <EmptyState
-                icon={<Bot />}
-                title="No agents monitored yet"
-                detail="Agents appear automatically once traces include agent spans (such as gen_ai.agent.name or the Faultline SDK's agent context)."
+                title="No matching agents"
+                detail="Try clearing your search query or switching health filters."
+                action={query || filter !== 'all' ? <Button size="sm" variant="secondary" onClick={() => { setQuery(''); setFilter('all') }}>Clear filters</Button> : undefined}
               />
-            </Card>
-          )
-        : (
-            <Card flush>
-              <DataTable
-                rows={filtered}
-                rowKey={agent => agent.agent_id}
-                minWidth={880}
-                onRow={agent => setSelected(agent)}
-                selectedRow={agent => selected?.agent_id === agent.agent_id}
-                rowClassName={agent =>
-                  cn(
-                    'cursor-pointer transition-colors hover:bg-surface-2/50',
-                    (agent.success_rate < 0.7 || agent.status === 'failed') && 'shadow-[inset_2px_0_0_var(--danger)]',
-                  )}
-                empty={(
-                  <EmptyState
-                    title="No matching agents"
-                    detail="Try clearing your search query or switching filters."
-                    action={query || filter !== 'all' ? <Button size="sm" variant="ghost" onClick={() => { setQuery(''); setFilter('all') }}>Clear filters</Button> : undefined}
-                  />
-                )}
-                columns={[
-                  {
-                    label: 'Agent',
-                    sortValue: row => row.agent_name,
-                    render: row => (
-                      <div className="flex items-center gap-3 py-0.5">
-                        <span className="grid size-7 shrink-0 place-items-center rounded border border-line bg-surface-2 text-fg-muted">
-                          <Bot className="size-3.5" />
+            )}
+            columns={[
+              {
+                label: 'Agent',
+                sortValue: row => row.agent_name,
+                render: row => (
+                  <div className="flex items-center gap-3 py-0.5">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-line bg-surface-2 text-fg-muted">
+                      <Bot className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-[14px] font-medium text-fg">
+                          {row.agent_name}
                         </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="truncate text-[13px] font-medium text-fg">
-                              {row.agent_name}
-                            </span>
-                            <StatusDot status={row.status} pulse={row.status === 'running'} />
-                          </div>
-                          <div className="truncate text-[11px] text-fg-subtle">
-                            {row.role || 'No role defined'}
-                          </div>
-                        </div>
+                        <StatusDot status={row.status} pulse={row.status === 'running'} />
                       </div>
-                    ),
-                  },
-                  {
-                    label: 'Model / Provider',
-                    sortValue: row => row.model ?? row.provider ?? '',
-                    render: row => (
-                      <span className="truncate font-mono text-xs text-fg-muted" title={row.model ?? row.provider ?? ''}>
-                        {row.model ?? row.provider ?? '-'}
+                      <div className="mt-0.5 truncate text-[12.5px] text-fg-subtle">
+                        {row.role || 'Autonomous worker'}
+                      </div>
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                label: 'Model / Provider',
+                sortValue: row => row.model ?? row.provider ?? '',
+                render: row => (
+                  <span className="truncate font-mono text-[13px] text-fg-muted" title={row.model ?? row.provider ?? ''}>
+                    {row.model ?? row.provider ?? '-'}
+                  </span>
+                ),
+              },
+              {
+                label: 'Calls',
+                align: 'right',
+                sortValue: row => row.model_calls,
+                render: row => (
+                  <div className="tabular text-right">
+                    <span className="font-mono text-[13.5px] font-medium text-fg">{formatNumber(row.model_calls)}</span>
+                    {row.total_tokens > 0 && (
+                      <span className="ml-1.5 text-[12px] text-fg-subtle" title={`${formatNumber(row.total_tokens)} tokens`}>
+                        ({formatCompact(row.total_tokens)})
                       </span>
-                    ),
-                  },
-                  {
-                    label: 'Calls',
-                    align: 'right',
-                    sortValue: row => row.model_calls,
-                    render: row => (
-                      <div className="tabular text-right">
-                        <span className="font-medium text-fg">{formatNumber(row.model_calls)}</span>
-                        {row.total_tokens > 0 && (
-                          <span className="ml-1 text-[11px] text-fg-subtle" title={`${formatNumber(row.total_tokens)} tokens`}>
-                            ({formatCompact(row.total_tokens)})
-                          </span>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                label: 'Success Rate',
+                align: 'right',
+                sortValue: row => row.success_rate,
+                render: (row) => {
+                  const rate = row.success_rate
+                  const tone = rate < 0.7 ? 'danger' : rate < 0.9 ? 'warning' : 'healthy'
+                  return (
+                    <div className="inline-flex items-center justify-end gap-3">
+                      <span
+                        className={cn(
+                          'tabular font-mono text-[13px] font-semibold',
+                          tone === 'danger' && 'text-danger-text',
+                          tone === 'warning' && 'text-warning-text',
+                          tone === 'healthy' && 'text-fg',
                         )}
+                      >
+                        {formatPercent(rate)}
+                      </span>
+                      <div className="h-2 w-16 overflow-hidden rounded-full bg-surface-3">
+                        <div
+                          className={cn(
+                            'h-full rounded-full transition-all duration-300',
+                            tone === 'danger' ? 'bg-danger' : tone === 'warning' ? 'bg-warning' : 'bg-fg',
+                          )}
+                          style={{ width: `${Math.max(rate * 100, 3)}%` }}
+                        />
                       </div>
-                    ),
-                  },
-                  {
-                    label: 'Success rate',
-                    align: 'right',
-                    sortValue: row => row.success_rate,
-                    render: row => {
-                      const rate = row.success_rate
-                      const tone = rate < 0.7 ? 'danger' : rate < 0.9 ? 'warning' : 'healthy'
-                      return (
-                        <div className="inline-flex items-center justify-end gap-2.5">
-                          <span
-                            className={cn(
-                              'tabular font-medium text-xs',
-                              tone === 'danger' && 'text-danger-text',
-                              tone === 'warning' && 'text-warning-text',
-                              tone === 'healthy' && 'text-fg',
-                            )}
-                          >
-                            {formatPercent(rate)}
-                          </span>
-                          <div className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-3">
-                            <div
-                              className={cn(
-                                'h-full rounded-full transition-all duration-300',
-                                tone === 'danger' ? 'bg-danger' : tone === 'warning' ? 'bg-warning' : 'bg-fg',
-                              )}
-                              style={{ width: `${Math.max(rate * 100, 2)}%` }}
-                            />
-                          </div>
-                        </div>
-                      )
-                    },
-                  },
-                  {
-                    label: 'Avg latency',
-                    align: 'right',
-                    sortValue: row => row.avg_latency_ms,
-                    render: row => <span className="tabular text-fg-muted text-xs">{formatMs(row.avg_latency_ms)}</span>,
-                  },
-                  {
-                    label: 'Cost',
-                    align: 'right',
-                    sortValue: row => numeric(row.total_cost),
-                    render: row => (
-                      <span className="tabular font-medium text-fg text-xs">
-                        {numeric(row.total_cost) ? formatMoney(row.total_cost) : '-'}
-                      </span>
-                    ),
-                  },
-                  {
-                    label: 'Tools',
-                    align: 'right',
-                    sortValue: row => row.tools_available,
-                    render: row => (
-                      <span className="tabular text-xs text-fg-subtle">
-                        {row.tools_available} available
-                      </span>
-                    ),
-                  },
-                  {
-                    label: '',
-                    width: '36px',
-                    align: 'right',
-                    render: () => (
-                      <ChevronRight className="size-4 text-fg-subtle opacity-40 transition-opacity group-hover:opacity-100" />
-                    ),
-                  },
-                ]}
-              />
-            </Card>
-          )}
+                    </div>
+                  )
+                },
+              },
+              {
+                label: 'Avg Latency',
+                align: 'right',
+                sortValue: row => row.avg_latency_ms,
+                render: row => <span className="tabular font-mono text-[13.5px] text-fg-muted">{formatMs(row.avg_latency_ms)}</span>,
+              },
+              {
+                label: 'Cost',
+                align: 'right',
+                sortValue: row => numeric(row.total_cost),
+                render: row => (
+                  <span className="tabular font-mono text-[13.5px] font-medium text-fg">
+                    {numeric(row.total_cost) ? formatMoney(row.total_cost) : '-'}
+                  </span>
+                ),
+              },
+              {
+                label: 'Tools',
+                align: 'right',
+                sortValue: row => row.tools_available,
+                render: row => (
+                  <span className="inline-flex items-center gap-1 text-[13px] text-fg-subtle">
+                    <Wrench className="size-3.5" />
+                    <span className="tabular font-mono">{row.tools_available}</span>
+                  </span>
+                ),
+              },
+              {
+                label: '',
+                width: '40px',
+                align: 'right',
+                render: () => (
+                  <ChevronRight className="size-4 text-fg-subtle opacity-40 transition-opacity group-hover:opacity-100" />
+                ),
+              },
+            ]}
+          />
+        </Card>
+      )}
 
-      {/* Inspection Drawer */}
+      {/* Agent Inspection Drawer */}
       <Drawer
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
         title={selected?.agent_name ?? 'Agent details'}
-        description={selected?.role ?? 'Agent execution and trajectory inspection'}
+        description={selected?.role ?? 'Execution profile, models, toolset, and recent traces'}
         width="max-w-2xl"
       >
         {selected && (
-          <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-6">
             <StatStrip
               items={[
-                { label: 'LLM calls', value: formatNumber(selected.model_calls) },
+                { label: 'LLM Calls', value: formatNumber(selected.model_calls) },
                 { label: 'Tokens', value: formatCompact(selected.total_tokens) },
-                {
-                  label: 'Cost',
-                  value: numeric(selected.total_cost) ? formatMoney(selected.total_cost) : '-',
-                },
+                { label: 'Spend', value: numeric(selected.total_cost) ? formatMoney(selected.total_cost) : '-' },
                 {
                   label: 'Success',
                   value: formatPercent(selected.success_rate),
                   tone: selected.success_rate < 0.9 ? 'warning' : undefined,
                 },
-                { label: 'Avg latency', value: formatMs(selected.avg_latency_ms) },
+                { label: 'Avg Latency', value: formatMs(selected.avg_latency_ms) },
               ]}
             />
 
@@ -330,20 +316,20 @@ export function AgentsPage({
                 [
                   'Status',
                   (
-                    <span className="inline-flex items-center gap-1.5 font-medium">
+                    <span className="inline-flex items-center gap-2 font-medium">
                       <StatusDot status={selected.status} pulse={selected.status === 'running'} />
-                      {selected.status}
+                      <span>{selected.status}</span>
                     </span>
                   ),
                 ],
                 ['Provider', selected.provider ?? '-'],
                 [
-                  'Models used',
+                  'Models Used',
                   agentModels.length > 0
                     ? (
-                        <span className="flex flex-wrap gap-1">
+                        <span className="flex flex-wrap gap-1.5">
                           {agentModels.map(model => (
-                            <Badge key={model} outline className="font-mono text-[11px]">
+                            <Badge key={model} outline className="font-mono">
                               {model}
                             </Badge>
                           ))}
@@ -352,12 +338,12 @@ export function AgentsPage({
                     : (selected.model ?? '-'),
                 ],
                 [
-                  'Tools used',
+                  'Tools Invoked',
                   agentTools.length > 0
                     ? (
-                        <span className="flex flex-wrap gap-1">
+                        <span className="flex flex-wrap gap-1.5">
                           {agentTools.map(tool => (
-                            <Badge key={tool} outline className="font-mono text-[11px]">
+                            <Badge key={tool} outline className="font-mono">
                               {tool}
                             </Badge>
                           ))}
@@ -366,19 +352,17 @@ export function AgentsPage({
                     : `${selected.tools_available} configured`,
                 ],
                 [
-                  'Memory access',
-                  selected.memory_permissions.length > 0
-                    ? selected.memory_permissions.join(', ')
-                    : 'None',
+                  'Memory Permissions',
+                  selected.memory_permissions.length > 0 ? selected.memory_permissions.join(', ') : 'None recorded',
                 ],
-                ['Current task', selected.current_task || 'Idle'],
+                ['Current Task', selected.current_task || 'Idle'],
               ]}
             />
 
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-[13px] font-semibold text-fg">Recent execution traces</h3>
-                <span className="text-xs text-fg-subtle">{agentTraces.length} recorded</span>
+              <div className="mb-2.5 flex items-center justify-between">
+                <h3 className="text-[15px] font-semibold text-fg">Recent Execution Traces</h3>
+                <span className="text-[12.5px] text-fg-subtle">{agentTraces.length} recorded</span>
               </div>
               <Card flush>
                 <DataTable
@@ -389,14 +373,14 @@ export function AgentsPage({
                     setSelected(null)
                     onTrace(row.trace_id)
                   }}
-                  empty={<EmptyState title="No traces in the current time window" />}
+                  empty={<EmptyState title="No traces in the current window" />}
                   columns={[
                     {
                       label: 'Trace / Workflow',
                       render: row => (
-                        <span className="flex items-center gap-2">
+                        <span className="flex items-center gap-2.5">
                           <StatusDot status={row.status} />
-                          <span className="font-medium text-fg text-xs">
+                          <span className="text-[13.5px] font-medium text-fg">
                             {row.workflow_name ?? row.name ?? row.trace_id}
                           </span>
                         </span>
@@ -405,16 +389,12 @@ export function AgentsPage({
                     {
                       label: 'Duration',
                       align: 'right',
-                      render: row => <span className="tabular text-xs text-fg-muted">{formatMs(row.duration_ms)}</span>,
+                      render: row => <span className="tabular font-mono text-[13px] text-fg-muted">{formatMs(row.duration_ms)}</span>,
                     },
                     {
                       label: 'Started',
                       align: 'right',
-                      render: row => (
-                        <span className="text-xs text-fg-subtle">
-                          {formatRelative(row.started_at)}
-                        </span>
-                      ),
+                      render: row => <span className="text-[12.5px] text-fg-subtle">{formatRelative(row.started_at)}</span>,
                     },
                   ]}
                 />
@@ -424,6 +404,7 @@ export function AgentsPage({
             {agentTraces[0] && (
               <Button
                 className="self-start"
+                variant="primary"
                 icon={<ArrowUpRight />}
                 onClick={() => {
                   const id = agentTraces[0].trace_id
@@ -437,6 +418,6 @@ export function AgentsPage({
           </div>
         )}
       </Drawer>
-    </>
+    </div>
   )
 }

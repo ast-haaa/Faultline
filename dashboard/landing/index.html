@@ -1,0 +1,1746 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Faultline — Trace AI agent executions, isolate failures, and replay workflows without repeated API calls." />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23000000' stroke='%23333333' stroke-width='1.2'/%3E%3Cpath d='M5 6 L16 6 L12 17 L18 17 L11 26 L5 26 Z' fill='%23FFFFFF' fill-opacity='0.95'/%3E%3Cpath d='M18 6 L27 6 L27 26 L15 26 L21 16 L15 16 Z' fill='%23FFFFFF' fill-opacity='0.4'/%3E%3Cpath d='M16 4 L12 16.5 L18 16.5 L11 28' stroke='%23000000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<title>Faultline — Debug beyond the surface</title>
+<style id="faultline-landing-styles">
+  :root {
+    --fl-bg: #000000;
+    --fl-surface: #07080C;
+    --fl-card: #0B0C10;
+    --fl-card-hover: #111319;
+    --fl-border: rgba(255, 255, 255, 0.08);
+    --fl-border-bright: rgba(255, 255, 255, 0.22);
+    --fl-text: #FFFFFF;
+    --fl-text-med: #A1A1AA;
+    --fl-text-muted: #71717A;
+    --fl-emerald: #00F59B;
+    --fl-coral: #FF4D6D;
+    --fl-lavender: #B497CF;
+    --fl-sans: "Inter", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --fl-mono: "JetBrains Mono", "SF Mono", Consolas, "Liberation Mono", Menlo, monospace;
+    --fl-max: 1280px;
+  }
+
+  .fl-landing-root *,
+  .fl-landing-root *::before,
+  .fl-landing-root *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html {
+    font-size: 16px;
+  }
+
+  html,
+  body {
+    background-color: var(--fl-bg);
+    color: var(--fl-text);
+    font-family: var(--fl-sans);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  .fl-landing-root {
+    position: relative;
+    min-height: 100vh;
+    background-color: var(--fl-bg);
+    color: var(--fl-text);
+    font-family: var(--fl-sans);
+    overflow-x: hidden;
+  }
+
+  .fl-landing-root :focus-visible {
+    outline: 1.5px solid rgba(255, 255, 255, 0.45);
+    outline-offset: 2px;
+  }
+
+  /* Ambient Full-Page Galaxy Background Canvas */
+  #fl-galaxy-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .fl-page-wrap {
+    position: relative;
+    z-index: 10;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .fl-container {
+    width: 100%;
+    max-width: var(--fl-max);
+    margin: 0 auto;
+    padding-inline: 2.5rem;
+  }
+
+  /* 1. Navigation */
+  .fl-nav {
+    width: 100%;
+    padding: 1.5rem 0;
+    position: relative;
+    z-index: 40;
+  }
+
+  .fl-nav-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+  }
+
+  .fl-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    text-decoration: none;
+    color: #FFFFFF;
+    user-select: none;
+    transition: opacity 0.15s ease;
+  }
+
+  .fl-brand:hover {
+    opacity: 0.85;
+  }
+
+  .fl-brand-name {
+    font-size: 0.88rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #FFFFFF;
+  }
+
+  .fl-nav-links {
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+  }
+
+  .fl-nav-link {
+    color: #A1A1AA;
+    text-decoration: none;
+    font-size: 0.85rem;
+    font-weight: 500;
+    transition: color 0.15s ease;
+  }
+
+  .fl-nav-link:hover {
+    color: #FFFFFF;
+  }
+
+  .fl-nav-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.48rem 1rem;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.05);
+    color: #FFFFFF;
+    text-decoration: none;
+    font-size: 0.82rem;
+    font-weight: 500;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .fl-nav-cta:hover {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+
+  .fl-nav-toggle {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: transparent;
+    color: #A1A1AA;
+    cursor: pointer;
+  }
+
+  .fl-mobile-drawer {
+    display: none;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin: 0.75rem 1.5rem 0;
+    padding: 1rem;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(9, 10, 13, 0.96);
+  }
+
+  .fl-mobile-drawer.is-open {
+    display: flex;
+  }
+
+  /* 2. Hero Section */
+  .fl-hero {
+    padding: 1.75rem 0 3.25rem;
+  }
+
+  .fl-hero-grid {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    align-items: center;
+    gap: 3.5rem;
+  }
+
+  .fl-hero-left {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .fl-hero-title {
+    font-size: clamp(2.75rem, 4.8vw, 4.5rem);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.06;
+    color: #FFFFFF;
+    margin-bottom: 1.35rem;
+  }
+
+  .fl-hero-desc {
+    font-size: 1.04rem;
+    color: #A1A1AA;
+    line-height: 1.65;
+    max-width: 500px;
+    margin-bottom: 2rem;
+  }
+
+  .fl-hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .fl-btn-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    padding: 0.76rem 1.75rem;
+    border-radius: 999px;
+    background: #FFFFFF;
+    color: #000000;
+    font-size: 0.88rem;
+    font-weight: 700;
+    text-decoration: none;
+    transition: background-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .fl-btn-pill:hover {
+    background: #E4E4E7;
+    transform: translateY(-2px);
+    box-shadow: 0 0 25px rgba(255, 255, 255, 0.42);
+  }
+
+  .fl-btn-outline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    padding: 0.76rem 1.75rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--fl-border-bright);
+    color: #FFFFFF;
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 0.2s ease, transform 0.2s ease;
+  }
+
+  .fl-btn-outline:hover {
+    background: rgba(255, 255, 255, 0.12);
+    transform: translateY(-2px);
+  }
+
+  .fl-hero-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .fl-sphere-stage {
+    position: relative;
+    width: 460px;
+    height: 460px;
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .fl-sphere-stage::before {
+    content: "";
+    position: absolute;
+    width: 400px;
+    height: 400px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.08) 0%, rgba(180, 151, 207, 0.10) 40%, rgba(0, 245, 155, 0.03) 65%, transparent 75%);
+    filter: blur(34px);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .fl-sphere-canvas {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+
+  .fl-sphere-canvas:active {
+    cursor: grabbing;
+  }
+
+  /* 3. Dynamic Code Demonstration (Immediately After Hero) */
+  .fl-demo-section {
+    scroll-margin-top: 24px;
+    padding: 3rem 0 3.5rem;
+  }
+
+  .fl-section-title {
+    font-size: clamp(1.9rem, 3.2vw, 2.5rem);
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    line-height: 1.12;
+    color: #FFFFFF;
+  }
+
+  .fl-section-subtitle {
+    margin-top: 0.55rem;
+    font-size: 0.98rem;
+    color: #94A3B8;
+  }
+
+  .fl-tab-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin: 1.5rem 0 1.25rem;
+  }
+
+  .fl-step-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.48rem 0.95rem;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.04);
+    color: #71717A;
+    font-family: var(--fl-mono);
+    font-size: 0.78rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .fl-step-pill:hover {
+    color: #FFFFFF;
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+
+  .fl-step-pill.is-active {
+    background: #FFFFFF;
+    color: #000000;
+    border-color: #FFFFFF;
+    font-weight: 600;
+    box-shadow: 0 0 22px rgba(255, 255, 255, 0.28);
+  }
+
+  .fl-play-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.48rem 0.95rem;
+    border-radius: 8px;
+    font-family: var(--fl-mono);
+    font-size: 0.78rem;
+    cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.04);
+    color: #D4D4D8;
+    transition: all 0.15s ease;
+  }
+
+  .fl-play-pill.is-playing {
+    border-color: rgba(0, 245, 155, 0.35);
+    background: rgba(0, 245, 155, 0.10);
+    color: var(--fl-emerald);
+  }
+
+  .fl-inspector-frame {
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(7, 8, 12, 0.95);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.85);
+    overflow: hidden;
+  }
+
+  .fl-chrome {
+    height: 44px;
+    padding: 0 1.25rem;
+    background: #0C0E13;
+    border-bottom: 1px solid var(--fl-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .fl-mac-dots {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+  }
+
+  .fl-mac-dots span {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .fl-chrome-title {
+    font-family: var(--fl-mono);
+    font-size: 0.75rem;
+    color: #E4E4E7;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .fl-chrome-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-family: var(--fl-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.06em;
+    color: #94A3B8;
+    flex-shrink: 0;
+  }
+
+  .fl-status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--fl-emerald);
+  }
+
+  .fl-status-dot.is-coral { background: var(--fl-coral); }
+  .fl-status-dot.is-lavender { background: var(--fl-lavender); }
+
+  .fl-progress-track {
+    width: 100%;
+    height: 2px;
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  .fl-progress-fill {
+    height: 100%;
+    width: 25%;
+    background: linear-gradient(90deg, var(--fl-emerald), var(--fl-lavender));
+    transition: width 0.3s ease;
+  }
+
+  .fl-panes-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.25rem;
+    padding: 1.25rem;
+  }
+
+  .fl-code-pane {
+    position: relative;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    background: #030406;
+    padding: 1.25rem;
+    min-height: 280px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .fl-pane-rail {
+    position: absolute;
+    left: 0;
+    top: 1rem;
+    bottom: 1rem;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--fl-emerald);
+  }
+
+  .fl-pane-rail.is-coral { background: var(--fl-coral); }
+  .fl-pane-rail.is-lavender { background: var(--fl-lavender); }
+
+  .fl-code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    font-family: var(--fl-mono);
+    font-size: 0.74rem;
+    margin-bottom: 1.15rem;
+    padding-left: 0.45rem;
+  }
+
+  .fl-code-file { color: #E4E4E7; }
+  .fl-code-step { color: var(--fl-lavender); }
+
+  .fl-code-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+    padding-left: 0.45rem;
+    font-family: var(--fl-mono);
+    font-size: 0.78rem;
+    line-height: 1.6;
+    overflow-x: auto;
+  }
+
+  .fl-code-line {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.14rem 0.55rem;
+    border-radius: 4px;
+    white-space: pre;
+    color: #D4D4D8;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+
+  .fl-code-line.is-hidden {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+
+  .fl-code-line.is-emerald {
+    background: rgba(0, 245, 155, 0.10);
+    color: #6EE7B7;
+  }
+
+  .fl-code-line.is-coral {
+    background: rgba(255, 77, 109, 0.12);
+    color: #FDA4AF;
+  }
+
+  .fl-code-line.is-lavender {
+    background: rgba(180, 151, 207, 0.12);
+    color: #DDD6FE;
+  }
+
+  .fl-line-num {
+    width: 1rem;
+    text-align: right;
+    font-size: 0.7rem;
+    color: #52525B;
+    user-select: none;
+    flex-shrink: 0;
+  }
+
+  .fl-cursor {
+    display: inline-block;
+    width: 2px;
+    height: 13px;
+    margin-left: 2px;
+    background: #FFFFFF;
+    vertical-align: middle;
+  }
+
+  .fl-output-pane {
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    background: #0B0D12;
+    padding: 1.25rem;
+    min-height: 280px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .fl-output-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 1.15rem;
+  }
+
+  .fl-output-title {
+    font-family: var(--fl-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #94A3B8;
+  }
+
+  .fl-output-badge {
+    font-family: var(--fl-mono);
+    font-size: 0.66rem;
+    padding: 0.22rem 0.55rem;
+    border-radius: 4px;
+    border: 1px solid rgba(180, 151, 207, 0.35);
+    background: rgba(180, 151, 207, 0.10);
+    color: #C4B5FD;
+  }
+
+  .fl-metrics-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.95rem;
+  }
+
+  .fl-metric-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.78rem;
+    margin-bottom: 0.35rem;
+  }
+
+  .fl-metric-label { color: #E4E4E7; font-weight: 500; }
+  .fl-metric-val { font-family: var(--fl-mono); font-weight: 600; }
+  .fl-metric-val.is-emerald { color: var(--fl-emerald); }
+  .fl-metric-val.is-lavender { color: #C4B5FD; }
+  .fl-metric-val.is-coral { color: var(--fl-coral); }
+  .fl-metric-val.is-muted { color: #D4D4D8; }
+
+  .fl-bar-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+  }
+
+  .fl-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.45s ease;
+  }
+
+  .fl-bar-fill.is-emerald { background: var(--fl-emerald); }
+  .fl-bar-fill.is-lavender { background: var(--fl-lavender); }
+  .fl-bar-fill.is-coral { background: var(--fl-coral); }
+  .fl-bar-fill.is-muted { background: #52525B; }
+
+  .fl-metric-cap {
+    margin-top: 0.3rem;
+    font-size: 0.72rem;
+    color: #71717A;
+  }
+
+  .fl-summary-box {
+    margin-top: 1.15rem;
+    border-radius: 8px;
+    border: 1px solid rgba(0, 245, 155, 0.25);
+    background: rgba(0, 245, 155, 0.05);
+    padding: 0.75rem 0.95rem;
+  }
+
+  .fl-summary-box.is-coral {
+    border-color: rgba(255, 77, 109, 0.25);
+    background: rgba(255, 77, 109, 0.06);
+  }
+
+  .fl-summary-box.is-lavender {
+    border-color: rgba(180, 151, 207, 0.25);
+    background: rgba(180, 151, 207, 0.06);
+  }
+
+  .fl-summary-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--fl-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #FFFFFF;
+  }
+
+  .fl-summary-sq {
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+    background: var(--fl-emerald);
+  }
+
+  .fl-summary-sq.is-coral { background: var(--fl-coral); }
+  .fl-summary-sq.is-lavender { background: var(--fl-lavender); }
+
+  .fl-summary-note {
+    margin-top: 0.25rem;
+    font-size: 0.72rem;
+    color: #94A3B8;
+  }
+
+  /* 4. Feature Cards Section (Below Code Demo, ~25% shorter cards, zero card buttons) */
+  .fl-features-section {
+    scroll-margin-top: 24px;
+    padding: 2.75rem 0 4rem;
+  }
+
+  .fl-cards-grid {
+    margin-top: 1.75rem;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+  }
+
+  .fl-feature-card {
+    min-height: 300px;
+    border-radius: 16px;
+    border: 1px solid var(--fl-border);
+    background: rgba(11, 12, 16, 0.92);
+    padding: 1.5rem 1.65rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+  }
+
+  .fl-feature-card:hover {
+    border-color: var(--fl-border-bright);
+    background: rgba(17, 19, 25, 0.95);
+  }
+
+  .fl-card-idx {
+    font-family: var(--fl-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #71717A;
+  }
+
+  .fl-card-title {
+    margin-top: 0.5rem;
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #FFFFFF;
+  }
+
+  .fl-card-svg-wrap {
+    height: 82px;
+    margin: 1rem 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .fl-card-desc {
+    font-size: 0.86rem;
+    line-height: 1.55;
+    color: #94A3B8;
+  }
+
+  .fl-features-cta-wrap {
+    margin-top: 2.25rem;
+    display: flex;
+    justify-content: center;
+  }
+
+  /* 5. Compact Minimal Footer */
+  .fl-footer {
+    margin-top: auto;
+    width: 100%;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    background: rgba(0, 0, 0, 0.65);
+    padding: 1.75rem 0;
+  }
+
+  .fl-footer-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1.25rem;
+  }
+
+  .fl-footer-right {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+  }
+
+  .fl-footer-link {
+    color: #A1A1AA;
+    text-decoration: none;
+    font-size: 0.82rem;
+    transition: color 0.15s ease;
+  }
+
+  .fl-footer-link:hover {
+    color: #FFFFFF;
+  }
+
+  .fl-footer-legal {
+    font-size: 0.78rem;
+    color: #71717A;
+  }
+
+  /* Subtle wireframe motion for cards */
+  @keyframes flSpinSlow {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes flBeacon {
+    0%, 100% { transform: scale(1); opacity: 0.16; }
+    50% { transform: scale(1.25); opacity: 0.34; }
+  }
+
+  .fl-anim-beacon {
+    transform-origin: center;
+    transform-box: fill-box;
+    animation: flBeacon 3.4s ease-in-out infinite;
+  }
+
+  .fl-anim-orbit {
+    transform-origin: 60px 44px;
+    animation: flSpinSlow 24s linear infinite;
+  }
+
+  /* Responsive */
+  @media (max-width: 980px) {
+    .fl-hero-grid {
+      grid-template-columns: 1fr;
+      gap: 2.25rem;
+    }
+    .fl-hero-right {
+      justify-content: center;
+    }
+    .fl-sphere-stage {
+      width: 370px;
+      height: 370px;
+    }
+    .fl-panes-grid {
+      grid-template-columns: 1fr;
+    }
+    .fl-cards-grid {
+      grid-template-columns: 1fr;
+    }
+    .fl-feature-card {
+      min-height: 260px;
+    }
+  }
+
+  @media (max-width: 720px) {
+    .fl-container {
+      padding-inline: 1.25rem;
+    }
+    .fl-nav-links {
+      display: none;
+    }
+    .fl-nav-toggle {
+      display: inline-flex;
+    }
+    .fl-sphere-stage {
+      width: 320px;
+      height: 320px;
+    }
+    .fl-chrome-status {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .fl-anim-beacon,
+    .fl-anim-orbit {
+      animation: none !important;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="fl-landing-root">
+  <canvas id="fl-galaxy-canvas" aria-hidden="true"></canvas>
+
+  <div class="fl-page-wrap">
+    <!-- Simplified Navigation -->
+    <header class="fl-nav">
+      <div class="fl-container">
+        <div class="fl-nav-inner">
+          <a href="/" class="fl-brand" aria-label="Faultline Home">
+            <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path d="M 5 6 L 16 6 L 12 17 L 18 17 L 11 26 L 5 26 Z" fill="#FFFFFF" fill-opacity="0.95" />
+              <path d="M 18 6 L 27 6 L 27 26 L 15 26 L 21 16 L 15 16 Z" fill="#FFFFFF" fill-opacity="0.4" />
+              <path d="M 16 4 L 12 16.5 L 18 16.5 L 11 28" stroke="#000000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="fl-brand-name">Faultline</span>
+          </a>
+
+          <nav class="fl-nav-links" aria-label="Primary navigation">
+            <a href="#features" class="fl-nav-link">Architecture</a>
+            <a href="#demo" class="fl-nav-link">Demo</a>
+            <a href="https://github.com/ast-haaa/Faultline#documentation" target="_blank" rel="noopener noreferrer" class="fl-nav-link">Documentation</a>
+            <a href="https://github.com/ast-haaa/Faultline" target="_blank" rel="noopener noreferrer" class="fl-nav-link">GitHub</a>
+            <a href="/dashboard" data-launch-dashboard data-github-signin="1" class="fl-nav-cta">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+                <path d="M9 18c-4.51 2-5-2-7-2" />
+              </svg>
+              <span>Sign in with GitHub</span>
+            </a>
+          </nav>
+
+          <button type="button" class="fl-nav-toggle" id="fl-mobile-toggle" aria-label="Toggle menu" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <line x1="4" y1="7" x2="20" y2="7" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="17" x2="20" y2="17" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="fl-mobile-drawer" id="fl-mobile-drawer">
+        <a href="#features" class="fl-nav-link">Architecture</a>
+        <a href="#demo" class="fl-nav-link">Demo</a>
+        <a href="https://github.com/ast-haaa/Faultline#documentation" target="_blank" rel="noopener noreferrer" class="fl-nav-link">Documentation</a>
+        <a href="https://github.com/ast-haaa/Faultline" target="_blank" rel="noopener noreferrer" class="fl-nav-link">GitHub</a>
+        <a href="/dashboard" data-launch-dashboard data-github-signin="1" class="fl-nav-cta" style="justify-content: center;">Sign in with GitHub</a>
+      </div>
+    </header>
+
+    <main>
+      <!-- Section 01: Hero -->
+      <section class="fl-hero">
+        <div class="fl-container">
+          <div class="fl-hero-grid">
+            <div class="fl-hero-left">
+              <h1 class="fl-hero-title">Debug beyond<br />the surface.</h1>
+              <p class="fl-hero-desc">
+                Trace AI agent executions, isolate failures, and replay workflows without repeated API calls.
+              </p>
+              <div class="fl-hero-actions">
+                <a href="/dashboard" data-launch-dashboard class="fl-btn-pill">
+                  <span>Get Started →</span>
+                </a>
+                <a href="#demo" class="fl-btn-outline">
+                  <span>Explore Demo ↓</span>
+                </a>
+              </div>
+            </div>
+
+            <div class="fl-hero-right">
+              <div class="fl-sphere-stage">
+                <canvas id="fl-sphere-canvas" class="fl-sphere-canvas" aria-hidden="true"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 02: Dynamic Code Demonstration -->
+      <section class="fl-demo-section" id="demo" aria-labelledby="fl-demo-heading">
+        <div class="fl-container">
+          <h2 class="fl-section-title" id="fl-demo-heading">See Faultline in action.</h2>
+          <p class="fl-section-subtitle">Trace, diagnose, and replay an agent execution.</p>
+
+          <div class="fl-tab-row" role="tablist" aria-label="Execution workflow stages">
+            <button type="button" role="tab" class="fl-step-pill is-active" data-step="0" aria-selected="true">01 Instrument</button>
+            <button type="button" role="tab" class="fl-step-pill" data-step="1" aria-selected="false">02 Fault Run</button>
+            <button type="button" role="tab" class="fl-step-pill" data-step="2" aria-selected="false">03 Diagnose</button>
+            <button type="button" role="tab" class="fl-step-pill" data-step="3" aria-selected="false">04 Replay</button>
+            <button type="button" id="fl-play-toggle" class="fl-play-pill is-playing" aria-label="Pause stage playback">II Playing</button>
+          </div>
+
+          <div class="fl-inspector-frame">
+            <div class="fl-chrome">
+              <div class="fl-mac-dots" aria-hidden="true">
+                <span style="background:#FF5F56"></span>
+                <span style="background:#FFBD2E"></span>
+                <span style="background:#27C93F"></span>
+              </div>
+              <div class="fl-chrome-title" id="fl-chrome-title">support_agent #ord_904 · Step 1 Instrument</div>
+              <div class="fl-chrome-status">
+                <span class="fl-status-dot" id="fl-chrome-dot" aria-hidden="true"></span>
+                <span id="fl-chrome-status-text">01 / 04 · Recording</span>
+              </div>
+            </div>
+
+            <div class="fl-progress-track" aria-hidden="true">
+              <div class="fl-progress-fill" id="fl-progress-bar"></div>
+            </div>
+
+            <div class="fl-panes-grid">
+              <!-- Left Code Pane -->
+              <div class="fl-code-pane">
+                <span class="fl-pane-rail" id="fl-pane-rail" aria-hidden="true"></span>
+                <div class="fl-code-head">
+                  <span class="fl-code-file" id="fl-code-file">// agent.py</span>
+                  <span class="fl-code-step" id="fl-code-step">Step 1 · Trace instrumentation</span>
+                </div>
+                <div class="fl-code-lines" id="fl-code-lines"></div>
+              </div>
+
+              <!-- Right Execution Output Pane -->
+              <div class="fl-output-pane" role="region" aria-label="Execution Output">
+                <div>
+                  <div class="fl-output-head">
+                    <span class="fl-output-title">Execution Output</span>
+                    <span class="fl-output-badge" id="fl-output-badge">Simulated · Step 1</span>
+                  </div>
+                  <div class="fl-metrics-list" id="fl-metrics-list"></div>
+                </div>
+
+                <div class="fl-summary-box" id="fl-summary-box">
+                  <div class="fl-summary-head">
+                    <span class="fl-summary-sq" id="fl-summary-sq" aria-hidden="true"></span>
+                    <span id="fl-summary-title">agent.py</span>
+                  </div>
+                  <p class="fl-summary-note" id="fl-summary-note">
+                    Simulated output · Sample workflow demonstration
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 03: Feature Cards (Below Dynamic Code Demonstration) -->
+      <section class="fl-features-section" id="features" aria-labelledby="fl-features-heading">
+        <div class="fl-container">
+          <h2 class="fl-section-title" id="fl-features-heading">Built for the unexpected.</h2>
+
+          <div class="fl-cards-grid">
+            <article class="fl-feature-card">
+              <div>
+                <div class="fl-card-idx">01 / TRACE</div>
+                <h3 class="fl-card-title">Capture everything.</h3>
+              </div>
+              <div class="fl-card-svg-wrap">
+                <svg width="110" height="82" viewBox="0 0 120 88" fill="none" aria-hidden="true">
+                  <polygon points="60,10 24,78 96,78" stroke="rgba(255,255,255,0.68)" stroke-width="1.3" stroke-linejoin="round" />
+                  <line x1="60" y1="10" x2="60" y2="78" stroke="rgba(255,255,255,0.34)" stroke-width="1.2" stroke-dasharray="3 3" />
+                  <circle cx="60" cy="10" r="8" fill="#FFFFFF" class="fl-anim-beacon" />
+                  <circle cx="60" cy="10" r="3.8" fill="#FFFFFF" />
+                </svg>
+              </div>
+              <p class="fl-card-desc">Record model calls, tool outputs, and execution states.</p>
+            </article>
+
+            <article class="fl-feature-card">
+              <div>
+                <div class="fl-card-idx">02 / DIAGNOSE</div>
+                <h3 class="fl-card-title">Find what failed.</h3>
+              </div>
+              <div class="fl-card-svg-wrap">
+                <svg width="110" height="82" viewBox="0 0 120 88" fill="none" aria-hidden="true">
+                  <g class="fl-anim-orbit">
+                    <ellipse cx="60" cy="44" rx="40" ry="16" stroke="rgba(255,255,255,0.65)" stroke-width="1.25" />
+                    <ellipse cx="60" cy="44" rx="16" ry="38" stroke="rgba(255,255,255,0.42)" stroke-width="1.2" />
+                  </g>
+                  <circle cx="60" cy="44" r="8" fill="#FFFFFF" class="fl-anim-beacon" />
+                  <circle cx="60" cy="44" r="3.6" fill="#FFFFFF" />
+                </svg>
+              </div>
+              <p class="fl-card-desc">Identify the root cause of agent failures.</p>
+            </article>
+
+            <article class="fl-feature-card">
+              <div>
+                <div class="fl-card-idx">03 / REPLAY</div>
+                <h3 class="fl-card-title">Replay with confidence.</h3>
+              </div>
+              <div class="fl-card-svg-wrap">
+                <svg width="110" height="82" viewBox="0 0 120 88" fill="none" aria-hidden="true">
+                  <g class="fl-anim-orbit">
+                    <ellipse cx="60" cy="44" rx="40" ry="15" transform="rotate(34 60 44)" stroke="rgba(255,255,255,0.65)" stroke-width="1.25" />
+                    <ellipse cx="60" cy="44" rx="40" ry="15" transform="rotate(-34 60 44)" stroke="rgba(255,255,255,0.52)" stroke-width="1.25" />
+                  </g>
+                  <circle cx="60" cy="44" r="8" fill="#FFFFFF" class="fl-anim-beacon" />
+                  <circle cx="60" cy="44" r="3.6" fill="#FFFFFF" />
+                </svg>
+              </div>
+              <p class="fl-card-desc">Reproduce executions using recorded responses.</p>
+            </article>
+          </div>
+
+          <div class="fl-features-cta-wrap">
+            <a href="/dashboard" data-launch-dashboard class="fl-btn-pill">
+              <span>Launch Dashboard →</span>
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Compact Minimal Footer -->
+    <footer class="fl-footer">
+      <div class="fl-container">
+        <div class="fl-footer-inner">
+          <a href="/" class="fl-brand" aria-label="Faultline Home">
+            <svg width="18" height="18" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path d="M 5 6 L 16 6 L 12 17 L 18 17 L 11 26 L 5 26 Z" fill="#FFFFFF" fill-opacity="0.95" />
+              <path d="M 18 6 L 27 6 L 27 26 L 15 26 L 21 16 L 15 16 Z" fill="#FFFFFF" fill-opacity="0.4" />
+              <path d="M 16 4 L 12 16.5 L 18 16.5 L 11 28" stroke="#000000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="fl-brand-name" style="font-size:0.78rem;">Faultline</span>
+          </a>
+
+          <div class="fl-footer-right">
+            <a href="https://github.com/ast-haaa/Faultline#documentation" target="_blank" rel="noopener noreferrer" class="fl-footer-link">Documentation</a>
+            <a href="https://github.com/ast-haaa/Faultline" target="_blank" rel="noopener noreferrer" class="fl-footer-link">GitHub</a>
+            <span class="fl-footer-legal">MIT License · Based on AgentMesh</span>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<script>
+(() => {
+  const cleanups = [];
+  const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  // Mobile Menu
+  const toggleBtn = document.getElementById('fl-mobile-toggle');
+  const mobileDrawer = document.getElementById('fl-mobile-drawer');
+  if (toggleBtn && mobileDrawer) {
+    const onToggle = () => {
+      const open = mobileDrawer.classList.toggle('is-open');
+      toggleBtn.setAttribute('aria-expanded', String(open));
+    };
+    toggleBtn.addEventListener('click', onToggle);
+    cleanups.push(() => toggleBtn.removeEventListener('click', onToggle));
+    mobileDrawer.querySelectorAll('a').forEach((link) => {
+      const closeDrawer = () => {
+        mobileDrawer.classList.remove('is-open');
+        toggleBtn.setAttribute('aria-expanded', 'false');
+      };
+      link.addEventListener('click', closeDrawer);
+      cleanups.push(() => link.removeEventListener('click', closeDrawer));
+    });
+  }
+
+  // 1. Ambient Galaxy Starfield Canvas
+  (() => {
+    const canvas = document.getElementById('fl-galaxy-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let width = (canvas.width = window.innerWidth);
+    let height = (canvas.height = window.innerHeight);
+
+    const onResize = () => {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+    };
+    window.addEventListener('resize', onResize);
+    cleanups.push(() => window.removeEventListener('resize', onResize));
+
+    const stars = [];
+    for (let i = 0; i < 1100; i++) {
+      const layer = (i % 4) + 1;
+      stars.push({
+        x: (Math.random() - 0.5) * Math.max(width, 1440) * 2.5,
+        y: (Math.random() - 0.5) * Math.max(height, 900) * 2.5,
+        z: Math.random() * Math.max(width, 1200) + 10,
+        repelX: 0,
+        repelY: 0,
+        baseSpeed: (0.4 + layer * 0.25) * 0.5,
+        radius: 0.6 + (layer / 4) * 1.1,
+        twinklePhase: Math.random() * Math.PI * 2,
+        twinkleFreq: 0.02 + Math.random() * 0.03,
+        alpha: 0.22 + (layer / 4) * 0.6
+      });
+    }
+
+    let mouseX = width / 2;
+    let mouseY = height / 2;
+    let hovering = false;
+    let warp = 1.0;
+    let targetWarp = 1.0;
+    let rot = 0;
+    let introAlpha = 0.0;
+
+    const onMove = (e) => { mouseX = e.clientX; mouseY = e.clientY; hovering = true; };
+    const onLeave = () => { hovering = false; };
+    const onDown = () => { targetWarp = 3.2; };
+    const onUp = () => { targetWarp = 1.0; };
+
+    window.addEventListener('mousemove', onMove, { passive: true });
+    window.addEventListener('mouseleave', onLeave, { passive: true });
+    window.addEventListener('mousedown', onDown, { passive: true });
+    window.addEventListener('mouseup', onUp, { passive: true });
+    cleanups.push(() => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseleave', onLeave);
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('mouseup', onUp);
+    });
+
+    function drawStatic() {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, width, height);
+      const flare = ctx.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, Math.max(width, height) * 0.55);
+      flare.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
+      flare.addColorStop(0.35, 'rgba(180, 151, 207, 0.02)');
+      flare.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = flare;
+      ctx.fillRect(0, 0, width, height);
+      const cx = width / 2, cy = height / 2;
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        const fov = 320 / Math.max(40, s.z);
+        const px = cx + s.x * fov, py = cy + s.y * fov;
+        if (px < -20 || px > width + 20 || py < -20 || py > height + 20) continue;
+        ctx.fillStyle = `rgba(240, 245, 255, ${s.alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(px, py, Math.max(0.5, s.radius * fov * 0.85), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    let rafId = 0;
+    function render() {
+      if (introAlpha < 1.0) introAlpha = Math.min(1.0, introAlpha + 0.03);
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, width, height);
+
+      const flare = ctx.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, Math.max(width, height) * 0.55);
+      flare.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
+      flare.addColorStop(0.35, 'rgba(180, 151, 207, 0.02)');
+      flare.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = flare;
+      ctx.fillRect(0, 0, width, height);
+
+      warp += (targetWarp - warp) * 0.08;
+      rot += 0.00006;
+
+      const cx = width / 2, cy = height / 2;
+      const cosR = Math.cos(rot), sinR = Math.sin(rot);
+
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        s.z -= s.baseSpeed * warp;
+        if (s.z <= 2) {
+          s.z = Math.max(width, 1200);
+          s.x = (Math.random() - 0.5) * Math.max(width, 1440) * 2.5;
+          s.y = (Math.random() - 0.5) * Math.max(height, 900) * 2.5;
+          s.repelX = 0;
+          s.repelY = 0;
+        }
+        const rx = s.x * cosR - s.y * sinR;
+        const ry = s.x * sinR + s.y * cosR;
+        const fov = 320 / s.z;
+        const px = cx + rx * fov + s.repelX;
+        const py = cy + ry * fov + s.repelY;
+
+        if (hovering) {
+          const dx = px - mouseX, dy = py - mouseY;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < 180 && dist > 0) {
+            const force = ((180 - dist) / 180) * 2.0;
+            s.repelX += (dx / dist) * force * 4.5;
+            s.repelY += (dy / dist) * force * 4.5;
+          }
+        }
+        s.repelX *= 0.94;
+        s.repelY *= 0.94;
+        if (px < -30 || px > width + 30 || py < -30 || py > height + 30) continue;
+
+        s.twinklePhase += s.twinkleFreq;
+        const twinkle = 1.0 + Math.sin(s.twinklePhase) * 0.19;
+        const starR = Math.max(0.55, s.radius * fov * 0.85);
+        const alpha = Math.min(1.0, s.alpha * twinkle * introAlpha);
+
+        if (warp > 1.8) {
+          const prevFov = 320 / (s.z + s.baseSpeed * warp * 3.8);
+          ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.75).toFixed(3)})`;
+          ctx.lineWidth = starR;
+          ctx.beginPath();
+          ctx.moveTo(cx + rx * prevFov + s.repelX, cy + ry * prevFov + s.repelY);
+          ctx.lineTo(px, py);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = `rgba(240, 245, 255, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(px, py, starR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      rafId = requestAnimationFrame(render);
+    }
+
+    if (reducedMotionQuery.matches) drawStatic();
+    else rafId = requestAnimationFrame(render);
+
+    const onReduced = (e) => {
+      cancelAnimationFrame(rafId);
+      if (e.matches) drawStatic();
+      else rafId = requestAnimationFrame(render);
+    };
+    reducedMotionQuery.addEventListener('change', onReduced);
+    cleanups.push(() => {
+      cancelAnimationFrame(rafId);
+      reducedMotionQuery.removeEventListener('change', onReduced);
+    });
+  })();
+
+  // 2. Hero Luminous 3D Fibonacci Particle Sphere
+  (() => {
+    const canvas = document.getElementById('fl-sphere-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let width = 0, height = 0, radius = 0;
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      width = canvas.width = (rect.width || 460) * dpr;
+      height = canvas.height = (rect.height || 460) * dpr;
+      radius = Math.min(width, height) * 0.44;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+    cleanups.push(() => window.removeEventListener('resize', resize));
+
+    const NUM_POINTS = 3400;
+    const points = [];
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+    let seed = 4201;
+    function nextRand() {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    }
+
+    for (let i = 0; i < NUM_POINTS; i++) {
+      const linearY = 1 - (i / (NUM_POINTS - 1)) * 2;
+      const y = Math.sign(linearY) * Math.pow(Math.abs(linearY), 0.86);
+      const rAtY = Math.sqrt(Math.max(0, 1 - y * y));
+      const theta = goldenAngle * i;
+      const jitter = 0.96 + nextRand() * 0.08;
+      const rv = nextRand();
+      points.push({
+        x: Math.cos(theta) * rAtY * jitter,
+        y: y * jitter,
+        z: Math.sin(theta) * rAtY * jitter,
+        size: rv > 0.92 ? 2.4 : rv > 0.65 ? 1.5 : 0.95,
+        baseAlpha: 0.5 + nextRand() * 0.5,
+        twinkleSpeed: 0.003 + nextRand() * 0.005,
+        phase: nextRand() * Math.PI * 2
+      });
+    }
+
+    let isVisible = true;
+    if (typeof IntersectionObserver !== 'undefined') {
+      const obs = new IntersectionObserver(([entry]) => { isVisible = entry.isIntersecting; }, { threshold: 0.02 });
+      obs.observe(canvas);
+      cleanups.push(() => obs.disconnect());
+    }
+
+    let rotX = 0.18, rotY = 0.0, targetRotX = 0.18, targetRotY = 0.0;
+    let isDragging = false, prevX = 0, prevY = 0;
+
+    const onDown = (e) => { if (!reducedMotionQuery.matches) { isDragging = true; prevX = e.clientX; prevY = e.clientY; } };
+    const onMove = (e) => {
+      if (reducedMotionQuery.matches) return;
+      if (isDragging) {
+        targetRotY += (e.clientX - prevX) * 0.005;
+        targetRotX += (e.clientY - prevY) * 0.005;
+        prevX = e.clientX;
+        prevY = e.clientY;
+      } else {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        targetRotY += ((e.clientX - rect.left) / rect.width - 0.5) * 0.001;
+        targetRotX += ((e.clientY - rect.top) / rect.height - 0.5) * 0.0005;
+      }
+    };
+    const onUp = () => { isDragging = false; };
+
+    canvas.addEventListener('mousedown', onDown);
+    window.addEventListener('mousemove', onMove, { passive: true });
+    window.addEventListener('mouseup', onUp, { passive: true });
+    cleanups.push(() => {
+      canvas.removeEventListener('mousedown', onDown);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    });
+
+    let lastTime = performance.now();
+    let rafId = 0;
+
+    function drawFrame(now, isStatic) {
+      const dt = isStatic ? 0 : Math.min(40, now - lastTime);
+      lastTime = now;
+      if (!isStatic) {
+        targetRotY += 0.0028;
+        rotX += (targetRotX - rotX) * 0.08;
+        rotY += (targetRotY - rotY) * 0.08;
+      }
+      ctx.clearRect(0, 0, width, height);
+
+      const cx = width * 0.5, cy = height * 0.5, fov = radius * 2.8;
+      const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+      const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        const x1 = p.x * cosY + p.z * sinY;
+        const z1 = -p.x * sinY + p.z * cosY;
+        const y2 = p.y * cosX - z1 * sinX;
+        const z2 = p.y * sinX + z1 * cosX;
+        const depth = (z2 + 1.0) * 0.5;
+        const scale = fov / (fov + z2 * radius);
+        const projX = cx + x1 * radius * scale;
+        const projY = cy + y2 * radius * scale;
+
+        if (!isStatic) p.phase += p.twinkleSpeed * dt;
+        const twinkle = isStatic ? 1.0 : 0.88 + Math.sin(p.phase) * 0.12;
+        const alpha = Math.max(0.08, depth * depth * p.baseAlpha * twinkle);
+
+        if (depth > 0.65) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1.0, alpha * 1.55).toFixed(3)})`;
+          ctx.shadowColor = 'rgba(255, 255, 255, 0.4)';
+          ctx.shadowBlur = 4;
+        } else {
+          ctx.fillStyle = `rgba(195, 215, 245, ${(alpha * 0.9).toFixed(3)})`;
+          ctx.shadowBlur = 0;
+        }
+
+        const r = Math.max(0.65, p.size * (0.55 + depth * 0.85) * scale);
+        ctx.beginPath();
+        ctx.arc(projX, projY, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+    }
+
+    function animate(now) {
+      if (reducedMotionQuery.matches) { drawFrame(now, true); return; }
+      if (isVisible) drawFrame(now, false);
+      rafId = requestAnimationFrame(animate);
+    }
+
+    if (reducedMotionQuery.matches) drawFrame(performance.now(), true);
+    else rafId = requestAnimationFrame(animate);
+
+    const onReduced = (e) => {
+      cancelAnimationFrame(rafId);
+      if (e.matches) drawFrame(performance.now(), true);
+      else { lastTime = performance.now(); rafId = requestAnimationFrame(animate); }
+    };
+    reducedMotionQuery.addEventListener('change', onReduced);
+    cleanups.push(() => {
+      cancelAnimationFrame(rafId);
+      reducedMotionQuery.removeEventListener('change', onReduced);
+    });
+  })();
+
+  // 3. Interactive Demo Section ("See Faultline in action.")
+  (() => {
+    const STEPS = [
+      {
+        title: 'support_agent #ord_904 · Step 1 Instrument',
+        rightStatus: '01 / 04 · Recording',
+        dotTone: 'emerald',
+        progress: 25,
+        file: '// agent.py',
+        stepLabel: 'Step 1 · Trace instrumentation',
+        badge: 'Simulated · Step 1',
+        summaryTitle: 'agent.py',
+        summaryNote: 'Simulated output · Local Faultline SDK exporter configured',
+        tone: 'emerald',
+        lines: [
+          { text: 'import faultline' },
+          { text: '' },
+          { text: 'faultline.init(service_name="support-agent")', hl: 'emerald' },
+          { text: '' },
+          { text: '@faultline.observe(kind="tool")', hl: 'emerald' },
+          { text: 'def fetch_order(order_id: str) -> dict:' },
+          { text: '    return billing_api.get(order_id)' }
+        ],
+        metrics: [
+          { label: 'Span Instrumentation', value: 'Active', pct: 100, tone: 'emerald', cap: '@faultline.observe captures arguments, outputs, and span timings' },
+          { label: 'Storage Backend', value: 'SQLite', pct: 75, tone: 'lavender', cap: 'Writes spans locally or streams via OTLP/HTTP' },
+          { label: 'Export Pipeline', value: 'Background Queue', pct: 40, tone: 'muted', cap: 'Attached on faultline.init' }
+        ]
+      },
+      {
+        title: 'support_agent #ord_904 · Step 2 Fault Run',
+        rightStatus: '02 / 04 · Failure',
+        dotTone: 'coral',
+        progress: 50,
+        file: '// agent.py',
+        stepLabel: 'Step 2 · Capture failure',
+        badge: 'Simulated · Step 2',
+        summaryTitle: 'fetch_order("ord_904")',
+        summaryNote: 'Simulated output · TimeoutError captured inside workflow trace',
+        tone: 'coral',
+        lines: [
+          { text: 'with faultline.trace("refund-check"):' },
+          { text: '    try:' },
+          { text: '        support_agent("ord_904")' },
+          { text: '    except TimeoutError:' },
+          { text: '        faultline.score("resolved", False)', hl: 'coral' },
+          { text: '        raise TimeoutError("gateway timeout (30s)")', hl: 'coral' }
+        ],
+        metrics: [
+          { label: 'Failing Span', value: 'TimeoutError', pct: 100, tone: 'coral', cap: 'Exception recorded on fetch_order tool span' },
+          { label: 'Score Recorded', value: 'resolved = False', pct: 85, tone: 'lavender', cap: 'Evaluation signal attached with faultline.score' },
+          { label: 'Checkpoint Snapshot', value: 'Saved', pct: 55, tone: 'muted', cap: 'Pre-failure workflow state stored in trace history' }
+        ]
+      },
+      {
+        title: 'faultline diagnose · Step 3 Diagnose',
+        rightStatus: '03 / 04 · Diagnosed',
+        dotTone: 'lavender',
+        progress: 75,
+        file: '// faultline_cli.py',
+        stepLabel: 'Step 3 · Root-cause output',
+        badge: 'Simulated · Step 3',
+        summaryTitle: 'faultline diagnose',
+        summaryNote: 'Simulated output · Matches FailedRunDiagnosis & trace_insights fields',
+        tone: 'lavender',
+        lines: [
+          { text: '$ faultline diagnose trace_c95487342c6f8e5a' },
+          { text: '' },
+          { text: 'status:        "failed"' },
+          { text: 'failure_count: 1', hl: 'lavender' },
+          { text: 'retry_count:   1', hl: 'lavender' },
+          { text: 'last_failure:  "model.failed · TimeoutError (30s)"' }
+        ],
+        metrics: [
+          { label: 'Failure Signal', value: 'timeout_error', pct: 100, tone: 'lavender', cap: 'Last failing event surfaced by faultline diagnose' },
+          { label: 'Retry History', value: '1 Retry Event', pct: 80, tone: 'emerald', cap: 'Recorded retries aggregated across trace spans' },
+          { label: 'Failing Node', value: 'Leaf Span Isolated', pct: 50, tone: 'muted', cap: 'Deepest failing span extracted cleanly from trace tree' }
+        ]
+      },
+      {
+        title: 'faultline replay · Step 4 Replay',
+        rightStatus: '04 / 04 · Replay',
+        dotTone: 'emerald',
+        progress: 100,
+        file: '// replay_cli.py',
+        stepLabel: 'Step 4 · Replay',
+        badge: 'Simulated · Step 4',
+        summaryTitle: 'faultline replay --mode deterministic',
+        summaryNote: 'Simulated output · Sample demonstration (does not execute live Python)',
+        tone: 'emerald',
+        lines: [
+          { text: '$ faultline replay trace_c95487342c6f8e5a --mode deterministic' },
+          { text: '' },
+          { text: 'mode:                  "deterministic"' },
+          { text: 'side_effects_disabled: True', hl: 'emerald' },
+          { text: 'semantics:             "uses recorded model and tool outputs"', hl: 'emerald' },
+          { text: 'checkpoints:           ["ckpt_2d5affb98d7b8564"]' }
+        ],
+        metrics: [
+          { label: 'Execution Mode', value: 'deterministic', pct: 100, tone: 'emerald', cap: 'Uses recorded model outputs and recorded tool outputs' },
+          { label: 'External Side Effects', value: 'Disabled', pct: 100, tone: 'lavender', cap: 'No external provider or tool calls executed' },
+          { label: 'Checkpoint', value: 'Loaded', pct: 60, tone: 'muted', cap: 'Saved workflow checkpoint available for inspection' }
+        ]
+      }
+    ];
+
+    const demoSection = document.getElementById('demo');
+    const stepPills = Array.from(document.querySelectorAll('#demo .fl-step-pill'));
+    const playToggle = document.getElementById('fl-play-toggle');
+    const titleEl = document.getElementById('fl-chrome-title');
+    const dotEl = document.getElementById('fl-chrome-dot');
+    const statusTextEl = document.getElementById('fl-chrome-status-text');
+    const progressEl = document.getElementById('fl-progress-bar');
+    const railEl = document.getElementById('fl-pane-rail');
+    const fileEl = document.getElementById('fl-code-file');
+    const stepEl = document.getElementById('fl-code-step');
+    const linesEl = document.getElementById('fl-code-lines');
+    const badgeEl = document.getElementById('fl-output-badge');
+    const metricsEl = document.getElementById('fl-metrics-list');
+    const summaryBoxEl = document.getElementById('fl-summary-box');
+    const summarySqEl = document.getElementById('fl-summary-sq');
+    const summaryTitleEl = document.getElementById('fl-summary-title');
+    const summaryNoteEl = document.getElementById('fl-summary-note');
+
+    if (!demoSection || !linesEl || !metricsEl) return;
+
+    let stepIdx = 0;
+    let isPlaying = true;
+    let isInView = false;
+    let lineTimer = null;
+    let cycleTimer = null;
+
+    function renderStep(idx, animateLines) {
+      const s = STEPS[idx];
+      stepPills.forEach((btn, i) => {
+        const active = i === idx;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', String(active));
+      });
+
+      if (titleEl) titleEl.textContent = s.title;
+      if (statusTextEl) statusTextEl.textContent = s.rightStatus;
+      if (dotEl) dotEl.className = 'fl-status-dot' + (s.dotTone === 'coral' ? ' is-coral' : s.dotTone === 'lavender' ? ' is-lavender' : '');
+      if (progressEl) progressEl.style.width = `${s.progress}%`;
+      if (railEl) railEl.className = 'fl-pane-rail' + (s.tone === 'coral' ? ' is-coral' : s.tone === 'lavender' ? ' is-lavender' : '');
+      if (fileEl) fileEl.textContent = s.file;
+      if (stepEl) stepEl.textContent = s.stepLabel;
+      if (badgeEl) badgeEl.textContent = s.badge;
+      if (summaryBoxEl) summaryBoxEl.className = 'fl-summary-box' + (s.tone === 'coral' ? ' is-coral' : s.tone === 'lavender' ? ' is-lavender' : '');
+      if (summarySqEl) summarySqEl.className = 'fl-summary-sq' + (s.tone === 'coral' ? ' is-coral' : s.tone === 'lavender' ? ' is-lavender' : '');
+      if (summaryTitleEl) summaryTitleEl.textContent = s.summaryTitle;
+      if (summaryNoteEl) summaryNoteEl.textContent = s.summaryNote;
+
+      // Render metrics
+      const mFrag = document.createDocumentFragment();
+      s.metrics.forEach((m) => {
+        const wrap = document.createElement('div');
+        const row = document.createElement('div');
+        row.className = 'fl-metric-row';
+        const lbl = document.createElement('span');
+        lbl.className = 'fl-metric-label';
+        lbl.textContent = m.label;
+        const val = document.createElement('span');
+        val.className = `fl-metric-val is-${m.tone}`;
+        val.textContent = m.value;
+        row.append(lbl, val);
+
+        const track = document.createElement('div');
+        track.className = 'fl-bar-track';
+        const fill = document.createElement('div');
+        fill.className = `fl-bar-fill is-${m.tone}`;
+        fill.style.width = `${m.pct}%`;
+        track.appendChild(fill);
+
+        const cap = document.createElement('p');
+        cap.className = 'fl-metric-cap';
+        cap.textContent = m.cap;
+        wrap.append(row, track, cap);
+        mFrag.appendChild(wrap);
+      });
+      metricsEl.replaceChildren(mFrag);
+
+      // Render lines cleanly
+      clearInterval(lineTimer);
+      const lFrag = document.createDocumentFragment();
+      const rows = [];
+      s.lines.forEach((line, i) => {
+        const div = document.createElement('div');
+        div.className =
+          'fl-code-line' +
+          (line.hl ? ` is-${line.hl}` : '') +
+          (animateLines && !reducedMotionQuery.matches ? ' is-hidden' : '');
+        const num = document.createElement('span');
+        num.className = 'fl-line-num';
+        num.textContent = String(i + 1);
+        const txt = document.createElement('span');
+        txt.textContent = line.text || ' ';
+        div.append(num, txt);
+        lFrag.appendChild(div);
+        rows.push(div);
+      });
+      linesEl.replaceChildren(lFrag);
+
+      if (animateLines && !reducedMotionQuery.matches) {
+        let shown = 0;
+        lineTimer = setInterval(() => {
+          if (shown < rows.length) {
+            rows[shown].classList.remove('is-hidden');
+            shown += 1;
+          } else {
+            clearInterval(lineTimer);
+          }
+        }, 125);
+      }
+    }
+
+    function updatePlayBtn() {
+      if (!playToggle) return;
+      playToggle.classList.toggle('is-playing', isPlaying);
+      playToggle.textContent = isPlaying ? 'II Playing' : '▶ Play';
+      playToggle.setAttribute('aria-label', isPlaying ? 'Pause stage playback' : 'Play stage sequence');
+    }
+
+    function resetCycle() {
+      clearInterval(cycleTimer);
+      if (!isPlaying || !isInView || reducedMotionQuery.matches) return;
+      cycleTimer = setInterval(() => {
+        stepIdx = (stepIdx + 1) % STEPS.length;
+        renderStep(stepIdx, true);
+      }, 4600);
+    }
+
+    stepPills.forEach((btn, idx) => {
+      const onClick = () => {
+        stepIdx = idx;
+        isPlaying = false;
+        updatePlayBtn();
+        resetCycle();
+        renderStep(stepIdx, true);
+      };
+      btn.addEventListener('click', onClick);
+      cleanups.push(() => btn.removeEventListener('click', onClick));
+    });
+
+    if (playToggle) {
+      const onPlayClick = () => {
+        isPlaying = !isPlaying;
+        updatePlayBtn();
+        resetCycle();
+      };
+      playToggle.addEventListener('click', onPlayClick);
+      cleanups.push(() => playToggle.removeEventListener('click', onPlayClick));
+    }
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      const obs = new IntersectionObserver(([entry]) => {
+        isInView = entry.isIntersecting;
+        resetCycle();
+      }, { threshold: 0.16 });
+      obs.observe(demoSection);
+      cleanups.push(() => obs.disconnect());
+    } else {
+      isInView = true;
+    }
+
+    renderStep(0, false);
+    updatePlayBtn();
+    resetCycle();
+    cleanups.push(() => { clearInterval(lineTimer); clearInterval(cycleTimer); });
+  })();
+
+  window.__faultlineLandingCleanup = () => {
+    cleanups.forEach((fn) => { try { fn(); } catch {} });
+  };
+})();
+</script>
+</body>
+</html>

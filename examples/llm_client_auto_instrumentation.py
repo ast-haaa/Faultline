@@ -3,7 +3,7 @@
     pip install openai anthropic
     export ANTHROPIC_API_KEY=...   # and/or OPENAI_API_KEY=...
     python examples/llm_client_auto_instrumentation.py
-    agentmesh dashboard
+    faultline dashboard
 
 Every call records model, parameters, messages, output, tool calls, finish reason, and token usage
 (including prompt-cache and reasoning tokens) with an estimated cost. Streaming works too.
@@ -11,11 +11,11 @@ Every call records model, parameters, messages, output, tool calls, finish reaso
 
 import os
 
-import agentmesh
+import faultline
 
-agentmesh.init(service_name="client-instrumentation-example")
-agentmesh.instrument_anthropic()
-agentmesh.instrument_openai()
+faultline.init(service_name="client-instrumentation-example")
+faultline.instrument_anthropic()
+faultline.instrument_openai()
 
 
 def ask_claude(question: str) -> str:
@@ -33,7 +33,7 @@ def ask_openai(question: str) -> str:
     return response.output_text
 
 
-with agentmesh.trace("compare-models", session_id="model-comparison", tags=["example"]):
+with faultline.trace("compare-models", session_id="model-comparison", tags=["example"]):
     question = "In one sentence: why do AI agents need observability?"
     if os.getenv("ANTHROPIC_API_KEY"):
         print("Claude:", ask_claude(question))
@@ -42,4 +42,4 @@ with agentmesh.trace("compare-models", session_id="model-comparison", tags=["exa
     if not (os.getenv("ANTHROPIC_API_KEY") or os.getenv("OPENAI_API_KEY")):
         print("Set ANTHROPIC_API_KEY and/or OPENAI_API_KEY to run this example.")
 
-agentmesh.flush()
+faultline.flush()
