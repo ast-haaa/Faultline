@@ -1,651 +1,752 @@
+<div align="center">
+
 # Faultline
 
-[![CI](https://github.com/ast-haaa/Faultline/actions/workflows/ci.yml/badge.svg)](https://github.com/ast-haaa/Faultline/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
-[![Version](https://img.shields.io/badge/version-0.5.0-orange.svg)](CHANGELOG.md)
-[![OpenTelemetry GenAI](https://img.shields.io/badge/OpenTelemetry-GenAI%20semconv-blueviolet.svg)](docs/integrations.md)
-[![MCP](https://img.shields.io/badge/MCP-server-black.svg)](docs/mcp.md)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+### Observability, Debugging & Replay for AI Agents
 
-**Faultline is free, open-source, self-hosted observability and guardrails for AI agents and agent swarms: traces, swarm graphs, sessions, costs, automatic debugging insights, evaluations, alerts, policies, and a kill switch — for agents built with any framework, in Python or TypeScript.**
+Trace executions. Diagnose failures. Understand agent behavior.
 
-Agent runs are hard to debug once prompts, tools, retrieval, retries, sub-agents, and humans start influencing each other. Faultline records every run as an inspectable trace so you can answer *what happened*, *which step broke first*, *is it looping*, *how much it cost*, and *where the time went*.
+A developer-focused platform for inspecting, debugging, and reproducing
+AI agent executions across complex multi-agent workflows.
 
-> **Bring your own stack.** Point any OpenTelemetry exporter at Faultline (OpenAI Agents SDK, Pydantic AI, LangGraph, CrewAI, Vercel AI SDK, ...), add one decorator to plain Python or TypeScript, or auto-instrument the OpenAI and Anthropic clients. Store traces in SQLite or PostgreSQL. No account, no cloud, MIT licensed.
+[Overview](#overview) · [Features](#features) · [Architecture](#system-architecture) · [Getting Started](#getting-started)
 
-![Trace detail with automatic insights: the first failure and its path, a tool-call loop, repeated prompts, and context growth](https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/trace-insights.png)
-
-<sub>A failed support-agent run, traced over OpenTelemetry: Faultline points at the first failing tool call, the refund tool being retried in a loop, and the context growing 5× across model calls.</sub>
+</div>
 
 ---
 
-## What you get
+## Overview
 
-- **Works with any framework** — an OTLP/HTTP receiver (`/v1/traces`, JSON or protobuf) that understands the OpenTelemetry GenAI semantic conventions, OpenInference, OpenLLMetry, and Vercel AI SDK attributes. [Integrations →](docs/integrations.md)
-- **Python SDK** — `@faultline.observe`, `faultline.trace(session_id=..., user_id=...)`, `faultline.score(...)`; sync, async, and generators. [SDK →](docs/sdk.md)
-- **TypeScript SDK** — `npm install agentmesh-sdk`: `observe()`, `trace()`, `score()`, `instrumentOpenAI()`, `instrumentAnthropic()`, and `runExperiment()` for Node.js agents. [TypeScript →](docs/typescript-sdk.md)
-- **Auto-instrumentation** — `instrument_openai()` and `instrument_anthropic()`: Chat Completions, Responses, Embeddings, Messages, streaming, tool calls, cache and reasoning tokens.
-- **Automatic insights** — first failure with its causal path, tool-call loops, repeated identical prompts, runaway context growth, prompt-cache hit rate, self-time and cost hotspots.
-- **Agent swarms** — many agents across traces and processes as one run: who started whom, who messaged whom, per-agent calls and cost, activity over time, failed agents and runaway fan-out, swarm-wide limits (agents, fan-out rate, spend) enforced across processes, and one button to stop the whole swarm. Works over plain OpenTelemetry. [Swarms →](docs/swarms.md)
-- **Sessions and users** — multi-turn conversations grouped by `gen_ai.conversation.id`, with every turn's input, output, and feedback.
-- **Scores and feedback** — thumbs up/down in the dashboard, `POST /api/scores`, SDK scores, and OTel `gen_ai.evaluation.result` events, collected on the **Evaluations** page. [Evaluations →](docs/evaluations.md)
-- **Prompt registry** — every prompt your agents sent, versioned by content hash, with usage, cost, latency, and quality per version, so "which prompt is actually better" is a lookup. [Prompts →](docs/prompts.md)
-- **Datasets and experiments** — turn traces into test cases with one click, run a new prompt or model over them, and compare item by item: what regressed, what improved, what it cost. Gate releases in CI with `faultline experiments run --fail-under`. [Evals →](docs/datasets-and-experiments.md)
-- **LLM-as-judge** — `LLMJudge("correctness", judge=...)` with any model, plus exact-match, contains, regex, JSON, and similarity evaluators; score production traces with `evaluate_traces()`.
-- **Egress and data access** — every host your agents reached and every store they read, from HTTP spans, URLs in tool arguments, retrievals and memory; new destinations flagged; and an allowlist rule that blocks a call to an unapproved domain before it is made. [Access →](docs/access.md)
-- **Guardrails and kill switch** — policies that block, pause, or limit tool calls, LLM calls, and agents *before they run*: stop tool loops, runaway spend, production deletes, unapproved models, and swarm fan-out; try a policy in `monitor` mode or simulate it on recorded traces first; halt a trace, an agent, a service, a swarm, or everything in one click. [Guardrails →](docs/guardrails.md)
-- **Human approvals** — a `require_approval` rule pauses the call and puts it on the **Approvals** page with its arguments; the agent waits (without blocking the event loop in async code) until someone approves or rejects, or the request times out. [Approvals →](docs/approvals.md)
-- **Alerts** — Slack, Discord, or signed webhook notifications for failure spikes, spend, expensive traces, p95 latency, agents stuck in tool loops, swarms that grow or spend too fast, agents looping between each other, and hosts reached for the first time. [Alerts →](docs/alerts.md)
-- **Accurate cost tracking** — per-million-token pricing with cache-read/cache-write rates, current Claude, GPT, and Gemini prices built in, `faultline pricing sync` for everything else.
-- **MCP server** — `faultline mcp` lets Claude Code, Cursor, or any MCP client list, inspect, diagnose, and score your traces, compare experiments, and check alerts. [MCP →](docs/mcp.md)
-- **SQLite or PostgreSQL** — SQLite for a zero-setup local install; `FAULTLINE_DB_URL=postgresql://...` for a shared team server, with every feature on both.
-- **Replay and time travel** — deterministic replay and checkpoint forking for workflows built with the Faultline runtime.
-- **Privacy and retention** — secret redaction, `FAULTLINE_CAPTURE_CONTENT=false`, content truncation, `faultline traces prune --older-than 30d`.
-- **Optional runtime** — Faultline also includes an async multi-agent runtime (workflows, tools with approval gates, budgets, RAG, memory) if you want orchestration and observability in one package.
+Faultline is an AI agent observability and debugging platform designed
+to provide visibility into the execution of intelligent agents,
+LLM-powered applications, and multi-agent workflows.
 
-### How it fits together
+Traditional debugging tools are not designed for systems where model
+responses, tool calls, execution paths, and intermediate states can
+change between runs.
+
+Faultline addresses this challenge by capturing structured execution
+traces, analyzing runtime behavior, identifying failures, and enabling
+replay of recorded executions.
+
+It brings agent execution, performance monitoring, workflow visualization,
+and debugging into a unified developer interface.
+
+## The Problem
+
+As AI applications become more autonomous, understanding their behavior
+becomes increasingly difficult.
+
+Developers frequently encounter:
+
+- Non-deterministic model responses.
+- Unexpected agent decisions and execution paths.
+- Repeated or unsuccessful tool invocations.
+- Failures across interconnected agents.
+- Growing context windows and token consumption.
+- Difficulty reproducing previous execution failures.
+- Limited visibility into latency and operational costs.
+- Behavioral regressions after prompt or model changes.
+
+Faultline makes these execution patterns observable, inspectable,
+and easier to reproduce.
+
+---
+
+## Features
+
+### Agent Observability
+
+- Capture agent executions and intermediate states.
+- Inspect LLM requests, responses, and tool invocations.
+- Track execution duration, status, and dependencies.
+- Monitor token consumption and model usage.
+- Explore execution metadata through structured traces.
+
+### Execution Tracing
+
+- Hierarchical trace and span visualization.
+- Interactive execution timelines.
+- Detailed input and output inspection.
+- Parent-child execution relationships.
+- Error propagation across execution steps.
+- Search and filter recorded executions.
+
+### Automated Failure Analysis
+
+- Identify the first failing execution step.
+- Detect repeated tool calls and execution loops.
+- Analyze unexpected execution behavior.
+- Identify latency and cost bottlenecks.
+- Investigate context growth across model calls.
+
+### Replay & Time-Travel Debugging
+
+- Reproduce supported recorded executions.
+- Inspect historical execution states.
+- Reuse previously captured model and tool responses.
+- Explore alternative execution paths through checkpoint forking.
+- Reduce unnecessary external API calls during deterministic replay.
+- Compare original and replayed executions.
+
+### Multi-Agent Visualization
+
+- Visualize relationships between cooperating agents.
+- Inspect agent-to-agent interactions.
+- Track execution dependencies.
+- Analyze individual agent performance.
+- Understand sequential and parallel execution paths.
+
+### Cost & Performance Monitoring
+
+- Track model-level token consumption.
+- Monitor execution latency.
+- Analyze estimated LLM costs.
+- Identify expensive execution steps.
+- Compare resource consumption across runs.
+
+### Developer Integration
+
+- Python SDK integration.
+- TypeScript SDK integration.
+- OpenTelemetry-compatible trace ingestion.
+- OpenAI and Anthropic client instrumentation.
+- REST API for execution data and analysis.
+- Integration with existing agent workflows.
+
+---
+
+## System Architecture
+
+Faultline separates execution instrumentation, trace processing,
+storage, analysis, and visualization into independent layers.
+
+```mermaid
+flowchart TB
+
+    subgraph APP["Application Layer"]
+        A1["LLM Applications"]
+        A2["AI Agents"]
+        A3["Multi-Agent Workflows"]
+    end
+
+    subgraph SDK["Instrumentation Layer"]
+        B1["Python SDK"]
+        B2["TypeScript SDK"]
+        B3["OpenTelemetry"]
+        B4["LLM Instrumentation"]
+    end
+
+    subgraph API["Backend Layer"]
+        C1["FastAPI"]
+        C2["Trace Ingestion"]
+        C3["Event Processing"]
+        C4["Trace Normalization"]
+    end
+
+    subgraph STORAGE["Storage Layer"]
+        D1[("Execution Traces")]
+        D2[("Spans and Events")]
+        D3[("Execution Metadata")]
+        D4[("Checkpoints")]
+    end
+
+    subgraph ENGINE["Analysis and Debugging"]
+        E1["Failure Analysis"]
+        E2["Replay Engine"]
+        E3["Execution Comparison"]
+        E4["Cost and Latency Analysis"]
+    end
+
+    subgraph UI["Faultline Dashboard"]
+        F1["Overview"]
+        F2["Trace Explorer"]
+        F3["Workflow Visualization"]
+        F4["Replay Studio"]
+        F5["Performance Analytics"]
+    end
+
+    A1 --> SDK
+    A2 --> SDK
+    A3 --> SDK
+
+    SDK --> C1
+    C1 --> C2
+    C2 --> C3
+    C3 --> C4
+
+    C4 --> STORAGE
+
+    STORAGE --> E1
+    STORAGE --> E2
+    STORAGE --> E3
+    STORAGE --> E4
+
+    ENGINE --> UI
+```
+
+### Architecture Components
+
+| Component | Responsibility |
+|---|---|
+| Instrumentation Layer | Captures execution events from AI applications and agents. |
+| Trace Ingestion | Receives execution data through SDKs and OpenTelemetry. |
+| Event Processor | Normalizes incoming execution events into structured records. |
+| Storage Layer | Persists traces, spans, metadata, and checkpoints. |
+| Analysis Engine | Identifies failures, execution patterns, and bottlenecks. |
+| Replay Engine | Reconstructs supported recorded executions. |
+| Comparison Engine | Analyzes differences between execution runs. |
+| Dashboard | Provides interactive debugging and monitoring interfaces. |
+
+---
+
+## Execution Lifecycle
+
+Every agent execution generates a collection of events representing
+model calls, tool invocations, intermediate steps, and execution results.
 
 ```mermaid
 flowchart LR
-    subgraph sources["Your agents"]
-        A["OpenTelemetry frameworks<br/>OpenAI Agents SDK, Pydantic AI,<br/>LangGraph, CrewAI, Vercel AI SDK"]
-        B["Python and TypeScript SDKs<br/>observe(), trace()"]
-        C["OpenAI and Anthropic clients<br/>instrument_openai()"]
-        D["Faultline runtime<br/>Workflow and Agent"]
+
+    A["Agent Initialized"] --> B["Execution Started"]
+    B --> C["Events Captured"]
+    C --> D["Traces Generated"]
+    D --> E["Traces Stored"]
+    E --> F["Execution Analyzed"]
+    F --> G["Dashboard"]
+
+    G --> H["Inspect"]
+    G --> I["Compare"]
+    G --> J["Replay"]
+```
+
+### Execution Flow
+
+1. An AI agent starts executing a task.
+2. The instrumentation layer captures execution events.
+3. Model calls and tool invocations are recorded as spans.
+4. Events are processed and organized into a structured trace.
+5. Trace data is persisted in the storage layer.
+6. The analysis engine evaluates execution behavior.
+7. Developers inspect results through the Faultline dashboard.
+
+---
+
+## Trace Structure
+
+A trace represents a complete execution, while spans represent
+individual operations within that execution.
+
+An execution may contain multiple nested model calls, tool invocations,
+agent interactions, and intermediate tasks.
+
+```mermaid
+flowchart TD
+
+    A["Root Trace: Agent Execution"]
+
+    A --> B["Span: Input Processing"]
+    A --> C["Span: Planning"]
+    A --> D["Span: Task Execution"]
+    A --> E["Span: Final Response"]
+
+    C --> C1["LLM Request"]
+    C --> C2["LLM Response"]
+
+    D --> D1["Tool Invocation"]
+    D --> D2["Data Retrieval"]
+    D --> D3["Sub-Agent Execution"]
+
+    D3 --> D4["Model Call"]
+    D3 --> D5["Tool Result"]
+```
+
+Each span can contain execution information such as:
+
+| Attribute | Description |
+|---|---|
+| Trace ID | Identifier for the complete execution. |
+| Span ID | Identifier for an individual operation. |
+| Parent Span | Reference to the parent operation. |
+| Operation | Model call, tool invocation, or agent task. |
+| Input | Data provided to the operation. |
+| Output | Result returned by the operation. |
+| Duration | Time taken to complete the operation. |
+| Status | Execution success or failure. |
+| Tokens | Token consumption where applicable. |
+| Cost | Estimated model invocation cost. |
+| Metadata | Additional execution context. |
+
+---
+
+## Agent Execution Sequence
+
+The following diagram illustrates how execution events are captured
+during a typical instrumented AI agent workflow.
+
+```mermaid
+sequenceDiagram
+
+    participant U as User
+    participant A as AI Agent
+    participant L as LLM
+    participant T as External Tool
+    participant S as Instrumentation
+    participant F as Faultline API
+    participant D as Database
+
+    U->>A: Submit task
+    A->>S: Start trace
+
+    A->>L: Model request
+    L-->>A: Model response
+
+    A->>S: Record model span
+
+    A->>T: Invoke tool
+    T-->>A: Tool result
+
+    A->>S: Record tool span
+
+    A->>L: Generate final response
+    L-->>A: Response
+
+    A->>S: Complete trace
+    S->>F: Submit execution data
+    F->>F: Process and normalize
+    F->>D: Store trace and spans
+
+    A-->>U: Final result
+
+    Note over F,D: Execution available for inspection
+```
+
+---
+
+## Replay & Time-Travel Debugging
+
+AI agent behavior can vary even when the same input is provided.
+This makes reproducing execution failures difficult.
+
+Faultline's replay capabilities allow developers to inspect previously
+recorded execution data and reconstruct supported workflows without
+necessarily repeating every external model or tool invocation.
+
+```mermaid
+flowchart TD
+
+    A["Original Agent Execution"]
+
+    A --> B["Capture Model Responses"]
+    A --> C["Capture Tool Results"]
+    A --> D["Capture Execution State"]
+
+    B --> E[("Recorded Execution")]
+    C --> E
+    D --> E
+
+    E --> F["Replay Engine"]
+
+    F --> G["Deterministic Replay"]
+    F --> H["Checkpoint Forking"]
+    F --> I["Execution Inspection"]
+
+    G --> J["Reproduced Execution"]
+    H --> K["Alternative Execution"]
+    I --> L["Debugging Insights"]
+
+    J --> M["Execution Comparison"]
+    K --> M
+    L --> M
+```
+
+### Original Execution vs Replay
+
+```mermaid
+sequenceDiagram
+
+    participant A as Agent
+    participant L as External LLM
+    participant T as External Tool
+    participant R as Recorded Data
+
+    rect rgb(120, 120, 120, 0.08)
+        Note over A,R: Original Execution
+
+        A->>L: Model request
+        L-->>A: Model response
+        A->>R: Record response
+
+        A->>T: Tool invocation
+        T-->>A: Tool result
+        A->>R: Record result
     end
-    B -.->|"checked before every tool call,<br/>LLM call, and agent start"| G["Guardrails: policies,<br/>limits, approvals, halts"]
-    C -.-> G
-    D -.-> G
-    A -- "OTLP /v1/traces" --> M["Ingest and GenAI<br/>semantic mapping"]
-    B -- "SDK" --> M
-    C -- "SDK" --> M
-    M --> S[("SQLite or PostgreSQL<br/>traces, sessions, scores, datasets,<br/>swarms, policies, access records")]
-    D --> S
-    S -- "policies and halts" --> G
-    G -- "decisions" --> S
-    S --> I["Insights: root cause, loops,<br/>context growth, cost hotspots"]
-    S --> W["Swarms: agent graph, swarm-wide<br/>limits, egress and data access"]
-    S --> E["Experiments and<br/>LLM-as-judge evaluators"]
-    S --> AL["Alert rules: runs, swarms,<br/>new destinations"]
-    AL -- "Slack, Discord, webhook" --> N["Notifications"]
-    I --> UI["Dashboard"]
-    W --> UI
-    E --> UI
-    I --> MCP["MCP server<br/>Claude Code, Cursor"]
-    I --> CLI["CLI and REST API"]
+
+    rect rgb(120, 120, 120, 0.08)
+        Note over A,R: Deterministic Replay
+
+        A->>R: Retrieve recorded model response
+        R-->>A: Stored response
+
+        A->>R: Retrieve recorded tool result
+        R-->>A: Stored result
+
+        Note over A,R: No repeated external calls for recorded operations
+    end
 ```
 
-Everything above the database is observation; **Guardrails** is the one part that runs *before* your agent acts, so a policy can stop a call instead of reporting it. [Governance →](docs/governance.md)
+### Execution Modes
+
+| Mode | Description |
+|---|---|
+| Record | Execute a workflow and capture its runtime behavior. |
+| Replay | Reconstruct supported operations using recorded execution data. |
+| Fork | Explore an alternative execution path from a supported checkpoint. |
+| Live | Execute against external providers when live execution is explicitly selected. |
+
+Deterministic replay depends on the availability of recorded responses
+and the workflow's replay support.
 
 ---
 
-## Observe an existing agent in 60 seconds
+## Failure Analysis
 
-```bash
-pip install -e ".[otlp]"         # from source checkout (upstream PyPI: agentmesh-ai[otlp])
-faultline dashboard              # http://127.0.0.1:8787 — OTLP endpoint at /v1/traces
+Faultline helps developers investigate failures by connecting error
+events with their surrounding execution context.
+
+```mermaid
+flowchart TD
+
+    A["Agent Execution"] --> B["Planning"]
+    B --> C["Model Call"]
+    C --> D["Tool Invocation"]
+
+    D --> E{"Tool Successful?"}
+
+    E -->|Yes| F["Continue Execution"]
+    E -->|No| G["Failure Detected"]
+
+    G --> H["Inspect Error"]
+    G --> I["Analyze Parent Spans"]
+    G --> J["Inspect Previous Attempts"]
+
+    H --> K["Failure Diagnosis"]
+    I --> K
+    J --> K
+
+    K --> L["Debug and Replay"]
+
+    classDef failure fill:#991b1b,color:#ffffff,stroke:#ef4444;
+    class G,H failure;
 ```
 
-> Add `[postgres]` for PostgreSQL storage. See [Quickstart from source](#quickstart-from-source) for full source setup instructions.
+Failure analysis can help identify:
 
-**Option A — any OpenTelemetry-instrumented framework:**
-
-```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:8787"
-python my_agent.py
-```
-
-**Option B — plain Python with the SDK:**
-
-```python
-import faultline
-
-faultline.init(service_name="support-bot")     # writes to the local Faultline database
-faultline.instrument_anthropic()               # and/or faultline.instrument_openai()
-
-@faultline.observe(kind="tool")
-def lookup_order(order_id: str) -> dict: ...
-
-@faultline.observe(kind="agent")
-def support_agent(question: str) -> str: ...
-
-with faultline.trace("support-turn", session_id="chat-42", user_id="u-7"):
-    answer = support_agent("Where is my order?")
-    faultline.score("resolved", True)
-```
-
-Try it offline: `python examples/sdk_quickstart.py`, then open the **Sessions** and **Traces** pages.
-
-**Option C — TypeScript / Node.js:**
-
-```ts
-import OpenAI from "openai";
-import { init, instrumentOpenAI, observe, trace } from "agentmesh-sdk";   // npm install agentmesh-sdk
-
-init({ serviceName: "support-bot" });                 // sends to http://127.0.0.1:8787
-const openai = instrumentOpenAI(new OpenAI());
-const lookupOrder = observe(async (id: string) => ({ id, status: "shipped" }), { kind: "tool", name: "lookup_order" });
-
-await trace("support-turn", { sessionId: "chat-42" }, async () => lookupOrder("A-1001"));
-```
-
-**Option D — ask your coding agent:**
-
-```bash
-claude mcp add faultline -- faultline mcp --db /absolute/path/.faultline/faultline.db
-# "Diagnose the most recent failed trace"
-```
+- Failed model requests.
+- Tool execution errors.
+- Repeated invocation patterns.
+- Invalid intermediate responses.
+- Unexpected retries.
+- Execution bottlenecks.
+- Downstream failures caused by earlier operations.
 
 ---
 
-## Test changes before you ship them
+## Multi-Agent Workflows
 
-Save good (and bad) production answers as a dataset, run the new version over it, and compare:
+Faultline provides visibility into systems where multiple agents
+collaborate to complete a larger task.
 
-```python
-from faultline import Contains, LLMJudge
+Instead of inspecting each agent independently, developers can explore
+execution relationships and dependencies across the workflow.
 
-result = faultline.run_experiment(
-    "support-regressions",                      # built from traces with "Add to dataset"
-    task=support_agent_v2,
-    evaluators=[Contains(), LLMJudge("correctness", judge=call_my_llm)],
-    name="prompt-v2",
-)
-print(result.format_summary())
+```mermaid
+flowchart TD
+
+    U["User Request"] --> O["Orchestrator Agent"]
+
+    O --> P["Planning Agent"]
+
+    P --> R1["Research Agent A"]
+    P --> R2["Research Agent B"]
+    P --> R3["Research Agent C"]
+
+    R1 --> T1["Search Tool"]
+    R2 --> T2["Retrieval Tool"]
+    R3 --> T3["External API"]
+
+    T1 --> W["Writer Agent"]
+    T2 --> W
+    T3 --> W
+
+    W --> V["Reviewer Agent"]
+    V --> F["Final Response"]
+
+    O -.-> D["Faultline Trace Engine"]
+    P -.-> D
+    R1 -.-> D
+    R2 -.-> D
+    R3 -.-> D
+    W -.-> D
+    V -.-> D
+
+    D --> S[("Execution Storage")]
+    S --> UI["Faultline Dashboard"]
 ```
 
-```bash
-# In CI: fail the build if quality drops or any item regresses against the last release
-faultline experiments run --dataset support-regressions --task app.py:support_agent_v2 \
-  --evaluator contains --fail-under contains=0.9 --baseline exp_1234 --fail-on-regression
-```
-
-And get told when production misbehaves:
-
-```bash
-faultline alerts add --name "tool loops" --kind loop_detected --threshold 4 --webhook https://hooks.slack.com/services/...
-faultline alerts add --name "checkout failures" --kind failure_rate --threshold 0.2 --window 15m --workflow checkout
-faultline alerts add --name "unknown egress" --kind new_destination --threshold 1 --access-kind network
-```
-
-Try both offline: `python examples/datasets_experiments.py`, then open **Datasets & Evals** and **Alerts**.
-
----
-
-## See a swarm as one run
-
-A planner fans work out to researchers in other processes; they report to a writer. Each worker is its own trace, so trace by trace the run is invisible. Group them into a swarm:
-
-```python
-with faultline.swarm("market research"):
-    with faultline.trace("orchestrator"):
-        context = faultline.swarm_context()            # send with each task
-
-# in each worker process
-with faultline.trace("research", spawned_by=task.context):
-    researcher(task)                                   # @faultline.observe(kind="agent")
-    faultline.send_message("writer", notes)
-```
-
-The **Swarms** page draws the agent graph across traces (grouped by role for swarms of hundreds of agents), charts agents running over time, flags failed agents, runaway fan-out, deep nesting, and cost hotspots, and has a **Stop swarm** button that halts every agent in it. A policy can cap the swarm itself — total agents, agents running at once, agents started per minute, spend, tokens, runtime — counted across every process, and Faultline halts a swarm that goes past them. No SDK? Set the `faultline.swarm.id` resource attribute and add a span link to the spawning span. Try it offline: `python examples/agent_swarm.py`.
-
-![Swarm view: activity over time, insights, and the agent graph](https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/swarm.png)
-
----
-
-## Know what your agents touched
-
-After an incident the two questions are always the same: *did it talk to anything it shouldn't have?* and *what data did it read first?* Faultline answers both from the traces you already send — no extra SDK calls — by reading hosts out of HTTP spans and the URLs in tool arguments, plus retrievals, memory operations, databases, and files.
-
-```bash
-faultline access summary --kind network     # every host reached, most used first, new ones flagged
-faultline alerts add --name "unknown egress" --kind new_destination --threshold 1 --access-kind network
-```
-
-The **Access** page flags anything reached for the first time in the range, a trace shows a **Reached** card, and a swarm gets an **Access** tab. To stop a call instead of recording it, a policy rule matching on `host` is an allowlist enforced before the request is made. [Access →](docs/access.md)
-
----
-
-## Stop agents that misbehave
-
-Observability shows you the loop after it happened. Guardrails stop it while it happens. Policies are checked before every tool call, LLM call, and agent start:
-
-```yaml
-name: production-safety
-mode: enforce                  # or monitor: record what would be blocked, block nothing
-limits:
-  max_repeated_calls: 3        # the same tool with the same arguments: a loop
-  max_cost_usd: 5              # per trace
-  max_child_agents: 10         # swarm fan-out
-rules:
-  - name: no-production-deletes
-    match: {tool: "delete_*", arguments: {env: production}}
-    action: deny
-  - name: refunds-need-approval
-    match: {tool: issue_refund}
-    action: require_approval   # waits for a reviewer on the Approvals page
-  - name: approved-domains-only
-    match: {kind: tool, host: "*"}            # only calls that reach a host at all
-    except: {host: ["*.mycompany.com", "api.openai.com"]}
-    action: deny               # an egress allowlist, checked before the request is made
-```
-
-```bash
-faultline policy simulate policy.yaml --hours 24     # what would it have blocked yesterday?
-faultline policy apply policy.yaml
-faultline halt create --service support-bot --reason "Refund loop"   # kill switch
-```
-
-A blocked call raises `faultline.PolicyViolation` inside the agent, a paused one waits on the **Approvals** page, and every decision shows up on the trace and the **Guardrails** page. Enforced in the Python SDK, OpenAI/Anthropic instrumentation, and the Faultline runtime; TypeScript SDK enforcement is next. Try it offline: `python examples/guardrails.py`.
-
-![Guardrails: policies in enforce and monitor mode, recent decisions, and an active halt](https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/guardrails.png)
-
----
-
-## Quickstart from source
-
-### Windows PowerShell
-
-```powershell
-git clone https://github.com/ast-haaa/Faultline.git
-cd Faultline
-py -3.13 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[otlp]"
-faultline demo seed --reset
-faultline dashboard --host 127.0.0.1 --port 8790
-```
-
-### macOS/Linux
-
-```bash
-git clone https://github.com/ast-haaa/Faultline.git
-cd Faultline
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[otlp]"
-faultline demo seed --reset
-faultline dashboard --host 127.0.0.1 --port 8790
-```
-
-Open [http://127.0.0.1:8790](http://127.0.0.1:8790) — you'll see the full dashboard with seeded demo traces.
-
-In a second terminal, run real examples against the live dashboard:
-
-```bash
-FAULTLINE_DB_URL=.faultline/faultline.db python examples/sdk_quickstart.py   # SDK tracing, no API keys
-python examples/hello_agent.py
-python examples/researcher_writer_reviewer.py
-python examples/tool_calling_agent.py
-python examples/rag_document_qa.py
-python examples/failed_run_debugging.py
-```
-
-See [Setup.md](Setup.md) for the full setup guide including provider configuration, Docker, and PostgreSQL.
-
----
-
-## Docker (one command)
-
-```bash
-docker compose up --build
-```
-
-Open [http://127.0.0.1:8787](http://127.0.0.1:8787). Demo data is seeded on start (set `FAULTLINE_DEMO_SEED=false` or `AGENTMESH_DEMO_SEED=false` to keep your own traces). The port is published on localhost only; before exposing it, set `FAULTLINE_AUTH_MODE=api_key` and `FAULTLINE_API_KEY` in `.env` — see [docs/docker.md](docs/docker.md).
-
----
-
-## Built-in Runtime Example
-
-If you are starting a new project, the Faultline runtime gives you orchestration with tracing, budgets, approvals, and replay built in:
-
-```python
-import asyncio
-
-from faultline import Agent, MockModelProvider, Workflow, WorkflowMode
-
-
-async def main() -> None:
-    provider = MockModelProvider(["Draft plan", "Final answer"])
-    workflow = Workflow("hello-team", mode=WorkflowMode.SEQUENTIAL)
-    workflow.add_agent(Agent("planner", "Planner", "Create a short plan.", provider))
-    workflow.add_agent(Agent("writer", "Writer", "Write the final answer.", provider))
-    workflow.add_step("planner", "Plan a launch checklist")
-    workflow.add_step("writer", "Turn the plan into a concise response")
-
-    result = await workflow.run({"goal": "ship a demo"})
-    print(result.trace_id)
-    print(result.output)
-
-
-asyncio.run(main())
-```
-
-Replace `MockModelProvider` with `OpenAICompatibleProvider`, `AnthropicProvider`, `OllamaProvider`, or any other provider — traces look identical regardless of which model you use.
+This enables developers to inspect agent responsibilities, execution
+dependencies, individual failures, and resource consumption across
+complex workflows.
 
 ---
 
 ## Dashboard
 
-The local dashboard is built around production debugging workflows, with a command palette (Ctrl/⌘ K), a global time range, and light and dark themes:
+The Faultline dashboard brings execution monitoring and debugging
+tools together in a unified interface.
 
-| Page | What you get |
+| Module | Capabilities |
 |---|---|
-| **Overview** | KPI cards with sparklines (traces, error rate, p95 latency, tokens, cost), trace volume and latency charts, failures grouped into issues, spend by model, provider health |
-| **Traces** | Dense searchable table with shareable filters and CSV export; a trace view with the span tree and waterfall in one searchable timeline, automatic insights, a span panel with chat-style input/output, side-by-side comparison with another run, keyboard navigation, export, replay |
-| **Swarms** | Swarm runs across traces and processes: an agent graph (or role graph for large swarms), activity over time, insights, agents, messages, and Stop swarm |
-| **Sessions** | Multi-turn conversations: every turn's input, output, status, cost, and feedback in order |
-| **Datasets** | Datasets built from traces or by hand, experiment runs with per-evaluator scores, and item-by-item comparison of two runs |
-| **Evaluations** | Every score on your traces — from evaluators, LLM judges, and people — with what was judged and why |
-| **Prompts** | Prompt versions with usage, cost, latency, and quality per version, so you can see which one is actually better |
-| **Access** | Hosts agents reached and data they read, with new destinations flagged, per-agent drill-down, and links to the run |
-| **Guardrails** | Policies with a YAML editor, templates, and simulation on recorded traces; blocked, approval, and would-block decisions; swarm-limit usage; a kill switch for a trace, an agent, a service, a swarm, or everything |
-| **Approvals** | The review queue: risky tool calls paused by a `require_approval` rule, with their arguments, the agent that asked, and Approve/Reject |
-| **Alerts** | Alert rules with live state, one-click test notifications, and alert history; run, swarm, and egress anomaly kinds |
-| **Connect** | Your OTLP endpoint and copy-paste setup for OpenTelemetry, the Python and TypeScript SDKs, OpenAI Agents SDK, Pydantic AI, and MCP |
-| **Workflows** | Node graph with agent/task/model/tool/memory/approval nodes, status, retries, cost, latency |
-| **Agents** | Role, model/provider, cost/token trends, tool calls, memory operations, errors |
-| **Models** | Provider health, calls, token split, cost, latency, p95, error rate, rate limits |
-| **Costs** | Spend today/week/month, budget used/remaining, failed-run waste, cache savings |
-| **Tools** | Tool call inspector with permissions, approval status, side effects, sandbox logs |
-| **Memory & RAG** | Memory operations, versioned records, retrieved chunks, similarity scores, source metadata |
-| **Replay** | Deterministic replay of a whole trace or from a selected span; simulated and live modes from the CLI/API |
-| **Settings** | Budgets, provider configuration, and the audit log |
+| Overview | Execution metrics, error rates, latency, token usage, and costs. |
+| Traces | Search, filter, and inspect recorded agent executions. |
+| Trace Details | Hierarchical spans, execution timelines, inputs, outputs, and errors. |
+| Workflows | Visual representation of execution paths and dependencies. |
+| Swarms | Multi-agent relationships, activity, and execution behavior. |
+| Models | Model usage, token consumption, latency, and performance. |
+| Tools | Tool invocations, execution arguments, results, and failures. |
+| Costs | Model-level and execution-level cost breakdowns. |
+| Replay | Inspect and reproduce supported recorded executions. |
+| Datasets | Organize recorded executions into reusable evaluation cases. |
+| Evaluations | Inspect evaluation results and execution quality. |
+| Settings | Manage supported application and runtime configurations. |
 
-<table>
-  <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/sessions.png" alt="Sessions page: a three-turn support conversation with inputs, outputs, status, and user feedback per turn"><br><b>Sessions</b> — every turn of a conversation, with feedback</td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/trace-detail-cockpit.png" alt="Trace detail: duration, spans, tokens, and cost, insights, a combined span tree and waterfall timeline, and the selected LLM span's details"><br><b>Trace detail</b> — timeline, insights, span details</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/overview-trace-launchpad.png" alt="Overview: KPI cards for traces, error rate, p95 latency, tokens, and cost, trace volume and latency charts, grouped issues, and spend by model"><br><b>Overview</b> — KPIs, trends, issues, spend by model</td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/workflow-graph.png" alt="Workflow graph: agent, model, and tool nodes with status, latency, cost, and tokens"><br><b>Workflow graph</b> — agents, model calls, and tools as nodes</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/experiment-compare.png" alt="Experiment comparison: two prompt versions over the same dataset, with regressed and improved items, score deltas, and links to each trace"><br><b>Experiments</b> — what a change improved and what it broke</td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/alerts.png" alt="Alerts page: rules for failed runs, expensive traces, tool loops, spend, swarm size, and new destinations, with firing state and recent notifications"><br><b>Alerts</b> — failures, spend, loops, swarm anomalies, and new destinations, to Slack or a webhook</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/guardrails.png" alt="Guardrails page: policies in enforce and monitor mode, blocked and would-block decisions, and an active halt stopping every agent"><br><b>Guardrails</b> — policies, decisions, and the kill switch</td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/approvals.png" alt="Approvals page: two refunds paused by a require_approval rule, with their arguments, the agent that asked, and Approve and Reject buttons"><br><b>Approvals</b> — risky calls waiting for a person</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/access.png" alt="Access page: hosts agents reached and stores they read, with new destinations flagged, accesses, agents, errors, and last use"><br><b>Access</b> — what your agents reached, and what is new</td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/cost-center.png" alt="Costs: spend today, this week, and this month, projected spend, failed-run waste, budget progress, spend over time, and token mix"><br><b>Costs</b> — spend, budget, failed-run waste, cost by model</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/connect.png" alt="Connect page: OTLP endpoint and setup snippets for OpenTelemetry, the Python SDK, OpenAI Agents SDK, and Pydantic AI"><br><b>Connect</b> — endpoint and copy-paste setup for your stack</td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/raghuece455/AgentMesh/main/dashboard/screenshots/replay-studio.png" alt="Replay studio: a recorded trace re-run step by step, with the original and replayed output side by side"><br><b>Replay</b> — re-run a trace from what was recorded</td>
-  </tr>
-</table>
+### Dashboard Data Flow
 
----
+```mermaid
+flowchart LR
 
-## Architecture
+    A[("Execution Database")] --> B["Backend API"]
 
+    B --> C["Metrics"]
+    B --> D["Trace Data"]
+    B --> E["Workflow Data"]
+    B --> F["Replay Data"]
+
+    C --> G["Overview"]
+    D --> H["Trace Explorer"]
+    E --> I["Workflow Graph"]
+    F --> J["Replay Studio"]
 ```
-Faultline
-├── Ingestion         OTLP/HTTP receiver (JSON + protobuf), GenAI semconv / OpenInference / OpenLLMetry mapping
-├── SDKs              Python and TypeScript: observe, trace, span, score, OpenAI + Anthropic auto-instrumentation
-├── Analysis          Root cause, loop detection, context growth, cache usage, hotspots
-├── Swarms            Membership by attribute or span link, agent graph, messages, swarm-wide limits
-├── Guardrails        Policy engine, per-trace and swarm limits, approvals, kill switch, egress allowlists
-├── Access            Hosts agents reached and data they read, derived from spans at ingest
-├── Evaluation        Datasets, experiments, comparisons, built-in and LLM-as-judge evaluators
-├── Alerts            Rule scheduler, run / swarm / egress anomaly kinds, Slack / Discord / signed webhooks
-├── MCP Server        Traces as tools for coding agents
-├── Core Runtime      Agents, Tasks, Workflows, Scheduler, Event Bus
-├── Observability     Tracing, Metrics, Logs, Replay, Cost Tracking, OpenTelemetry
-├── Tool Layer        MCP Proxy, Sandboxed Commands, Permissions, Human Approval
-├── Memory Layer      Workflow Memory, Long-term Memory, Vector Store, Checkpoints
-├── Model Providers   OpenAI-compatible, Ollama, Anthropic, Gemini, vLLM, Router
-├── Dashboard         Overview, Traces, Sessions, Swarms, Datasets, Alerts, Access, Guardrails, Approvals, Costs, Replay
-└── SDK + CLI
-```
-
-Key components:
-
-- `Workflow` — schedules steps and owns the run context.
-- `WorkflowScheduler` — executes sequential, parallel, dependency-aware, hierarchical, and event-driven workflows.
-- `Agent` — receives typed `AgentMessage` objects, executes tools, calls a model provider, returns an `AgentResult`.
-- `TraceRecorder` — writes every event to `SQLiteStore` or `PostgreSQLStore` (the same queries on both; see [docs/configuration.md](docs/configuration.md#postgresql)).
-- `ReplayEngine` — reconstructs prompts, outputs, tools, agent interactions, memory state, and checkpoints.
-- `TimeTravelDebugger` — inspects and forks workflow memory from checkpoints.
-- `FailedRunDiagnosis` — classifies failed runs from retries, errors, and budget events.
-- `PolicyEngine` — pure, testable evaluation of rules and limits; `Guardrails` applies it before every tool call, LLM call, and agent start, and `simulate()` replays a draft policy over recorded traces.
-- `SwarmLimitScheduler` — counts a swarm's agents, spend, and spawn rate across every process on the server and halts one that breaks its policy.
-- `ToolRegistry` — enforces permissions and optional human approval before execution.
-- `PluginManager` — registers custom tools, model providers, agents, planners, and evaluators.
 
 ---
 
 ## Technology Stack
 
-| Layer | Implementation |
+| Layer | Technologies |
 |---|---|
-| Core | Python 3.11+ |
-| API | FastAPI |
-| Dashboard frontend | React 19 + TypeScript + TailwindCSS + Recharts + React Flow |
-| Workflow engine | AsyncIO |
-| Messaging | In-memory event bus; optional Redis and NATS adapters |
-| Database | SQLite (default) or PostgreSQL 14+, with the same features on both |
-| SDKs | Python; TypeScript/JavaScript (`agentmesh-sdk`, Node.js 18+) |
-| Vector DB | FAISS adapter; SQLite vector fallback |
-| Tracing | OTLP/HTTP ingestion (OpenTelemetry GenAI semantic conventions); OTEL JSON export |
-| Packaging | `pyproject.toml` with uv-compatible dependency groups and extras |
-| Testing | pytest (SQLite and PostgreSQL), node:test for the TypeScript SDK |
-| Containerization | Dockerfile + Docker Compose |
+| Frontend | React, TypeScript, Tailwind CSS |
+| Backend | Python, FastAPI |
+| Execution Engine | AsyncIO |
+| Database | SQLite, PostgreSQL |
+| Charts and Analytics | Recharts |
+| Graph Visualization | React Flow |
+| Observability | OpenTelemetry |
+| SDK | Python, TypeScript |
+| API Architecture | REST API |
+| Testing | Pytest |
+| Containerization | Docker, Docker Compose |
 
 ---
 
-## Provider Support
+## Integration Architecture
 
-| Provider | Status |
-|---|---|
-| Mock (deterministic tests/CI) | ✅ included |
-| OpenAI-compatible (`/chat/completions`) | ✅ included |
-| Azure OpenAI | ✅ via `OpenAICompatibleProvider` |
-| Anthropic Messages API | ✅ included |
-| Google Gemini | ✅ included |
-| Ollama (local models) | ✅ included |
-| vLLM (OpenAI-compatible) | ✅ included |
-| Custom provider | ✅ implement `ModelProvider` |
-| Model router (cheap/local/coding routes) | ✅ included |
+Faultline is designed to integrate with existing AI applications
+without requiring developers to rebuild their agent orchestration logic.
+
+```mermaid
+flowchart TB
+
+    subgraph Frameworks["Agent Frameworks"]
+        A["LangGraph"]
+        B["CrewAI"]
+        C["OpenAI Agents SDK"]
+        D["Pydantic AI"]
+        E["Custom Agents"]
+    end
+
+    subgraph Providers["Model Providers"]
+        F["OpenAI"]
+        G["Anthropic"]
+        H["Gemini"]
+        I["OpenAI-Compatible APIs"]
+        J["Local Models"]
+    end
+
+    Frameworks --> K["Instrumentation"]
+    Providers --> K
+
+    K --> L["SDK / OpenTelemetry"]
+    L --> M["Faultline Backend"]
+    M --> N[("Trace Storage")]
+    N --> O["Analysis Engine"]
+    O --> P["Developer Dashboard"]
+```
+
+Framework integration depends on the available SDK instrumentation
+or compatible OpenTelemetry exporters.
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Python 3.11 or later
+- Node.js 18 or later
+- Git
+- Docker and Docker Compose for containerized deployment
+
+### Clone the Repository
 
 ```bash
-pip install -e ".[production]"   # all production adapters
-pip install -e ".[postgres]"     # PostgreSQL only
-pip install -e ".[redis]"        # Redis event bus
-pip install -e ".[nats]"         # NATS event bus
-pip install -e ".[faiss]"        # FAISS vector store
-pip install -e ".[otel]"         # OpenTelemetry export
-pip install -e ".[otlp]"         # accept OTLP protobuf on /v1/traces
+git clone https://github.com/ast-haaa/Faultline.git
+cd Faultline
 ```
 
----
-
-## Examples
-
-Runnable examples covering all major features:
-
-```
-examples/
-├── sdk_quickstart.py               # Trace plain Python with the SDK (offline)
-├── datasets_experiments.py         # Traces -> dataset -> two versions -> comparison (offline)
-├── guardrails.py                   # Block, break a loop, approve, and halt with a policy (offline)
-├── agent_swarm.py                  # A planner, 12 researchers in workers, a writer: one swarm (offline)
-├── policies/                       # Ready-to-apply policy files: production safety, swarm limits
-├── otel_genai_export.py            # Standard OpenTelemetry GenAI spans -> Faultline
-├── llm_client_auto_instrumentation.py  # instrument_openai() / instrument_anthropic()
-├── hello_agent.py                  # Single-agent workflow
-├── researcher_writer_reviewer.py   # 3-agent sequential pipeline
-├── parallel_multi_agent.py         # Parallel execution
-├── tool_calling_agent.py           # Agent with typed tools
-├── rag_document_qa.py              # RAG with tracing
-├── human_approval_workflow.py      # Approval gates
-├── cost_budget_workflow.py         # Budget constraints
-├── failed_run_debugging.py         # Failure diagnosis
-├── time_travel_debugging.py        # Replay from checkpoint
-├── multi_model_routing.py          # Dynamic provider routing
-├── ollama_local_model.py           # Local LLM
-├── openai_compatible_provider.py   # Generic OpenAI API
-└── ...
-sdks/typescript/examples/
-├── quickstart.mjs                  # Trace a Node.js agent with sessions and scores
-└── experiment.mjs                  # Run and grade an experiment from TypeScript
-```
-
----
-
-## CLI
+### Create a Virtual Environment
 
 ```bash
-faultline init
-faultline run examples/research_team.py
-faultline dashboard                                   # also serves OTLP at /v1/traces
-faultline mcp                                         # MCP server over stdio
-faultline demo seed
-faultline ingest trace.otlp.json                      # import an OTLP/JSON file
-faultline sessions list
-faultline swarms list                                 # agent swarms; faultline swarms show <swarm_id>
-faultline swarms check                                # evaluate swarm-wide limits now (the server also does this)
-faultline access summary                              # hosts reached and stores read; --kind network
-faultline access list --target pastebin --exact       # every access to one destination
-faultline sessions show <session_id>
-faultline traces list
-faultline traces show <trace_id>
-faultline traces insights <trace_id>                  # root cause, loops, context growth, hotspots
-faultline traces prune --older-than 30d [--dry-run]
-faultline datasets import support-regressions items.jsonl
-faultline datasets add-trace support-regressions <trace_id>
-faultline experiments run --dataset support-regressions --task app.py:answer --evaluator exact_match --fail-under exact_match=0.9
-faultline experiments compare <baseline_id> <candidate_id>
-faultline alerts add --name "daily spend" --kind cost --threshold 50 --window 1d --webhook <url>
-faultline alerts add --name "unknown egress" --kind new_destination --threshold 1 --access-kind network
-faultline alerts check                                # evaluate rules once (e.g. from cron)
-faultline policy apply policy.yaml                    # guardrails: block, pause, or limit agents
-faultline policy simulate policy.yaml --hours 24      # what a policy would have blocked
-faultline policy decisions --status blocked           # what it actually blocked
-faultline halt create --service support-bot           # kill switch; faultline halt release <id>
-faultline halt create --swarm <swarm_id>              # stop every agent in a swarm, in every process
-faultline pricing show claude-sonnet-5
-faultline pricing sync
-faultline traces export <trace_id> --out trace.json
-faultline traces export <trace_id> --format otel-json --out trace.otel.json
-faultline replay <trace_id> --mode deterministic
-faultline replay <trace_id> --mode simulated
-faultline replay <trace_id> --mode live --allow-side-effects
-faultline diagnose <trace_id>
-faultline costs summary
-faultline costs summary --dimension model
-faultline checkpoints list <trace_id>
-faultline checkpoints show <checkpoint_id>
-faultline doctor
-faultline validate traces
-faultline version
+python -m venv .venv
+```
+
+Activate the virtual environment.
+
+**Windows**
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+**macOS / Linux**
+
+```bash
+source .venv/bin/activate
+```
+
+### Docker Deployment
+
+Build and start the application using Docker Compose.
+
+```bash
+docker compose up --build
+```
+
+Stop the application:
+
+```bash
+docker compose down
+```
+
+### Testing
+
+Run the Python test suite:
+
+```bash
+python -m pytest
 ```
 
 ---
 
-## Security Model
+## Typical Debugging Workflow
 
-- Secrets (API keys, bearer tokens, private keys, credentials in URLs) are redacted before traces are stored, exported, or mirrored to a collector.
-- Optional API-key auth (`FAULTLINE_AUTH_MODE=api_key`) covers the dashboard, REST API, live event stream, WebSocket, and `/v1/traces`; the dashboard prompts for the key.
-- `FAULTLINE_CAPTURE_CONTENT=false` keeps prompt/response text, tool arguments, and retrieval queries out of storage; `/v1/traces` enforces a request size limit.
-- Tools declare permission levels (`READ`, `WRITE`, `EXECUTE`, `SENSITIVE`), and sensitive tools can require human approval before execution.
-- Policies can deny a call, pause it for human approval, or cap a trace or a whole swarm *before* it runs; a `host` rule is an egress allowlist enforced before the request is made.
-- Tool execution, memory writes, policy decisions, approvals, halts, and halt releases create audit records; `faultline traces prune` enforces retention and deletes swarm, policy, and access rows with their traces.
-- Alert webhooks can be signed (HMAC-SHA256), never follow redirects, and their URLs and secrets are masked in the API and dashboard.
+```mermaid
+flowchart TD
 
-See [SECURITY.md](SECURITY.md) for the full security policy and reporting instructions.
+    A["Integrate Instrumentation"]
+    B["Run AI Agent"]
+    C["Capture Execution"]
+    D["Open Trace Explorer"]
+    E{"Unexpected Behavior?"}
+    F["Inspect Failed Spans"]
+    G["Replay Recorded Execution"]
+    H["Modify Agent Logic"]
+    I["Compare Executions"]
+    J["Validate Behavior"]
 
----
+    A --> B --> C --> D --> E
 
-## Project Status
+    E -->|Yes| F
+    E -->|No| J
 
-`v0.5.0` — alpha. Ingestion, SDK, dashboard, guardrails, and runtime are ready for local development, evaluation, and single-team self-hosting.
+    F --> G
+    G --> H
+    H --> I
+    I --> E
+```
 
-**Implemented — observe:** OTLP/HTTP trace ingestion with GenAI semantic-convention mapping, Python and TypeScript tracing SDKs, OpenAI and Anthropic auto-instrumentation, sessions/users/tags, scores and feedback, automatic trace insights, agent swarms across traces and processes (graph, roles, messages, insights), egress and data-access records, per-MTok pricing with cache rates and community price sync, retention pruning, SQLite and PostgreSQL storage.
-
-**Implemented — evaluate:** datasets, experiments, comparisons, built-in and LLM-as-judge evaluators, prompt versions, CI gating.
-
-**Implemented — control:** policy engine with per-trace and swarm-wide limits, `monitor` mode and simulation on recorded traces, blocking human approvals, a kill switch for a trace / agent / service / swarm / everything, host allowlists that block egress before the call, and alerts for run, swarm, and new-destination anomalies over Slack, Discord, or signed webhooks.
-
-**Also:** MCP server, React dashboard (20 pages), Faultline runtime, CLI, Docker, CI.
-
-**Partial:** Dashboard auth is API-key only (no user accounts); guardrails are enforced in the Python SDK, the OpenAI/Anthropic instrumentation, and the runtime — TypeScript SDK enforcement is next; the alert and swarm-limit schedulers run inside one server process; no gRPC OTLP receiver (use a Collector).
-
-**Planned:** guardrails in the TypeScript SDK, OTLP logs, ClickHouse for very high trace volumes and very large swarms, scheduled online evaluation on the server, more client auto-instrumentation, login and RBAC. See [ROADMAP.md](ROADMAP.md).
-
----
-
-## FAQ
-
-**Do I have to build my agent with Faultline?**
-No. Send OpenTelemetry traces from any framework, wrap your own code with `@faultline.observe`, or instrument the OpenAI/Anthropic clients. The runtime is optional.
-
-**Does my data leave my machine?**
-Not unless you send it somewhere. Traces go to a local SQLite file, the dashboard runs locally, and Faultline has no telemetry of its own. Set `FAULTLINE_CAPTURE_CONTENT=false` to keep prompt and response text out of storage entirely.
-
-**Can Faultline actually stop an agent, or only watch it?**
-It can stop it. Policies are evaluated *before* each tool call, LLM call, and agent start, so a denied call raises `PolicyViolation` instead of running, a `require_approval` call waits for a person, and a halt stops every agent in a trace, an agent, a service, or a whole swarm — in every process that runs guardrails. Swarm-wide limits are counted on the server, so 200 workers cannot each obey a limit and still blow through it together. Enforcement lives in the Python SDK, the OpenAI/Anthropic instrumentation, and the runtime today. A `host` rule blocks a request before it is made, but it reads the call Faultline is given — for hard network isolation, pair it with an egress proxy. See [docs/guardrails.md](docs/guardrails.md).
-
-**Is it really free?**
-Yes, MIT licensed, with no paid tier or usage limits. You pay only your model providers.
-
-**How accurate are the costs?**
-Token counts come from the provider responses. Prices are list prices per million tokens, including prompt-cache read/write rates; `faultline pricing show <model>` tells you which rule applied, and `faultline pricing sync` refreshes prices for models not built in. Batch discounts and negotiated rates are not applied; override them with `FAULTLINE_PRICING_JSON`.
-
-**Can my team share one instance?**
-Yes: run it with `FAULTLINE_AUTH_MODE=api_key` and `FAULTLINE_DB_URL=postgresql://...` behind a TLS reverse proxy and point everyone's exporters at it. There are no per-user accounts yet.
-
-**How do I know a prompt or model change didn't make things worse?**
-Save representative traces to a dataset (**Add to dataset** on any trace), then run `faultline.run_experiment` (or `faultline experiments run` in CI) for the old and new version and compare them in **Datasets & Evals**. See [docs/datasets-and-experiments.md](docs/datasets-and-experiments.md).
-
-**My agents are in TypeScript. Does this work?**
-Yes. Use `agentmesh-sdk` from npm, or any OpenTelemetry exporter (the Vercel AI SDK's telemetry works as-is). See [docs/typescript-sdk.md](docs/typescript-sdk.md).
+A typical debugging session involves recording an execution,
+investigating unexpected behavior, identifying the affected operation,
+and comparing execution results after changes are introduced.
 
 ---
 
-## Contributing
+## Use Cases
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions, development workflow, and contribution areas.
-
-Good first issues are labeled [`good first issue`](https://github.com/ast-haaa/Faultline/issues?q=label%3A%22good+first+issue%22) in the issue tracker.
-
----
-
-## Documentation
-
-| Document | What it covers |
+| Use Case | Description |
 |---|---|
-| [docs/integrations.md](docs/integrations.md) | Trace any framework over OpenTelemetry — recipes and attribute mapping |
-| [docs/sdk.md](docs/sdk.md) | Python SDK and OpenAI/Anthropic auto-instrumentation |
-| [docs/typescript-sdk.md](docs/typescript-sdk.md) | TypeScript/JavaScript SDK (`agentmesh-sdk`) |
-| [docs/datasets-and-experiments.md](docs/datasets-and-experiments.md) | Datasets, experiments, evaluators, LLM-as-judge, CI gating |
-| [docs/swarms.md](docs/swarms.md) | Agent swarms across traces and processes: SDK, OpenTelemetry attributes, swarm graph, stopping a swarm |
-| [docs/access.md](docs/access.md) | Egress and data access: what agents reached, and allowlists that block a call before it is made |
-| [docs/guardrails.md](docs/guardrails.md) | Policies, limits, approvals, simulation, and the kill switch |
-| [docs/approvals.md](docs/approvals.md) | Human review for risky tool calls, in the SDK, runtime, and dashboard |
-| [docs/governance.md](docs/governance.md) | How the control features fit together: audit, limits, and what agents may do |
-| [docs/alerts.md](docs/alerts.md) | Alert rules and Slack / Discord / webhook notifications |
-| [docs/mcp.md](docs/mcp.md) | MCP server for Claude Code, Cursor, and other MCP clients |
-| [Setup.md](Setup.md) | Full setup guide — providers, Docker, PostgreSQL, troubleshooting |
-| [HOW_IT_WORKS.md](HOW_IT_WORKS.md) | Deep dive — architecture, sequence diagrams, data flow, use cases |
-| [ROADMAP.md](ROADMAP.md) | What shipped in v0.4 and v0.5, and what is planned for v0.6 and v1.0 |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute — setup, dev principles, adding providers |
-| [docs/](docs/) | Reference docs — agents, tools, memory, CLI, dashboard, OTEL |
+| Agent Debugging | Investigate unexpected decisions and execution failures. |
+| Workflow Analysis | Understand dependencies and behavior across multiple agents. |
+| Regression Investigation | Compare executions after model, prompt, or workflow changes. |
+| Performance Optimization | Identify slow operations and expensive model calls. |
+| Cost Monitoring | Understand token consumption and estimated execution costs. |
+| Failure Reproduction | Reconstruct supported historical executions. |
+| Development and Testing | Inspect agent behavior before deploying changes. |
+| AI Reliability | Improve visibility into complex AI-powered systems. |
 
 ---
 
-## Community
+## Design Principles
 
-- [GitHub Discussions](https://github.com/ast-haaa/Faultline/discussions) — questions, ideas, show and tell
-- [GitHub Issues](https://github.com/ast-haaa/Faultline/issues) — bug reports and feature requests
-- [CONTRIBUTING.md](CONTRIBUTING.md) — how to contribute
+Faultline is built around four core principles.
 
-If Faultline is useful to you, a ⭐ on GitHub helps others find it.
+**Observability**
+
+Every recorded execution should provide meaningful visibility into
+what the agent did and how individual operations contributed to
+the final result.
+
+**Reproducibility**
+
+Unexpected behavior should be easier to investigate through recorded
+responses, execution states, and replay mechanisms.
+
+**Extensibility**
+
+Developers should be able to integrate existing frameworks, model
+providers, and custom agent implementations.
+
+**Developer Experience**
+
+Complex execution data should be accessible through clear
+visualizations, structured traces, and intuitive debugging workflows.
+
+---
+
+<div align="center">
+
+**Faultline**
+
+Making AI agent execution observable, inspectable, and reproducible.
+
+</div>
+
+---
+
+## Documentation & Guides
+
+- [SDK Quickstart](SDK_QUICKSTART.md) — Python & TypeScript SDK instrumentation, remote ingestion, and examples
+- [Cloud Configuration](CLOUD_CONFIGURATION.md) — `FAULTLINE_MODE=cloud`, GitHub OAuth, PostgreSQL + RLS, and security controls
+- [Setup Guide](Setup.md) — local setup, Docker, providers, and troubleshooting
 
 ---
 
