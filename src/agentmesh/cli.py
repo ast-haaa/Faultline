@@ -15,9 +15,10 @@ from agentmesh.alerts import ALERT_KINDS
 from agentmesh.costs import CostTracker
 from agentmesh.dashboard import create_app
 from agentmesh.debug import FailedRunDiagnosis, ReplayEngine, TimeTravelDebugger
-from agentmesh.settings import AgentMeshSettings, default_db_path, env_get, env_int
+from agentmesh.settings import AgentMeshSettings, default_db_path, env_get, resolve_port
 from agentmesh.stores import create_store
 from agentmesh.tracing import TraceReplayer
+from agentmesh.types import sanitize_db_target
 
 
 def _load_dotenv() -> None:
@@ -52,7 +53,7 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
 
     dashboard_parser = subcommands.add_parser("dashboard", help="Run the local Faultline dashboard")
     dashboard_parser.add_argument("--host", default=env_get("FAULTLINE_HOST", "AGENTMESH_HOST", "127.0.0.1"))
-    dashboard_parser.add_argument("--port", type=int, default=env_int("FAULTLINE_PORT", "AGENTMESH_PORT", 8787))
+    dashboard_parser.add_argument("--port", type=int, default=resolve_port(8787))
 
     traces_parser = subcommands.add_parser("traces", help="Inspect traces")
     traces_subcommands = traces_parser.add_subparsers(dest="traces_command", required=True)
@@ -786,6 +787,8 @@ def _init_project() -> None:
 
 
 def _run_dashboard(db_path: str, host: str, port: int) -> None:
+    import logging
+
     import uvicorn
 
     settings = AgentMeshSettings.from_env()
@@ -793,6 +796,8 @@ def _run_dashboard(db_path: str, host: str, port: int) -> None:
         settings.validate_startup(host=host)
     except RuntimeError as exc:
         raise SystemExit(str(exc)) from exc
+    level_name = (settings.log_level or "INFO").strip().upper()
+    logging.basicConfig(level=getattr(logging, level_name, logging.INFO))
     app = create_app(db_path)
     local_base = f"http://{host}:{port}"
     public_base = (settings.public_url or local_base).rstrip("/")
@@ -807,7 +812,12 @@ def _run_dashboard(db_path: str, host: str, port: int) -> None:
     else:
         print(f"Faultline dashboard:   {local_base}")
     print(f"OTLP trace endpoint:   {public_base}/v1/traces  (OTEL_EXPORTER_OTLP_ENDPOINT={public_base})")
-    uvicorn_kwargs: dict[str, object] = {"host": host, "port": port, "proxy_headers": False}
+    uvicorn_kwargs: dict[str, object] = {
+        "host": host,
+        "port": port,
+        "proxy_headers": False,
+        "log_level": level_name.lower() if level_name in {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "TRACE"} else "info",
+    }
     if settings.trusted_proxies:
         uvicorn_kwargs["proxy_headers"] = True
         uvicorn_kwargs["forwarded_allow_ips"] = ",".join(settings.trusted_proxies)
@@ -953,7 +963,7 @@ def _doctor(db_path: str) -> dict[str, object]:
         "platform": platform.platform(),
         "faultline_version": _version(),
         "agentmesh_version": _version(),
-        "database": db_path,
+        "database": sanitize_db_target(db_path),
         "environment": {
             "FAULTLINE_DB_URL": bool(env_get("FAULTLINE_DB_URL", "AGENTMESH_DB_URL")),
             "FAULTLINE_AUTH_MODE": (env_get("FAULTLINE_AUTH_MODE", "AGENTMESH_AUTH_MODE", "none") or "none"),

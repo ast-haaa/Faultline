@@ -27,9 +27,10 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from decimal import Decimal
 from typing import Any, TypeVar
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from agentmesh.dependencies import optional_import
-from agentmesh.settings import env_float, env_int
+from agentmesh.settings import env_float, env_get, env_int, is_cloud_mode
 from agentmesh.storage import SQLiteStore
 from agentmesh.tenant import current_workspace_id, workspace_scope
 
@@ -42,27 +43,74 @@ _REFERENCES = re.compile(r"\s+references\s+\w+\s*\([^)]*\)", re.IGNORECASE)
 
 
 _R = TypeVar("_R")
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def normalize_postgres_dsn(
+    dsn: str,
+    *,
+    sslmode: str | None = None,
+    cloud_mode: bool | None = None,
+) -> str:
+    """Normalize PostgreSQL DSN schemes and apply managed-TLS defaults (Supabase / cloud).
+
+    - Converts ``postgres://`` and ``postgresql+psycopg://`` to ``postgresql://``.
+    - Leaves any explicit ``sslmode=...`` query parameter untouched.
+    - Injects ``sslmode=require`` when configured via ``FAULTLINE_DB_SSLMODE``, when connecting to
+      Supabase hosts (``*.supabase.co`` / ``*.supabase.com``), or in cloud mode for non-loopback hosts.
+    """
+    normalized = str(dsn).strip()
+    if normalized.startswith("postgresql+psycopg://"):
+        normalized = "postgresql://" + normalized[len("postgresql+psycopg://") :]
+    elif normalized.startswith("postgres://"):
+        normalized = "postgresql://" + normalized[len("postgres://") :]
+
+    parsed = urlsplit(normalized)
+    query_pairs = parse_qsl(parsed.query, keep_blank_values=True)
+    has_sslmode = any(key.lower() == "sslmode" for key, _ in query_pairs)
+    if has_sslmode:
+        return normalized
+
+    explicit_sslmode = sslmode if sslmode is not None else env_get("FAULTLINE_DB_SSLMODE")
+    host = (parsed.hostname or "").strip().lower()
+    in_cloud = is_cloud_mode() if cloud_mode is None else cloud_mode
+    is_supabase = host.endswith((".supabase.co", ".supabase.com"))
+    needs_ssl = bool(
+        explicit_sslmode
+        or is_supabase
+        or (in_cloud and host and host not in _LOOPBACK_HOSTS and host != "postgres")
+    )
+    if not needs_ssl:
+        return normalized
+
+    chosen_sslmode = (explicit_sslmode or "require").strip()
+    if not chosen_sslmode:
+        return normalized
+    query_pairs.append(("sslmode", chosen_sslmode))
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query_pairs), parsed.fragment))
 
 
 class PostgreSQLStore(SQLiteStore):
     """AgentMesh/Faultline storage on PostgreSQL: runtime traces, OTLP/SDK ingestion,
     sessions, auth, workspaces, datasets, experiments, guardrails, and RLS support.
-    Requires ``pip install "agentmesh-ai[postgres]"``."""
+    Requires ``pip install "faultline-ai[postgres]"``."""
 
     _dialect = "postgres"
 
     def __init__(self, dsn: str) -> None:  # noqa: D107 - intentionally does not call SQLiteStore.__init__
-        self.dsn = dsn
+        self.dsn = normalize_postgres_dsn(dsn)
         self.path = None  # type: ignore[assignment]
         self._lock = threading.RLock()
         pool_min = max(env_int("FAULTLINE_DB_POOL_MIN", None, 1), 1)
         pool_max = max(env_int("FAULTLINE_DB_POOL_MAX", None, 10), pool_min)
         pool_timeout = max(env_float("FAULTLINE_DB_POOL_TIMEOUT", None, 10.0), 1.0)
+        connect_timeout = max(env_int("FAULTLINE_DB_CONNECT_TIMEOUT", None, 10), 1)
         self._conn = PostgresConnection(
-            dsn,
+            self.dsn,
             pool_min=pool_min,
             pool_max=pool_max,
             pool_timeout=pool_timeout,
+            connect_timeout=connect_timeout,
         )  # type: ignore[assignment]
         with self._lock:
             _upgrade_legacy_schema(self._conn)
@@ -98,10 +146,18 @@ class PostgresConnection:
         pool_min: int = 1,
         pool_max: int = 10,
         pool_timeout: float = 10.0,
+        connect_timeout: int = 10,
     ) -> None:
         self._psycopg = optional_import("psycopg", "postgres")
-        self.dsn = dsn
-        self._pool = self._build_pool(dsn, pool_min=pool_min, pool_max=pool_max, pool_timeout=pool_timeout)
+        self.dsn = normalize_postgres_dsn(dsn)
+        self._connect_timeout = max(int(connect_timeout), 1)
+        self._pool = self._build_pool(
+            self.dsn,
+            pool_min=pool_min,
+            pool_max=pool_max,
+            pool_timeout=pool_timeout,
+            connect_timeout=self._connect_timeout,
+        )
         self._raw = self._connect()
         self._in_transaction = False
         self._tx_depth = 0
@@ -110,24 +166,46 @@ class PostgresConnection:
         self._translations: dict[str, str | None] = {}
 
     @staticmethod
-    def _build_pool(dsn: str, *, pool_min: int, pool_max: int, pool_timeout: float) -> Any | None:
+    def _build_pool(
+        dsn: str,
+        *,
+        pool_min: int,
+        pool_max: int,
+        pool_timeout: float,
+        connect_timeout: int = 10,
+    ) -> Any | None:
         try:
             from psycopg_pool import ConnectionPool
         except ImportError:
             return None
-        return ConnectionPool(
-            conninfo=dsn,
-            min_size=pool_min,
-            max_size=pool_max,
-            timeout=pool_timeout,
-            open=True,
-            kwargs={"autocommit": True, "prepare_threshold": None},
-        )
+        pool_kwargs: dict[str, Any] = {
+            "conninfo": dsn,
+            "min_size": pool_min,
+            "max_size": pool_max,
+            "timeout": pool_timeout,
+            "max_lifetime": 1800.0,
+            "max_idle": 300.0,
+            "open": True,
+            "kwargs": {
+                "autocommit": True,
+                "prepare_threshold": None,
+                "connect_timeout": connect_timeout,
+            },
+        }
+        check_fn = getattr(ConnectionPool, "check_connection", None)
+        if callable(check_fn):
+            pool_kwargs["check"] = check_fn
+        return ConnectionPool(**pool_kwargs)
 
     def _connect(self) -> Any:
         # No server-side prepared statements: they break behind transaction-pooling proxies
         # (PgBouncer, Supabase/Neon poolers), and the translated SQL is already cached here.
-        return self._psycopg.connect(self.dsn, autocommit=True, prepare_threshold=None)
+        return self._psycopg.connect(
+            self.dsn,
+            autocommit=True,
+            prepare_threshold=None,
+            connect_timeout=self._connect_timeout,
+        )
 
     def _active_raw(self) -> Any:
         pinned = getattr(self._local, "raw", None)

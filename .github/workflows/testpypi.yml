@@ -1,0 +1,105 @@
+name: TestPyPI Verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish sdist/wheel to TestPyPI via Trusted Publishing before smoke install test"
+        required: true
+        default: false
+        type: boolean
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Build React dashboard bundle
+        run: |
+          cd dashboard
+          npm ci
+          npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build sdist and wheel
+        env:
+          FAULTLINE_REQUIRE_DASHBOARD: "1"
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          python -m twine check dist/*
+      - name: Audit archive exclusions and dashboard payload
+        run: |
+          python - <<'EOF'
+          import glob, tarfile, zipfile
+
+          wheel = glob.glob("dist/*.whl")[0]
+          sdist = glob.glob("dist/*.tar.gz")[0]
+
+          wheel_names = set(zipfile.ZipFile(wheel).namelist())
+          assert "agentmesh/dashboard_dist/index.html" in wheel_names, "Missing bundled dashboard index.html in wheel"
+          assert any(n.startswith("agentmesh/dashboard_dist/assets/") and n.endswith(".js") for n in wheel_names)
+          assert "faultline/__init__.py" in wheel_names
+
+          with tarfile.open(sdist, "r:gz") as tf:
+              sdist_names = tf.getnames()
+          forbidden_fragments = ("/.env", "/.agentmesh/", "/.faultline/", "/smoke-artifacts/", "/node_modules/", ".db")
+          for entry in sdist_names:
+              if entry.endswith(".env.example"):
+                  continue
+              assert not any(bad in entry for bad in forbidden_fragments), f"Unexpected dev/secret file in sdist: {entry}"
+          print(f"Verified wheel ({len(wheel_names)} files) and sdist ({len(sdist_names)} entries)")
+          EOF
+      - name: Smoke-test wheel in clean virtual environment
+        run: |
+          python -m venv /tmp/clean-faultline-venv
+          /tmp/clean-faultline-venv/bin/pip install dist/*.whl
+          /tmp/clean-faultline-venv/bin/python -c "import faultline, agentmesh; from agentmesh.dashboard import dashboard_dist_dir; assert dashboard_dist_dir() is not None; print(faultline.__version__)"
+          /tmp/clean-faultline-venv/bin/faultline version
+          /tmp/clean-faultline-venv/bin/faultline --help > /dev/null
+      - name: Upload dist artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: testpypi-dist
+          path: dist/*
+
+  publish-testpypi:
+    needs: build-and-verify
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/faultline-ai
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: testpypi-dist
+          path: dist/
+      - name: Publish distribution to TestPyPI (never production PyPI)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true
+
+  verify-testpypi-install:
+    needs: publish-testpypi
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install from TestPyPI into isolated venv
+        run: |
+          python -m venv /tmp/testpypi-verify-venv
+          /tmp/testpypi-verify-venv/bin/pip install --upgrade pip
+          # Install runtime deps from PyPI, then faultline-ai from TestPyPI without waiting on mirror propagation
+          /tmp/testpypi-verify-venv/bin/pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ "faultline-ai"
+          /tmp/testpypi-verify-venv/bin/python -c "import faultline; print('Installed faultline version:', faultline.__version__)"
+          /tmp/testpypi-verify-venv/bin/faultline version

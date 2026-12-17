@@ -1,0 +1,82 @@
+# Render Blueprint for single-origin hosted Faultline (Landing + React Dashboard + FastAPI + OTLP Receiver)
+# Deploy against Supabase Managed PostgreSQL and GitHub OAuth.
+services:
+  - type: web
+    name: faultline
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    autoDeploy: true
+    healthCheckPath: /healthz
+    envVars:
+      # --- Operating mode & server ---
+      - key: FAULTLINE_MODE
+        value: cloud
+      - key: FAULTLINE_AUTH_MODE
+        value: oauth
+      - key: FAULTLINE_HOST
+        value: 0.0.0.0
+      - key: FAULTLINE_LOG_LEVEL
+        value: INFO
+      - key: FAULTLINE_CLOUD_INGEST_ENABLED
+        value: "true"
+      - key: FAULTLINE_RUN_MIGRATIONS_ON_START
+        value: "true"
+      - key: FAULTLINE_DEMO_SEED
+        value: "false"
+      - key: AGENTMESH_DEMO_SEED
+        value: "false"
+
+      # --- Required external secrets & URLs (set in Render Dashboard) ---
+      # Use Supabase Session Pooler (port 5432, IPv4 compatible) or Direct IPv6 connection with ?sslmode=require:
+      # postgresql://postgres.[PROJECT-REF]:[PASSWORD]@aws-0-[REGION].pooler.supabase.com:5432/postgres?sslmode=require
+      - key: DATABASE_URL
+        sync: false
+      # Exact HTTPS URL of your Render service or custom domain (no trailing slash), e.g. https://faultline.onrender.com
+      - key: FAULTLINE_PUBLIC_URL
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      # Exact callback registered in GitHub OAuth App: <FAULTLINE_PUBLIC_URL>/auth/github/callback
+      - key: GITHUB_CALLBACK_URL
+        sync: false
+
+      # --- Generated cryptographic secrets ---
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: FAULTLINE_API_KEY_PEPPER
+        generateValue: true
+      - key: FAULTLINE_METRICS_TOKEN
+        generateValue: true
+
+      # --- Proxy, PostgreSQL pooling, and ingestion safety caps ---
+      - key: FAULTLINE_TRUSTED_PROXIES
+        value: 127.0.0.1,10.0.0.0/8,100.64.0.0/10,172.16.0.0/12
+      - key: FAULTLINE_DB_SSLMODE
+        value: require
+      - key: FAULTLINE_DB_POOL_MIN
+        value: "1"
+      - key: FAULTLINE_DB_POOL_MAX
+        value: "10"
+      - key: FAULTLINE_DB_POOL_TIMEOUT
+        value: "10.0"
+      - key: FAULTLINE_DB_CONNECT_TIMEOUT
+        value: "10"
+      - key: FAULTLINE_SESSION_TTL_HOURS
+        value: "168"
+      - key: FAULTLINE_RATE_LIMIT_ENABLED
+        value: "true"
+      - key: FAULTLINE_RATE_LIMIT_RPM
+        value: "120"
+      - key: FAULTLINE_INGEST_RATE_LIMIT_RPM
+        value: "300"
+      - key: FAULTLINE_MAX_OTLP_BYTES
+        value: "8388608"
+      - key: FAULTLINE_MAX_SPANS_PER_BATCH
+        value: "1000"
+      - key: FAULTLINE_MAX_SSE_CONNECTIONS
+        value: "20"
+      - key: FAULTLINE_MAX_WS_CONNECTIONS
+        value: "20"

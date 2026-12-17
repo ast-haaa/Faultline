@@ -1157,7 +1157,9 @@ def rls_role_bootstrap_sql(role_name: str = "faultline_app") -> str:
         f"END $$;\n"
         f"GRANT USAGE ON SCHEMA public TO {role_name};\n"
         f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {role_name};\n"
+        f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {role_name};\n"
         f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {role_name};\n"
+        f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO {role_name};\n"
     )
 
 

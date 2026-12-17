@@ -98,6 +98,18 @@ def is_postgres_url(value: str | None) -> bool:
     return lowered.startswith(("postgresql://", "postgres://", "postgresql+psycopg://"))
 
 
+def resolve_port(default: int = 8787) -> int:
+    """Resolve listening port from FAULTLINE_PORT, AGENTMESH_PORT, or platform PORT (e.g. Render)."""
+    raw = env_get("FAULTLINE_PORT", "AGENTMESH_PORT") or env_get("PORT")
+    if raw is None:
+        return default
+    try:
+        parsed = int(raw)
+        return parsed if 1 <= parsed <= 65535 else default
+    except ValueError:
+        return default
+
+
 def resolve_mode() -> str:
     raw = (env_get("FAULTLINE_MODE", "AGENTMESH_MODE", "local") or "local").strip().lower()
     if raw not in VALID_MODES:
@@ -141,6 +153,8 @@ class AgentMeshSettings:
     db_pool_min: int = 1
     db_pool_max: int = 10
     db_pool_timeout: float = 10.0
+    db_connect_timeout: int = 10
+    db_sslmode: str | None = None
     log_level: str = "INFO"
     otel_enabled: bool = False
 
@@ -159,7 +173,10 @@ class AgentMeshSettings:
         default_max_bytes = 8 * 1024 * 1024 if mode == "cloud" else 32 * 1024 * 1024
         default_sse_cap = 20 if mode == "cloud" else 100
         default_ws_cap = 20 if mode == "cloud" else 100
-        raw_public = env_get("FAULTLINE_PUBLIC_URL", "AGENTMESH_PUBLIC_URL")
+        raw_public = (
+            env_get("FAULTLINE_PUBLIC_URL", "AGENTMESH_PUBLIC_URL")
+            or env_get("RENDER_EXTERNAL_URL")
+        )
         public_url = raw_public.strip().rstrip("/") if raw_public else None
         raw_callback = env_get("FAULTLINE_GITHUB_CALLBACK_URL", "GITHUB_CALLBACK_URL")
         github_callback_url = raw_callback.strip() if raw_callback else None
@@ -171,7 +188,7 @@ class AgentMeshSettings:
                 or default_db_path()
             ),
             host=env_get("FAULTLINE_HOST", "AGENTMESH_HOST", "127.0.0.1") or "127.0.0.1",
-            port=env_int("FAULTLINE_PORT", "AGENTMESH_PORT", 8787),
+            port=resolve_port(8787),
             mode=mode,
             auth_mode=(env_get("FAULTLINE_AUTH_MODE", "AGENTMESH_AUTH_MODE", default_auth) or default_auth).strip().lower(),
             api_key=env_get("FAULTLINE_API_KEY", "AGENTMESH_API_KEY"),
@@ -208,6 +225,8 @@ class AgentMeshSettings:
             db_pool_min=max(env_int("FAULTLINE_DB_POOL_MIN", None, 1), 1),
             db_pool_max=max(env_int("FAULTLINE_DB_POOL_MAX", None, 10), 1),
             db_pool_timeout=max(env_float("FAULTLINE_DB_POOL_TIMEOUT", None, 10.0), 1.0),
+            db_connect_timeout=max(env_int("FAULTLINE_DB_CONNECT_TIMEOUT", None, 10), 1),
+            db_sslmode=env_get("FAULTLINE_DB_SSLMODE"),
             log_level=env_get("FAULTLINE_LOG_LEVEL", "AGENTMESH_LOG_LEVEL", "INFO") or "INFO",
             otel_enabled=env_flag("FAULTLINE_OTEL_ENABLED", "AGENTMESH_OTEL_ENABLED", False),
         )

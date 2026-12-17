@@ -1,2 +1,16 @@
 # The wheel is built from the sdist, so the prebuilt dashboard must travel with it.
+include LICENSE README.md .env.example CLOUD_CONFIGURATION.md SDK_QUICKSTART.md
 recursive-include dashboard/dist *
+prune .faultline
+prune .agentmesh
+prune .venv
+prune venv
+prune node_modules
+prune dashboard/node_modules
+prune dashboard/smoke-artifacts
+prune dashboard/screenshots
+prune smoke-artifacts
+prune sdks/typescript/node_modules
+prune sdks/typescript/dist
+global-exclude *.db *.db-* *.sqlite *.sqlite3 *.pyc *.pyo __pycache__ .DS_Store
+exclude .env

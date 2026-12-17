@@ -142,8 +142,8 @@ def sanitize_db_target(value: str | None) -> str:
     if not value:
         return "unconfigured"
     text = str(value).strip()
-    if text.startswith(("postgresql://", "postgres://")):
-        parsed = urlparse(text)
+    if text.startswith(("postgresql://", "postgres://", "postgresql+psycopg://")):
+        parsed = urlparse(text.replace("postgresql+psycopg://", "postgresql://", 1))
         host = parsed.hostname or "postgres"
         port = f":{parsed.port}" if parsed.port else ""
         db_name = parsed.path if parsed.path and parsed.path != "/" else ""
