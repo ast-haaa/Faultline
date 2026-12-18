@@ -27,7 +27,10 @@ def attr(key, value):
     if isinstance(value, float):
         return {"key": key, "value": {"doubleValue": value}}
     if isinstance(value, list):
-        return {"key": key, "value": {"arrayValue": {"values": [{"stringValue": item} for item in value]}}}
+        return {
+            "key": key,
+            "value": {"arrayValue": {"values": [{"stringValue": item} for item in value]}},
+        }
     return {"key": key, "value": {"stringValue": value}}
 
 
@@ -36,7 +39,10 @@ def otlp(spans, service="support-bot", environment="production"):
         "resourceSpans": [
             {
                 "resource": {
-                    "attributes": [attr("service.name", service), attr("deployment.environment.name", environment)]
+                    "attributes": [
+                        attr("service.name", service),
+                        attr("deployment.environment.name", environment),
+                    ]
                 },
                 "scopeSpans": [{"scope": {"name": "test"}, "spans": spans}],
             }
@@ -258,7 +264,10 @@ def test_openinference_and_vercel_ai_sdk_attributes(db_url):
     store.ingest_spans(decode_json(otlp(spans)))
 
     calls = {call["model"]: call for call in store.list_model_calls(trace_id)}
-    assert set(calls) == {"gpt-4o-mini", "gpt-4.1-mini"}  # outer ai.generateText is not double-counted
+    assert set(calls) == {
+        "gpt-4o-mini",
+        "gpt-4.1-mini",
+    }  # outer ai.generateText is not double-counted
     assert calls["gpt-4o-mini"]["provider"] == "openai"
     assert calls["gpt-4.1-mini"]["prompt"]["prompt"] == [{"role": "user", "content": "hi"}]
     retrieval = store.list_rag_retrievals(trace_id)[0]
@@ -323,7 +332,13 @@ def test_scores_api_round_trip(db_url):
 
     created = client.post(
         "/api/scores",
-        json={"trace_id": TRACE_ID, "name": "thumbs", "value": True, "comment": "great", "source": "feedback"},
+        json={
+            "trace_id": TRACE_ID,
+            "name": "thumbs",
+            "value": True,
+            "comment": "great",
+            "source": "feedback",
+        },
     )
     second = client.post("/api/scores", json={"trace_id": TRACE_ID, "name": "helpfulness", "value": 0.4})
     assert created.status_code == 200 and second.status_code == 200
@@ -394,7 +409,8 @@ def test_real_opentelemetry_python_exporter_protobuf(live_server):
     tracer = provider.get_tracer("test")
 
     with tracer.start_as_current_span(
-        "invoke_agent planner", attributes={"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "planner"}
+        "invoke_agent planner",
+        attributes={"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "planner"},
     ) as root:
         with tracer.start_as_current_span(
             "chat gpt-4.1",

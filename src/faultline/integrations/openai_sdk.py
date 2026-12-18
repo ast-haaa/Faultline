@@ -32,7 +32,11 @@ def instrument_openai(client: Any = None) -> None:
     except ImportError as exc:  # pragma: no cover - exercised only without the SDK
         raise ImportError("instrument_openai() requires the openai package: pip install openai") from exc
 
-    handlers = {"chat": _ChatHandler(), "responses": _ResponsesHandler(), "embeddings": _EmbeddingsHandler()}
+    handlers = {
+        "chat": _ChatHandler(),
+        "responses": _ResponsesHandler(),
+        "embeddings": _EmbeddingsHandler(),
+    }
     if client is not None:
         is_async = isinstance(client, openai.AsyncOpenAI)
         resources = {
@@ -56,7 +60,10 @@ def instrument_openai(client: Any = None) -> None:
     try:
         from openai.resources.responses import AsyncResponses, Responses
 
-        targets += [(Responses, handlers["responses"], False), (AsyncResponses, handlers["responses"], True)]
+        targets += [
+            (Responses, handlers["responses"], False),
+            (AsyncResponses, handlers["responses"], True),
+        ]
     except ImportError:  # pragma: no cover - very old SDKs
         pass
     for owner, handler, is_async in targets:
@@ -171,7 +178,10 @@ class _ChatAccumulator:
         indexes = sorted(set(self.text) | set(self.tool_calls) | set(self.finish_reasons))
         messages = []
         for index in indexes:
-            message: dict[str, Any] = {"role": "assistant", "content": "".join(self.text.get(index, []))}
+            message: dict[str, Any] = {
+                "role": "assistant",
+                "content": "".join(self.text.get(index, [])),
+            }
             if index in self.tool_calls:
                 message["tool_calls"] = [
                     self.tool_calls[index][position] for position in sorted(self.tool_calls[index])
@@ -188,7 +198,13 @@ class _ChatAccumulator:
 
 
 def _finish_chat(
-    span_: Span, *, model: Any, response_id: Any, usage: dict[str, Any], messages: list[Any], finish_reasons: list[Any]
+    span_: Span,
+    *,
+    model: Any,
+    response_id: Any,
+    usage: dict[str, Any],
+    messages: list[Any],
+    finish_reasons: list[Any],
 ) -> None:
     span_.set_attribute("gen_ai.response.model", model)
     span_.set_attribute("gen_ai.response.id", response_id)
@@ -260,7 +276,11 @@ class _ResponsesAccumulator:
 class _EmbeddingsHandler:
     def start(self, resource: Any, kwargs: dict[str, Any]) -> Span:
         model = given(kwargs, "model") or "unknown"
-        created = span(f"embeddings {model}", kind="embedding", attributes=_request_attributes(resource, kwargs))
+        created = span(
+            f"embeddings {model}",
+            kind="embedding",
+            attributes=_request_attributes(resource, kwargs),
+        )
         created.set_attribute(
             "gen_ai.request.encoding_formats",
             [given(kwargs, "encoding_format")] if given(kwargs, "encoding_format") else None,

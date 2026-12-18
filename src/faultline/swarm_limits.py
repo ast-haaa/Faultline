@@ -35,8 +35,18 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from faultline.policy import SWARM_LIMITS, Policy, glob_match
-from faultline.policy_store import create_halt, decision_exists, enabled_policies, list_halts, save_decision
-from faultline.protocols import SupportsKnownWorkspaces, SupportsSwarmLimitScheduling, SupportsWorkspaceScope
+from faultline.policy_store import (
+    create_halt,
+    decision_exists,
+    enabled_policies,
+    list_halts,
+    save_decision,
+)
+from faultline.protocols import (
+    SupportsKnownWorkspaces,
+    SupportsSwarmLimitScheduling,
+    SupportsWorkspaceScope,
+)
 from faultline.tenant import current_workspace_id
 from faultline.types import JsonObject, utc_now
 
@@ -50,7 +60,9 @@ AGENT_EVENTS_SQL = "('agent.invoke', 'agent.started')"
 COUNT_LIMITS = {"max_agents", "max_concurrent_agents", "max_spawn_rate_per_minute"}
 
 
-def swarm_usage(conn: sqlite3.Connection, swarm_ids: list[str] | None = None, now: datetime | None = None) -> dict[str, JsonObject]:
+def swarm_usage(
+    conn: sqlite3.Connection, swarm_ids: list[str] | None = None, now: datetime | None = None
+) -> dict[str, JsonObject]:
     """What each swarm has used so far: agents, concurrency, spawn rate, spend, tokens, and age."""
     ws = current_workspace_id()
     moment = now or datetime.now(UTC)
@@ -65,8 +77,10 @@ def swarm_usage(conn: sqlite3.Connection, swarm_ids: list[str] | None = None, no
         f"""
         select st.swarm_id,
           sum(case when sp.event_type in {AGENT_EVENTS_SQL} then 1 else 0 end) as agents,
-          sum(case when sp.event_type in {AGENT_EVENTS_SQL} and sp.status = 'running' then 1 else 0 end) as concurrent_agents,
-          sum(case when sp.event_type in {AGENT_EVENTS_SQL} and sp.started_at >= ? then 1 else 0 end) as spawn_rate_per_minute,
+          sum(case when sp.event_type in {AGENT_EVENTS_SQL} and sp.status = 'running' then 1 else 0 end)
+              as concurrent_agents,
+          sum(case when sp.event_type in {AGENT_EVENTS_SQL} and sp.started_at >= ? then 1 else 0 end)
+              as spawn_rate_per_minute,
           sum(sp.estimated_cost) as cost_usd,
           sum(sp.total_tokens) as tokens,
           min(sp.started_at) as started_at,
@@ -131,18 +145,20 @@ def breaches(policies: list[Policy], swarm: JsonObject, usage: JsonObject) -> li
             used = float(usage.get(_usage_key(limit), 0) or 0)
             crossed = used > maximum if limit in COUNT_LIMITS else used >= maximum
             if crossed:
-                found.append({
-                    "swarm_id": swarm["swarm_id"],
-                    "swarm_name": swarm.get("name") or swarm["swarm_id"],
-                    "policy": policy.name,
-                    "policy_id": policy.policy_id,
-                    "enforced": policy.mode == "enforce",
-                    "rule": f"swarm_limit:{limit}",
-                    "limit": limit,
-                    "max": maximum,
-                    "used": used,
-                    "reason": _reason(limit, maximum, used, policy.name),
-                })
+                found.append(
+                    {
+                        "swarm_id": swarm["swarm_id"],
+                        "swarm_name": swarm.get("name") or swarm["swarm_id"],
+                        "policy": policy.name,
+                        "policy_id": policy.policy_id,
+                        "enforced": policy.mode == "enforce",
+                        "rule": f"swarm_limit:{limit}",
+                        "limit": limit,
+                        "max": maximum,
+                        "used": used,
+                        "reason": _reason(limit, maximum, used, policy.name),
+                    }
+                )
     return found
 
 
@@ -166,7 +182,8 @@ def check_swarm_limits(conn: sqlite3.Connection, now: datetime | None = None, en
             select s.swarm_id, s.name, s.service_name, s.environment, s.last_seen_at
             from {SWARM_ROLLUP} s
             where s.workspace_id = ? and (s.last_seen_at >= ? or exists (
-              select 1 from swarm_traces st join workflow_runs wr on wr.workspace_id = st.workspace_id and wr.trace_id = st.trace_id
+              select 1 from swarm_traces st join workflow_runs wr on wr.workspace_id = st.workspace_id
+                  and wr.trace_id = st.trace_id
               where st.workspace_id = s.workspace_id and st.swarm_id = s.swarm_id and wr.status = 'running'
             ))
             """,
@@ -186,34 +203,47 @@ def check_swarm_limits(conn: sqlite3.Connection, now: datetime | None = None, en
             # and a swarm that stays over the limit must not be halted again behind their back.
             acted = decision_exists(conn, decision_id)
             if breach["enforced"] and enforce and not already and not acted:
-                create_halt(conn, {
-                    "scope": "swarm",
-                    "value": breach["swarm_id"],
+                create_halt(
+                    conn,
+                    {
+                        "scope": "swarm",
+                        "value": breach["swarm_id"],
                         "reason": breach["reason"],
-                    "created_by": f"policy:{breach['policy']}",
-                })
+                        "created_by": f"policy:{breach['policy']}",
+                    },
+                )
                 halted.add(breach["swarm_id"])
             if enforce:
-                save_decision(conn, {
-                    # One row per swarm and limit, however many times the check runs.
-                    "decision_id": decision_id,
-                    "policy_id": breach["policy_id"],
-                    "policy_name": breach["policy"],
-                    "rule": breach["rule"],
-                    "action": "deny",
-                    "enforced": breach["enforced"],
-                    "kind": "swarm",
-                    "target": breach["swarm_name"],
-                "reason": breach["reason"],
-                    "details": {"swarm_id": breach["swarm_id"], "limit": breach["limit"], "max": breach["max"], "used": breach["used"]},
-                    "created_at": utc_now(),
-                })
-            results.append({
-                **breach,
-                "halted": breach["enforced"] and enforce and not already and not acted,
-                "already_halted": already,
-                "released": acted and not already,  # a person lifted this halt; it is not re-applied
-            })
+                save_decision(
+                    conn,
+                    {
+                        # One row per swarm and limit, however many times the check runs.
+                        "decision_id": decision_id,
+                        "policy_id": breach["policy_id"],
+                        "policy_name": breach["policy"],
+                        "rule": breach["rule"],
+                        "action": "deny",
+                        "enforced": breach["enforced"],
+                        "kind": "swarm",
+                        "target": breach["swarm_name"],
+                        "reason": breach["reason"],
+                        "details": {
+                            "swarm_id": breach["swarm_id"],
+                            "limit": breach["limit"],
+                            "max": breach["max"],
+                            "used": breach["used"],
+                        },
+                        "created_at": utc_now(),
+                    },
+                )
+            results.append(
+                {
+                    **breach,
+                    "halted": breach["enforced"] and enforce and not already and not acted,
+                    "already_halted": already,
+                    "released": acted and not already,  # a person lifted this halt; it is not re-applied
+                }
+            )
     return results
 
 
@@ -230,7 +260,9 @@ def swarm_limit_status(conn: sqlite3.Connection, swarm: JsonObject, now: datetim
             "label": SWARM_LIMITS[limit],
             "max": maximum,
             "used": float(usage.get(_usage_key(limit), 0) or 0),
-            "breached": (float(usage.get(_usage_key(limit), 0) or 0) > maximum) if limit in COUNT_LIMITS else (float(usage.get(_usage_key(limit), 0) or 0) >= maximum),
+            "breached": (float(usage.get(_usage_key(limit), 0) or 0) > maximum)
+            if limit in COUNT_LIMITS
+            else (float(usage.get(_usage_key(limit), 0) or 0) >= maximum),
         }
         for policy in policies
         for limit, maximum in policy.swarm_limits.items()
@@ -247,7 +279,9 @@ def _reason(limit: str, maximum: float, used: float, policy: str) -> str:
     text = {
         "max_agents": f"Swarm started {int(used):,} agents, past its limit of {int(maximum):,}",
         "max_concurrent_agents": f"Swarm has {int(used):,} agents running at once, past its limit of {int(maximum):,}",
-        "max_spawn_rate_per_minute": f"Swarm started {int(used):,} agents in the last minute, past its limit of {int(maximum):,} a minute",
+        "max_spawn_rate_per_minute": (
+            f"Swarm started {int(used):,} agents in the last minute, past its limit of {int(maximum):,} a minute"
+        ),
         "max_cost_usd": f"Swarm spent ${used:,.2f}, reaching its limit of ${maximum:,.2f}",
         "max_tokens": f"Swarm used {int(used):,} tokens, reaching its limit of {int(maximum):,}",
         "max_duration_minutes": f"Swarm has run {used:,.0f} minutes, reaching its limit of {maximum:,.0f}",
@@ -292,7 +326,12 @@ class SwarmLimitScheduler:
                     for ws_id in self.store.list_known_workspaces():
                         for breach in self.store.for_workspace(ws_id).check_swarm_limits():
                             if breach["halted"]:
-                                logger.warning("Halted swarm %s (ws=%s): %s", breach["swarm_id"], ws_id, breach["reason"])
+                                logger.warning(
+                                    "Halted swarm %s (ws=%s): %s",
+                                    breach["swarm_id"],
+                                    ws_id,
+                                    breach["reason"],
+                                )
                 else:
                     for breach in self.store.check_swarm_limits():
                         if breach["halted"]:
@@ -304,4 +343,8 @@ class SwarmLimitScheduler:
 def scheduler_interval() -> float:
     from faultline.settings import env_float
 
-    return env_float("FAULTLINE_SWARM_LIMIT_INTERVAL_SECONDS", "AGENTMESH_SWARM_LIMIT_INTERVAL_SECONDS", float(DEFAULT_INTERVAL_SECONDS))
+    return env_float(
+        "FAULTLINE_SWARM_LIMIT_INTERVAL_SECONDS",
+        "AGENTMESH_SWARM_LIMIT_INTERVAL_SECONDS",
+        float(DEFAULT_INTERVAL_SECONDS),
+    )

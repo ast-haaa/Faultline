@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from faultline.protocols import ServiceStore, SupportsCheckpoints, SupportsIngestion, SupportsTracesRead
+from faultline.protocols import (
+    ServiceStore,
+    SupportsCheckpoints,
+    SupportsIngestion,
+    SupportsTracesRead,
+)
 from faultline.types import JsonObject, new_id, safe_json
 
 
@@ -37,7 +42,12 @@ class ReplayEngine:
             trace = self.store.get_trace(trace_id)
             if trace is None:
                 return {"trace_id": trace_id, "found": False}
-            return {"trace_id": trace_id, "found": True, "trace": trace, "events": self.store.list_events(trace_id)}
+            return {
+                "trace_id": trace_id,
+                "found": True,
+                "trace": trace,
+                "events": self.store.list_events(trace_id),
+            }
         return self.store.export_trace(trace_id)
 
     def import_json(self, payload: JsonObject) -> str:
@@ -53,22 +63,35 @@ class FailedRunDiagnosis:
     def diagnose(self, trace_id: str) -> JsonObject:
         trace = self.store.get_trace(trace_id)
         if trace is None:
-            return {"trace_id": trace_id, "found": False, "summary": "Trace not found", "findings": []}
+            return {
+                "trace_id": trace_id,
+                "found": False,
+                "summary": "Trace not found",
+                "findings": [],
+            }
         events = self.store.list_events(trace_id)
         failures = [
-            event for event in events
+            event
+            for event in events
             if "failed" in str(event.get("event_type", "")) or "error" in str(event.get("event_type", ""))
         ]
         retries = [event for event in events if "retry" in str(event.get("event_type", ""))]
-        budget_events = [
-            event for event in failures
-            if "budget" in str(event.get("payload", "")).lower()
-        ]
+        budget_events = [event for event in failures if "budget" in str(event.get("payload", "")).lower()]
         findings: list[JsonObject] = []
         if budget_events:
-            findings.append({"kind": "budget", "message": "The run appears to have exceeded a token or cost budget."})
+            findings.append(
+                {
+                    "kind": "budget",
+                    "message": "The run appears to have exceeded a token or cost budget.",
+                }
+            )
         if retries:
-            findings.append({"kind": "retry", "message": f"{len(retries)} retry event(s) were recorded before completion."})
+            findings.append(
+                {
+                    "kind": "retry",
+                    "message": f"{len(retries)} retry event(s) were recorded before completion.",
+                }
+            )
         if failures:
             last_failure = failures[-1]
             findings.append(
@@ -79,7 +102,12 @@ class FailedRunDiagnosis:
                 }
             )
         if not findings:
-            findings.append({"kind": "healthy", "message": "No failed or error events were found in this trace."})
+            findings.append(
+                {
+                    "kind": "healthy",
+                    "message": "No failed or error events were found in this trace.",
+                }
+            )
         return {
             "trace_id": trace_id,
             "found": True,

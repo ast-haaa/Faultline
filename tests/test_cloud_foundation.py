@@ -317,7 +317,12 @@ def test_strict_multi_tenant_isolation_api_keys_replay_exports_and_streams(tmp_p
     db_path = tmp_path / "faultline.db"
     _configure_cloud_oauth_env(monkeypatch, FAULTLINE_CLOUD_INGEST_ENABLED="true")
     code_map: dict[str, dict[str, Any]] = {
-        "code_a": {"id": 201, "login": "tenant-alpha", "name": "Alpha", "email": "alpha@example.com"},
+        "code_a": {
+            "id": 201,
+            "login": "tenant-alpha",
+            "name": "Alpha",
+            "email": "alpha@example.com",
+        },
         "code_b": {"id": 202, "login": "tenant-beta", "name": "Beta", "email": "beta@example.com"},
     }
     gh_client = _mock_github_client(code_map)
@@ -408,9 +413,18 @@ def test_strict_multi_tenant_isolation_api_keys_replay_exports_and_streams(tmp_p
                     {
                         "resource": {
                             "attributes": [
-                                {"key": "service.name", "value": {"stringValue": f"svc-{secret_tag}"}},
-                                {"key": "agentmesh.swarm.id", "value": {"stringValue": shared_swarm_id}},
-                                {"key": "agentmesh.swarm.name", "value": {"stringValue": f"swarm-{secret_tag}"}},
+                                {
+                                    "key": "service.name",
+                                    "value": {"stringValue": f"svc-{secret_tag}"},
+                                },
+                                {
+                                    "key": "agentmesh.swarm.id",
+                                    "value": {"stringValue": shared_swarm_id},
+                                },
+                                {
+                                    "key": "agentmesh.swarm.name",
+                                    "value": {"stringValue": f"swarm-{secret_tag}"},
+                                },
                             ]
                         },
                         "scopeSpans": [
@@ -424,11 +438,30 @@ def test_strict_multi_tenant_isolation_api_keys_replay_exports_and_streams(tmp_p
                                         "startTimeUnixNano": "1700000000000000000",
                                         "endTimeUnixNano": "1700000001000000000",
                                         "attributes": [
-                                            {"key": "gen_ai.request.model", "value": {"stringValue": "gpt-4o-mini"}},
-                                            {"key": "gen_ai.system", "value": {"stringValue": "openai"}},
-                                            {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "12"}},
-                                            {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
-                                            {"key": "agentmesh.agent", "value": {"stringValue": f"agent-{secret_tag}"}},
+                                            {
+                                                "key": "gen_ai.request.model",
+                                                "value": {"stringValue": "gpt-4o-mini"},
+                                            },
+                                            {
+                                                "key": "gen_ai.system",
+                                                "value": {"stringValue": "openai"},
+                                            },
+                                            {
+                                                "key": "gen_ai.usage.input_tokens",
+                                                "value": {"intValue": "12"},
+                                            },
+                                            {
+                                                "key": "gen_ai.usage.output_tokens",
+                                                "value": {"intValue": "8"},
+                                            },
+                                            {
+                                                "key": "agentmesh.agent",
+                                                "value": {"stringValue": f"agent-{secret_tag}"},
+                                            },
+                                            {
+                                                "key": "gen_ai.agent.name",
+                                                "value": {"stringValue": f"agent-{secret_tag}"},
+                                            },
                                             {
                                                 "key": "faultline.prompt",
                                                 "value": {"stringValue": f"secret prompt {secret_tag}"},
@@ -490,7 +523,10 @@ def test_strict_multi_tenant_isolation_api_keys_replay_exports_and_streams(tmp_p
                                         "startTimeUnixNano": "1700000000000000000",
                                         "endTimeUnixNano": "1700000001000000000",
                                         "attributes": [
-                                            {"key": "faultline.checkpoint", "value": {"stringValue": checkpoint_val}},
+                                            {
+                                                "key": "faultline.checkpoint",
+                                                "value": {"stringValue": checkpoint_val},
+                                            },
                                         ],
                                     }
                                 ],
@@ -502,8 +538,7 @@ def test_strict_multi_tenant_isolation_api_keys_replay_exports_and_streams(tmp_p
         )
         assert client_a.get(f"/api/traces/{only_a_trace}").json()["trace"]["trace_id"] == only_a_trace
         b_only_a = client_b.get(f"/api/traces/{only_a_trace}")
-        assert b_only_a.status_code == 200
-        assert b_only_a.json()["trace"] is None and b_only_a.json()["spans"] == []
+        assert b_only_a.status_code == 404
         assert "alpha" not in json.dumps(b_only_a.json())
 
         b_exp_json = client_b.get(f"/api/traces/{only_a_trace}/export").json()
@@ -533,6 +568,65 @@ def test_strict_multi_tenant_isolation_api_keys_replay_exports_and_streams(tmp_p
         assert client_a.get(f"/api/replay/{replay_id_a}").status_code == 200
         assert client_b.get(f"/api/replay/{replay_id_a}").status_code == 404
         assert client_b.get(f"/api/traces/{only_a_trace}/replay").json()["found"] is False
+        # Cross-workspace trace subresources fail closed with redacted 404 responses.
+        for suffix in ("spans", "events", "costs", "checkpoints", "prompts"):
+            denied = client_b.get(f"/api/traces/{only_a_trace}/{suffix}")
+            assert denied.status_code == 404, suffix
+            assert "alpha" not in json.dumps(denied.json()), suffix
+        assert client_b.get(f"/api/traces/{only_a_trace}/scores").status_code == 404
+        b_replay_attempt = client_b.post(
+            f"/api/replay/{only_a_trace}",
+            headers={"X-Faultline-CSRF": csrf_b},
+            json={"mode": "deterministic"},
+        )
+        assert b_replay_attempt.status_code == 404
+        assert "alpha" not in json.dumps(b_replay_attempt.json())
+        assert client_b.get(f"/api/traces/{only_a_trace}/diagnose").json()["found"] is False
+
+        # Cross-workspace workflow, agent, and approval mutations/lookups are rejected with 404.
+        workflows_a = client_a.get("/api/workflows").json()
+        assert workflows_a
+        workflow_id_a = str(workflows_a[0]["workflow_id"])
+        agents_a = client_a.get("/api/agents").json()
+        assert agents_a
+        agent_id_a = str(agents_a[0]["agent_id"])
+        assert workflow_id_a not in {str(w["workflow_id"]) for w in client_b.get("/api/workflows").json()}
+        assert agent_id_a not in {str(a["agent_id"]) for a in client_b.get("/api/agents").json()}
+        assert client_b.get(f"/api/workflows/{workflow_id_a}/runs").status_code == 404
+        assert client_b.get(f"/api/workflows/{workflow_id_a}/graph").status_code == 404
+        assert client_b.get(f"/api/agents/{agent_id_a}/runs").status_code == 404
+        assert client_b.get(f"/api/agents/{agent_id_a}/messages").status_code == 404
+        approval_a = client_a.post(
+            "/api/approvals",
+            headers={"X-Faultline-CSRF": csrf_a},
+            json={"tool": "billing.charge", "arguments": {"amount": 10}, "trace_id": only_a_trace},
+        )
+        assert approval_a.status_code == 201
+        approval_id_a = str(approval_a.json()["approval_id"])
+        assert client_b.get(f"/api/approvals/{approval_id_a}").status_code == 404
+        assert (
+            client_b.post(
+                f"/api/approvals/{approval_id_a}/resolve",
+                headers={"X-Faultline-CSRF": csrf_b},
+                json={"approved": True},
+            ).status_code
+            == 404
+        )
+        assert (
+            client_b.post(
+                f"/api/approvals/{approval_id_a}/approve",
+                headers={"X-Faultline-CSRF": csrf_b},
+            ).status_code
+            == 404
+        )
+        assert (
+            client_b.post(
+                f"/api/approvals/{approval_id_a}/reject",
+                headers={"X-Faultline-CSRF": csrf_b},
+            ).status_code
+            == 404
+        )
+        assert client_a.get(f"/api/approvals/{approval_id_a}").json()["status"] == "pending"
 
         # Control plane: same dataset/policy/alert names in BOTH workspaces without conflict or leakage.
         for cli, csrf, marker in ((client_a, csrf_a, "alpha"), (client_b, csrf_b, "beta")):
@@ -707,24 +801,34 @@ def test_postgres_real_multi_tenant_migrations_pooling_and_rls():
         versions = {m["version"]: m["applied"] for m in rows}
         assert versions[8] is True and versions[9] is True and versions[10] is True
 
-        alice = store.provision_github_login(
-            {"github_id": "pg_1", "github_login": "pg-alice", "name": "PG Alice"}
-        )
-        bob = store.provision_github_login(
-            {"github_id": "pg_2", "github_login": "pg-bob", "name": "PG Bob"}
-        )
+        alice = store.provision_github_login({"github_id": "pg_1", "github_login": "pg-alice", "name": "PG Alice"})
+        bob = store.provision_github_login({"github_id": "pg_2", "github_login": "pg-bob", "name": "PG Bob"})
         ws_a = alice["workspace"]["workspace_id"]
         ws_b = bob["workspace"]["workspace_id"]
         assert ws_a != ws_b
 
         with workspace_scope(ws_a):
             store.for_workspace(ws_a).ingest_spans(
-                [SpanData(trace_id="a" * 32, span_id="1" * 16, name="pg-alpha", start_time="2026-01-01T00:00:00Z")],
+                [
+                    SpanData(
+                        trace_id="a" * 32,
+                        span_id="1" * 16,
+                        name="pg-alpha",
+                        start_time="2026-01-01T00:00:00Z",
+                    )
+                ],
                 "otlp",
             )
         with workspace_scope(ws_b):
             store.for_workspace(ws_b).ingest_spans(
-                [SpanData(trace_id="a" * 32, span_id="2" * 16, name="pg-beta", start_time="2026-01-01T00:00:00Z")],
+                [
+                    SpanData(
+                        trace_id="a" * 32,
+                        span_id="2" * 16,
+                        name="pg-beta",
+                        start_time="2026-01-01T00:00:00Z",
+                    )
+                ],
                 "otlp",
             )
 
@@ -734,6 +838,214 @@ def test_postgres_real_multi_tenant_migrations_pooling_and_rls():
         assert trace_b is not None and trace_b["name"] == "pg-beta"
     finally:
         store.close()
+
+
+@requires_postgres
+def test_restricted_nobypassrls_role_isolation_and_pooled_reuse(monkeypatch):
+    """A least-privilege NOBYPASSRLS role can start on an owner-migrated schema and stays isolated."""
+    import uuid
+    from urllib.parse import quote, urlsplit, urlunsplit
+
+    import psycopg
+    from psycopg import sql
+
+    assert POSTGRES_URL is not None
+    _reset_postgres(POSTGRES_URL)
+    role = f"faultline_rls_test_{uuid.uuid4().hex[:8]}"
+    role_pw = "faultline_rls_test_pw_12345"
+    parsed = urlsplit(POSTGRES_URL)
+    host = parsed.hostname or "127.0.0.1"
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = f"{quote(role, safe='')}:{quote(role_pw, safe='')}@{host}"
+    if parsed.port:
+        netloc = f"{netloc}:{parsed.port}"
+    restricted_url = urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
+
+    with psycopg.connect(POSTGRES_URL, autocommit=True) as admin_conn:
+        try:
+            admin_conn.execute(
+                sql.SQL("create role {} login password {} nosuperuser nocreatedb nocreaterole nobypassrls").format(
+                    sql.Identifier(role), sql.Literal(role_pw)
+                )
+            )
+        except psycopg.errors.InsufficientPrivilege:
+            pytest.skip("PostgreSQL test user cannot CREATE ROLE for the NOBYPASSRLS regression check")
+
+    admin_store = None
+    restricted_store = None
+    try:
+        admin_store = create_store(POSTGRES_URL)
+        with psycopg.connect(POSTGRES_URL, autocommit=True) as admin_conn:
+            admin_conn.execute(sql.SQL("grant usage on schema public to {}").format(sql.Identifier(role)))
+            admin_conn.execute(
+                sql.SQL("grant select, insert, update, delete on all tables in schema public to {}").format(
+                    sql.Identifier(role)
+                )
+            )
+            admin_conn.execute(
+                sql.SQL("grant usage, select on all sequences in schema public to {}").format(sql.Identifier(role))
+            )
+
+        alice = admin_store.provision_github_login(
+            {"github_id": f"rls-{role}-a", "github_login": f"rls-a-{role}", "name": "RLS Alpha"}
+        )
+        bob = admin_store.provision_github_login(
+            {"github_id": f"rls-{role}-b", "github_login": f"rls-b-{role}", "name": "RLS Beta"}
+        )
+        ws_a = str(alice["workspace"]["workspace_id"])
+        ws_b = str(bob["workspace"]["workspace_id"])
+        assert ws_a != ws_b
+
+        shared_trace = "d" * 32
+        only_a_trace = "c" * 32
+        admin_store.for_workspace(ws_a).ingest_spans(
+            [
+                SpanData(
+                    trace_id=shared_trace,
+                    span_id="1" * 16,
+                    name="pg-alpha",
+                    start_time="2026-01-01T00:00:00Z",
+                    end_time="2026-01-01T00:00:01Z",
+                )
+            ],
+            "otlp",
+        )
+        admin_store.for_workspace(ws_b).ingest_spans(
+            [
+                SpanData(
+                    trace_id=shared_trace,
+                    span_id="2" * 16,
+                    name="pg-beta",
+                    start_time="2026-01-01T00:00:00Z",
+                    end_time="2026-01-01T00:00:01Z",
+                )
+            ],
+            "otlp",
+        )
+        admin_store.for_workspace(ws_a).ingest_spans(
+            [
+                SpanData(
+                    trace_id=only_a_trace,
+                    span_id="3" * 16,
+                    name="pg-alpha-only",
+                    start_time="2026-01-01T00:00:00Z",
+                    end_time="2026-01-01T00:00:01Z",
+                )
+            ],
+            "otlp",
+        )
+
+        monkeypatch.setenv("FAULTLINE_DB_POOL_MIN", "1")
+        monkeypatch.setenv("FAULTLINE_DB_POOL_MAX", "2")
+        restricted_store = create_store(restricted_url)
+        try:
+            import psycopg_pool  # noqa: F401
+        except ImportError:
+            psycopg_pool = None
+        if psycopg_pool is not None:
+            assert restricted_store._conn._pool is not None  # noqa: SLF001
+
+        trace_a = restricted_store.for_workspace(ws_a).get_trace(shared_trace)
+        trace_b = restricted_store.for_workspace(ws_b).get_trace(shared_trace)
+        assert trace_a is not None and trace_a["name"] == "pg-alpha"
+        assert trace_b is not None and trace_b["name"] == "pg-beta"
+        assert restricted_store.for_workspace(ws_b).get_trace(only_a_trace) is None
+        assert restricted_store.for_workspace(ws_a).get_trace(only_a_trace) is not None
+
+        # Restricted runtime roles must also complete login/auth flows, including the
+        # RLS-protected budget_settings insert and API-key last_used_at update.
+        provisioned = restricted_store.provision_github_login(
+            {
+                "github_id": f"rls-{role}-c",
+                "github_login": f"rls-c-{role}",
+                "name": "RLS Gamma",
+            }
+        )
+        ws_c = str(provisioned["workspace"]["workspace_id"])
+        assert ws_c not in {ws_a, ws_b}
+        created_key = restricted_store.create_workspace_api_key(
+            workspace_id=ws_c,
+            created_by_user_id=str(provisioned["user"]["user_id"]),
+            name="restricted-key",
+            scopes=["traces:read"],
+        )
+        authed_key = restricted_store.authenticate_api_key(created_key["api_key"])
+        assert authed_key is not None and authed_key["workspace_id"] == ws_c
+        listed_keys = restricted_store.list_workspace_api_keys(ws_c)
+        assert [key["key_id"] for key in listed_keys] == [created_key["key_id"]]
+        assert listed_keys[0]["last_used_at"] is not None
+        session_secret = "rls-session-secret-0123456789abcdef"
+        session = restricted_store.create_auth_session(
+            user_id=str(provisioned["user"]["user_id"]),
+            workspace_id=ws_c,
+            secret=session_secret,
+        )
+        restored = restricted_store.verify_auth_session(
+            raw_token=session["raw_token"], secret=session_secret, touch=True
+        )
+        assert restored is not None and restored.workspace_id == ws_c
+
+        # Alternate workspaces repeatedly so pooled connections must reset app.workspace_id per checkout.
+        for index in range(30):
+            if index % 2 == 0:
+                proxy = restricted_store.for_workspace(ws_a)
+                expected_name = "pg-alpha"
+                expected_trace_ids = {shared_trace, only_a_trace}
+            else:
+                proxy = restricted_store.for_workspace(ws_b)
+                expected_name = "pg-beta"
+                expected_trace_ids = {shared_trace}
+            trace = proxy.get_trace(shared_trace)
+            assert trace is not None and trace["name"] == expected_name
+            if expected_name == "pg-beta":
+                assert proxy.get_trace(only_a_trace) is None
+            else:
+                assert proxy.get_trace(only_a_trace) is not None
+            assert {str(row.trace_id) for row in proxy.list_traces(10)} == expected_trace_ids
+
+        # With no tenant setting at all, a raw restricted connection sees zero rows and cannot insert.
+        with psycopg.connect(restricted_url, autocommit=True, connect_timeout=5) as restricted_conn:
+            assert restricted_conn.execute("select count(*) from traces").fetchone()[0] == 0
+            assert restricted_conn.execute("select count(*) from workflows").fetchone()[0] == 0
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                restricted_conn.execute(
+                    "insert into workflows (workspace_id, trace_id, name, status, started_at) "
+                    "values (%s, %s, %s, %s, %s)",
+                    (ws_a, "e" * 32, "no-tenant-insert", "running", "2026-01-01T00:00:00Z"),
+                )
+
+            # Under workspace B's setting, only B rows are visible and cross-workspace inserts are blocked.
+            restricted_conn.execute("select set_config('app.workspace_id', %s, false)", (ws_b,))
+            assert restricted_conn.execute("select count(*) from traces").fetchone()[0] == 1
+            assert (
+                restricted_conn.execute("select count(*) from traces where workspace_id = %s", (ws_a,)).fetchone()[0]
+                == 0
+            )
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                restricted_conn.execute(
+                    "insert into workflows (workspace_id, trace_id, name, status, started_at) "
+                    "values (%s, %s, %s, %s, %s)",
+                    (ws_a, "f" * 32, "cross-workspace-insert", "running", "2026-01-01T00:00:00Z"),
+                )
+            # An insert into the active workspace succeeds, proving the prior failures are RLS enforcement.
+            restricted_conn.execute(
+                "insert into workflows (workspace_id, trace_id, name, status, started_at) values (%s, %s, %s, %s, %s)",
+                (ws_b, "f" * 32, "own-workspace-insert", "running", "2026-01-01T00:00:00Z"),
+            )
+    finally:
+        if restricted_store is not None:
+            restricted_store.close()
+        if admin_store is not None:
+            admin_store.close()
+        with psycopg.connect(POSTGRES_URL, autocommit=True) as admin_conn:
+            for statement in (
+                "revoke all privileges on schema public from {}",
+                "revoke all privileges on all tables in schema public from {}",
+                "revoke all privileges on all sequences in schema public from {}",
+                "drop role if exists {}",
+            ):
+                admin_conn.execute(sql.SQL(statement).format(sql.Identifier(role)))
 
 
 def test_api_key_rejects_malformed_records_and_enforces_scopes(tmp_path, monkeypatch):
@@ -791,7 +1103,10 @@ def test_api_key_rejects_malformed_records_and_enforces_scopes(tmp_path, monkeyp
             alice.post(
                 f"/api/workspaces/{ws_a}/api-keys",
                 headers={"X-Faultline-CSRF": csrf},
-                json={"name": "admin-writer", "scopes": ["admin:write", "replay:write", "policies:write"]},
+                json={
+                    "name": "admin-writer",
+                    "scopes": ["admin:write", "replay:write", "policies:write"],
+                },
             ).json()["api_key"]
         )
 
@@ -1019,3 +1334,61 @@ def test_workspace_scope_fail_closed_in_cloud_and_local_minimal_store_compat(tmp
     assert corrupt_client.get("/api/traces", headers={"Authorization": "Bearer flt_live_corrupted"}).status_code == 401
     # Authenticated api_key tenant on non-scoped store ALSO fails closed (503) rather than reading unscoped store.
     assert corrupt_client.get("/api/traces", headers={"Authorization": "Bearer flt_live_ok"}).status_code == 503
+
+
+def test_app_owned_store_survives_repeated_lifespan_cycles_and_finalizes(tmp_path, monkeypatch):
+    import gc
+    import weakref
+
+    monkeypatch.setenv("FAULTLINE_MODE", "local")
+    monkeypatch.setenv("FAULTLINE_AUTH_MODE", "none")
+    monkeypatch.delenv("FAULTLINE_API_KEY", raising=False)
+
+    closed_ids: list[int] = []
+    original_close = SQLiteStore.close
+
+    def tracked_close(self):
+        closed_ids.append(id(self))
+        original_close(self)
+
+    monkeypatch.setattr(SQLiteStore, "close", tracked_close)
+
+    db_path = tmp_path / "lifespan.db"
+    app = create_app(db_path)
+    store = app.state.store
+
+    with TestClient(app) as first:
+        created = first.post("/api/datasets", json={"name": "persist-a"})
+        assert created.status_code == 201
+    # Leaving the lifespan must not close the app-owned store.
+    assert closed_ids == []
+    assert [item["name"] for item in store.list_datasets()] == ["persist-a"]
+
+    with TestClient(app) as second:
+        assert [item["name"] for item in second.get("/api/datasets").json()] == ["persist-a"]
+        assert second.post("/api/datasets", json={"name": "persist-b"}).status_code == 201
+    assert closed_ids == []
+    assert sorted(item["name"] for item in store.list_datasets()) == ["persist-a", "persist-b"]
+
+    store_id = id(store)
+    store_ref = weakref.ref(store)
+    app_ref = weakref.ref(app)
+    del first, second, store
+    del app
+    # FastAPI's callable-classification LRU caches hold endpoint closures (and therefore
+    # the app/store) until evicted or interpreter exit; clear them to model disposal.
+    import fastapi.dependencies.models as dependency_models
+
+    for cache_name in (
+        "_is_gen_callable_cached",
+        "_is_async_gen_callable_cached",
+        "_is_coroutine_callable_cached",
+    ):
+        cache = getattr(dependency_models, cache_name, None)
+        if cache is not None:
+            cache.cache_clear()
+    gc.collect()
+    gc.collect()
+    assert app_ref() is None
+    assert store_ref() is None
+    assert store_id in closed_ids

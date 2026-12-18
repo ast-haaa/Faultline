@@ -31,4 +31,3 @@ class StaticPlanner:
 
     async def plan(self, input_value: JsonValue) -> list[PlannedStep]:
         return list(self.steps)
-

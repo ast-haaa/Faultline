@@ -102,4 +102,3 @@ class NATSEventBus(AsyncEventBus):
                     await result
 
         await self._client.subscribe(self.subject, cb=callback)
-

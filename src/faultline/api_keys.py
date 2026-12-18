@@ -4,8 +4,17 @@ import hashlib
 import hmac
 import json
 import secrets
+import sys
 from datetime import datetime, timedelta
-from typing import Any, TypedDict
+from typing import Any
+
+if sys.version_info >= (3, 12):
+    from typing import TypedDict
+else:
+    try:
+        from typing_extensions import TypedDict
+    except ImportError:  # pragma: no cover - FastAPI/Pydantic pull typing-extensions
+        from typing import TypedDict
 
 from faultline.types import new_id, utc_now
 
@@ -87,7 +96,7 @@ def generate_api_key() -> tuple[str, str, str]:
 
 def hash_api_key(raw_key: str, *, pepper: str | None = None) -> str:
     """Hash raw API key with domain separation (never store plaintext)."""
-    payload = f"faultline:api-key:v1:{raw_key}".encode("utf-8")
+    payload = f"faultline:api-key:v1:{raw_key}".encode()
     clean_pepper = (pepper or "").strip()
     if clean_pepper:
         digest = hmac.new(clean_pepper.encode("utf-8"), payload, hashlib.sha256).hexdigest()
@@ -286,6 +295,14 @@ def revoke_workspace_api_key(conn: Any, *, workspace_id: str, key_id: str) -> Pu
     return _row_to_public_key(row)
 
 
+def touch_api_key_last_used(conn: Any, *, key_id: str, used_at: str | None = None) -> None:
+    """Record API key usage within a transaction scoped to the key's workspace."""
+    conn.execute(
+        "update api_keys set last_used_at = ? where key_id = ?",
+        (used_at or _utc_dt().isoformat(), key_id),
+    )
+
+
 def authenticate_api_key(
     conn: Any,
     raw_key: str,
@@ -342,10 +359,7 @@ def authenticate_api_key(
         ):
             return None
         if touch_last_used:
-            conn.execute(
-                "update api_keys set last_used_at = ? where key_id = ?",
-                (now_dt.isoformat(), key_id),
-            )
+            touch_api_key_last_used(conn, key_id=key_id, used_at=now_dt.isoformat())
         return {
             "key_id": key_id,
             "workspace_id": workspace_id,

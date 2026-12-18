@@ -70,14 +70,20 @@ class BudgetLimiter:
             next_total = next_prompt + next_completion
             next_cost = self.used_cost_usd + cost_usd
             if self.max_prompt_tokens is not None and next_prompt > self.max_prompt_tokens:
-                raise BudgetExceeded("Prompt token budget exceeded", {"limit": self.max_prompt_tokens, "used": next_prompt})
+                raise BudgetExceeded(
+                    "Prompt token budget exceeded",
+                    {"limit": self.max_prompt_tokens, "used": next_prompt},
+                )
             if self.max_completion_tokens is not None and next_completion > self.max_completion_tokens:
                 raise BudgetExceeded(
                     "Completion token budget exceeded",
                     {"limit": self.max_completion_tokens, "used": next_completion},
                 )
             if self.max_total_tokens is not None and next_total > self.max_total_tokens:
-                raise BudgetExceeded("Total token budget exceeded", {"limit": self.max_total_tokens, "used": next_total})
+                raise BudgetExceeded(
+                    "Total token budget exceeded",
+                    {"limit": self.max_total_tokens, "used": next_total},
+                )
             if self.max_cost_usd is not None and next_cost > self.max_cost_usd:
                 raise BudgetExceeded("Cost budget exceeded", {"limit": self.max_cost_usd, "used": next_cost})
             self.used_prompt_tokens = next_prompt
@@ -97,7 +103,7 @@ class BudgetLimiter:
             }
 
 
-class CircuitState(str, Enum):
+class CircuitState(str, Enum):  # noqa: UP042 -- Retain the public Enum string and format behavior.
     CLOSED = "closed"
     OPEN = "open"
     HALF_OPEN = "half_open"
@@ -155,4 +161,3 @@ class ResultCache:
 
     def set(self, key: str, value: object) -> None:
         self._values[key] = value
-

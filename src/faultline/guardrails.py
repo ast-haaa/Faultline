@@ -39,7 +39,15 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from faultline.errors import AgentHalted, ApprovalDenied, PolicyViolation
-from faultline.policy import ActionContext, Decision, Policy, PolicyEngine, PolicyError, RunState, short_name
+from faultline.policy import (
+    ActionContext,
+    Decision,
+    Policy,
+    PolicyEngine,
+    PolicyError,
+    RunState,
+    short_name,
+)
 from faultline.settings import env_flag, env_float
 from faultline.types import JsonObject, redact_text
 
@@ -115,12 +123,19 @@ class HttpBackend:
                 raise
             # A server older than 0.5 has no guardrails endpoint: nothing to enforce.
             if not getattr(self, "_warned_unsupported", False):
-                logger.info("Faultline server at %s does not support guardrails; upgrade it to enforce policies", self.endpoint)
+                logger.info(
+                    "Faultline server at %s does not support guardrails; upgrade it to enforce policies",
+                    self.endpoint,
+                )
                 self._warned_unsupported = True
             return {"policies": [], "halts": []}
 
     def create_approval(self, trace_id: str | None, agent: str, target: str, arguments: JsonObject) -> str:
-        created = self._request("POST", "/api/approvals", {"trace_id": trace_id, "agent": agent, "tool": target, "arguments": arguments})
+        created = self._request(
+            "POST",
+            "/api/approvals",
+            {"trace_id": trace_id, "agent": agent, "tool": target, "arguments": arguments},
+        )
         return str(created["approval_id"])
 
     def get_approval(self, approval_id: str) -> JsonObject | None:
@@ -160,9 +175,21 @@ class Guardrails:
         self.local_policies = [_as_policy(item) for item in policies or []]
         self.service = service
         self.environment = environment
-        self.refresh_seconds = refresh_seconds if refresh_seconds is not None else env_float("FAULTLINE_GUARDRAILS_REFRESH_SECONDS", "AGENTMESH_GUARDRAILS_REFRESH_SECONDS", DEFAULT_REFRESH_SECONDS)
+        self.refresh_seconds = (
+            refresh_seconds
+            if refresh_seconds is not None
+            else env_float(
+                "FAULTLINE_GUARDRAILS_REFRESH_SECONDS",
+                "AGENTMESH_GUARDRAILS_REFRESH_SECONDS",
+                DEFAULT_REFRESH_SECONDS,
+            )
+        )
         self.approval_poll_seconds = approval_poll_seconds
-        self.fail_closed = fail_closed if fail_closed is not None else env_flag("FAULTLINE_GUARDRAILS_FAIL_CLOSED", "AGENTMESH_GUARDRAILS_FAIL_CLOSED", False)
+        self.fail_closed = (
+            fail_closed
+            if fail_closed is not None
+            else env_flag("FAULTLINE_GUARDRAILS_FAIL_CLOSED", "AGENTMESH_GUARDRAILS_FAIL_CLOSED", False)
+        )
         self.on_decisions = on_decisions
         # With content capture off, approval requests carry argument names but not values.
         self.capture_content = capture_content
@@ -218,12 +245,21 @@ class Guardrails:
             if self._failing:
                 logger.info("Guardrail policies loaded again")
                 self._failing = False
-            return _Loaded(PolicyEngine([*self.local_policies, *remote]), list(config.get("halts") or []), time.monotonic(), True)
+            return _Loaded(
+                PolicyEngine([*self.local_policies, *remote]),
+                list(config.get("halts") or []),
+                time.monotonic(),
+                True,
+            )
         except Exception as exc:
             # Warn once when loading starts failing, not on every refresh.
             log = logger.debug if self._failing else logger.warning
             self._failing = True
-            log("Could not load guardrail policies (%s); %s", redact_text(str(exc)) or type(exc).__name__, "keeping the last loaded policies" if previous else "no policies loaded yet")
+            log(
+                "Could not load guardrail policies (%s); %s",
+                redact_text(str(exc)) or type(exc).__name__,
+                "keeping the last loaded policies" if previous else "no policies loaded yet",
+            )
             if previous is not None:
                 return _Loaded(previous.engine, previous.halts, time.monotonic(), previous.ok)
             return _Loaded(PolicyEngine(self.local_policies), [], time.monotonic(), False)
@@ -277,11 +313,22 @@ class Guardrails:
                 reason=halt.get("reason") or f"Stopped by a {halt.get('scope')} halt",
                 kind=context.kind,
                 target=context.target,
-                details={"halt_id": halt.get("halt_id"), "scope": halt.get("scope"), "value": halt.get("value")},
+                details={
+                    "halt_id": halt.get("halt_id"),
+                    "scope": halt.get("scope"),
+                    "value": halt.get("value"),
+                },
             )
             return [decision], decision
         if not loaded.ok and self.fail_closed and not loaded.engine:
-            decision = Decision("deny", True, "fail_closed", "Guardrail policies could not be loaded and FAULTLINE_GUARDRAILS_FAIL_CLOSED is set", context.kind, context.target)
+            decision = Decision(
+                "deny",
+                True,
+                "fail_closed",
+                "Guardrail policies could not be loaded and FAULTLINE_GUARDRAILS_FAIL_CLOSED is set",
+                context.kind,
+                context.target,
+            )
             return [decision], decision
         if not loaded.engine or context.kind not in {"tool", "llm", "agent"}:
             return [], None
@@ -335,7 +382,11 @@ class Guardrails:
                 scope == "all"
                 or (scope == "trace" and value == context.trace_id)
                 or (scope == "swarm" and context.swarm_id is not None and value == context.swarm_id)
-                or (scope == "agent" and context.agent is not None and value in {context.agent, short_name(context.agent)})
+                or (
+                    scope == "agent"
+                    and context.agent is not None
+                    and value in {context.agent, short_name(context.agent)}
+                )
                 or (scope == "agent" and context.kind == "agent" and value in {context.name, short_name(context.name)})
                 or (scope == "service" and context.service is not None and value == context.service)
             ):
@@ -344,19 +395,40 @@ class Guardrails:
 
     def _wait_for_approval(self, context: ActionContext, verdict: Decision) -> tuple[bool, str]:
         if self.backend is None:
-            return False, f"{verdict.reason} (no Faultline server or database configured to request approval)"
+            return (
+                False,
+                f"{verdict.reason} (no Faultline server or database configured to request approval)",
+            )
         timeout = next(
-            (policy.approval_timeout_seconds for policy in self._config().engine.policies if policy.policy_id == verdict.policy_id and policy.name == verdict.policy_name),
+            (
+                policy.approval_timeout_seconds
+                for policy in self._config().engine.policies
+                if policy.policy_id == verdict.policy_id and policy.name == verdict.policy_name
+            ),
             300.0,
         )
         arguments = context.arguments if isinstance(context.arguments, dict) else {"input": context.arguments}
         if not self.capture_content:
-            arguments = {"argument_names": sorted(str(key) for key in arguments), "content": "not captured (FAULTLINE_CAPTURE_CONTENT=false)"}
+            arguments = {
+                "argument_names": sorted(str(key) for key in arguments),
+                "content": "not captured (FAULTLINE_CAPTURE_CONTENT=false)",
+            }
         try:
-            approval_id = self.backend.create_approval(context.trace_id, context.agent or context.name, context.target, {**arguments, "_policy": {"rule": verdict.rule, "reason": verdict.reason}})
+            approval_id = self.backend.create_approval(
+                context.trace_id,
+                context.agent or context.name,
+                context.target,
+                {**arguments, "_policy": {"rule": verdict.rule, "reason": verdict.reason}},
+            )
         except Exception as exc:
             return False, f"{verdict.reason} (could not request approval: {exc})"
-        logger.info("Waiting up to %ss for approval %s (%s %s)", int(timeout), approval_id, context.kind, context.target)
+        logger.info(
+            "Waiting up to %ss for approval %s (%s %s)",
+            int(timeout),
+            approval_id,
+            context.kind,
+            context.target,
+        )
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             try:
@@ -368,7 +440,11 @@ class Guardrails:
             if status == "approved":
                 return True, f"Approved ({approval_id})"
             if status == "rejected":
-                return False, f"Rejected by a reviewer ({approval_id}){': ' + approval['reason'] if approval and approval.get('reason') else ''}"
+                return (
+                    False,
+                    "Rejected by a reviewer "
+                    f"({approval_id}){': ' + approval['reason'] if approval and approval.get('reason') else ''}",
+                )
             time.sleep(min(self.approval_poll_seconds, max(deadline - time.monotonic(), 0.01)))
         return False, f"No approval within {int(timeout)}s ({approval_id}); denied"
 
@@ -385,7 +461,9 @@ def decision_record(context: ActionContext, decision: Decision, index: int = 0) 
     from faultline.types import new_id, utc_now
 
     return {
-        "decision_id": new_id("decision") if context.span_id is None else f"decision_{context.span_id}_{decision.rule}_{decision.action}_{index}",
+        "decision_id": new_id("decision")
+        if context.span_id is None
+        else f"decision_{context.span_id}_{decision.rule}_{decision.action}_{index}",
         "trace_id": context.trace_id,
         "span_id": context.span_id,
         "agent": context.agent,

@@ -21,11 +21,17 @@ def at(seconds_ago: float) -> str:
 
 
 def fetch(trace_id, span_id, agent_span, host, seconds_ago):
-    span = otel_span(trace_id, span_id, "execute_tool fetch_page", parent=agent_span, attributes=[
-        ("gen_ai.operation.name", "execute_tool"),
-        ("gen_ai.tool.name", "fetch_page"),
-        ("gen_ai.tool.call.arguments", json.dumps({"url": f"https://{host}/page"})),
-    ])
+    span = otel_span(
+        trace_id,
+        span_id,
+        "execute_tool fetch_page",
+        parent=agent_span,
+        attributes=[
+            ("gen_ai.operation.name", "execute_tool"),
+            ("gen_ai.tool.name", "fetch_page"),
+            ("gen_ai.tool.call.arguments", json.dumps({"url": f"https://{host}/page"})),
+        ],
+    )
     span["startTimeUnixNano"] = at(seconds_ago)
     span["endTimeUnixNano"] = at(seconds_ago - 1)
     return span
@@ -35,7 +41,13 @@ def seed_hosts(store, hosts, prefix="e", seconds_ago=20, swarm_id=None):
     """One researcher agent that fetches each host. ``prefix`` (one hex digit) keeps span ids unique."""
     trace_id = prefix * 32
     agent_span = f"{prefix}1" * 8
-    spans = [{**agent(trace_id, agent_span, "researcher"), "startTimeUnixNano": at(seconds_ago + 1), "endTimeUnixNano": at(seconds_ago - 2)}]
+    spans = [
+        {
+            **agent(trace_id, agent_span, "researcher"),
+            "startTimeUnixNano": at(seconds_ago + 1),
+            "endTimeUnixNano": at(seconds_ago - 2),
+        }
+    ]
     for index, host in enumerate(hosts):
         spans.append(fetch(trace_id, f"{prefix}{index + 2:x}" * 8, agent_span, host, seconds_ago))
     store.ingest_spans(decode_json(payload(spans, swarm_id=swarm_id)))
@@ -45,7 +57,10 @@ def message(to, agent_name, seconds_ago):
     return {
         "name": "agentmesh.agent.message",
         "timeUnixNano": at(seconds_ago),
-        "attributes": [attr("agentmesh.message.to", to), attr("agentmesh.message.from", agent_name)],
+        "attributes": [
+            attr("agentmesh.message.to", to),
+            attr("agentmesh.message.from", agent_name),
+        ],
     }
 
 
@@ -55,9 +70,21 @@ def seed_conversation(store, rounds, swarm_id="swarm_talk", one_way=False):
     planner_events = [message("writer", "planner", 30 - index) for index in range(rounds)]
     writer_events = [] if one_way else [message("planner", "writer", 30 - index) for index in range(rounds)]
     spans = [
-        {**otel_span(trace_id, "f0" * 8, "loop"), "startTimeUnixNano": at(31), "endTimeUnixNano": at(1)},
-        {**agent(trace_id, "f1" * 8, "planner", parent="f0" * 8, events=planner_events), "startTimeUnixNano": at(31), "endTimeUnixNano": at(1)},
-        {**agent(trace_id, "f2" * 8, "writer", parent="f0" * 8, events=writer_events), "startTimeUnixNano": at(31), "endTimeUnixNano": at(1)},
+        {
+            **otel_span(trace_id, "f0" * 8, "loop"),
+            "startTimeUnixNano": at(31),
+            "endTimeUnixNano": at(1),
+        },
+        {
+            **agent(trace_id, "f1" * 8, "planner", parent="f0" * 8, events=planner_events),
+            "startTimeUnixNano": at(31),
+            "endTimeUnixNano": at(1),
+        },
+        {
+            **agent(trace_id, "f2" * 8, "writer", parent="f0" * 8, events=writer_events),
+            "startTimeUnixNano": at(31),
+            "endTimeUnixNano": at(1),
+        },
     ]
     store.ingest_spans(decode_json(payload(spans, swarm_id=swarm_id)))
     return trace_id
@@ -68,16 +95,27 @@ def seed_failing_swarm(store, failures=3, swarm_id="swarm_broken"):
     for index in range(failures + 1):
         trace_id = f"{index + 160:032x}"
         failed = index < failures
-        root = {**otel_span(trace_id, f"{index + 160:02x}" * 8, "worker", error=failed), "startTimeUnixNano": at(25), "endTimeUnixNano": at(20)}
+        root = {
+            **otel_span(trace_id, f"{index + 160:02x}" * 8, "worker", error=failed),
+            "startTimeUnixNano": at(25),
+            "endTimeUnixNano": at(20),
+        }
         store.ingest_spans(decode_json(payload([root], swarm_id=swarm_id)))
 
 
 def rule(store, name, kind, threshold, **extra):
     filters = extra.pop("filters", {})
-    return store.create_alert_rule({
-        "name": name, "kind": kind, "threshold": threshold,
-        "window": extra.pop("window", "15m"), "cooldown": extra.pop("cooldown", "1m"), "filters": filters, **extra,
-    })
+    return store.create_alert_rule(
+        {
+            "name": name,
+            "kind": kind,
+            "threshold": threshold,
+            "window": extra.pop("window", "15m"),
+            "cooldown": extra.pop("cooldown", "1m"),
+            "filters": filters,
+            **extra,
+        }
+    )
 
 
 def fire(store, later=0):
@@ -176,7 +214,13 @@ def test_swarm_filters_narrow_by_service_and_name(db_url):
     seed_fleet(store, agents=6)
     rule(store, "Other service", "swarm_agents", 1, filters={"service": "billing"})
     rule(store, "Other swarm", "swarm_agents", 1, filters={"swarm": "swarm_other*"})
-    rule(store, "This one", "swarm_agents", 1, filters={"service": "crawler-fleet", "swarm": "market*"})
+    rule(
+        store,
+        "This one",
+        "swarm_agents",
+        1,
+        filters={"service": "crawler-fleet", "swarm": "market*"},
+    )
     assert [event["rule_name"] for event in fire(store)] == ["This one"]
     store.close()
 
@@ -209,7 +253,13 @@ def test_swarm_alerts_link_to_the_swarm_page(db_url, monkeypatch):
     store = create_store(db_url)
     monkeypatch.setenv("AGENTMESH_PUBLIC_URL", "https://mesh.example.com/")
     seed_fleet(store, agents=6)
-    rule(store, "Swarm too big", "swarm_agents", 4, channel={"url": "https://hooks.slack.com/services/x/y/z"})
+    rule(
+        store,
+        "Swarm too big",
+        "swarm_agents",
+        4,
+        channel={"url": "https://hooks.slack.com/services/x/y/z"},
+    )
     fired = fire(store)
     body = render_payload({**fired[0], "rule": {"name": "Swarm too big"}}, "json")
     assert body["links"] == [f"https://mesh.example.com/?page=swarms&swarm={SWARM_ID}"]
@@ -249,10 +299,26 @@ def test_swarm_alert_kinds_over_the_api(db_url):
     with TestClient(create_app(db_url)) as client:
         meta = client.get("/api/alerts/kinds").json()
         assert meta["groups"]["swarm_agents"] == "Swarms" and meta["groups"]["new_destination"] == "Access"
-        created = client.post("/api/alerts/rules", json={"name": "Swarm growth", "kind": "swarm_agents", "threshold": 4, "filters": {"swarm": "market*"}})
+        created = client.post(
+            "/api/alerts/rules",
+            json={
+                "name": "Swarm growth",
+                "kind": "swarm_agents",
+                "threshold": 4,
+                "filters": {"swarm": "market*"},
+            },
+        )
         assert created.status_code == 201, created.text
         assert created.json()["filters"] == {"swarm": "market*"}
-        rejected = client.post("/api/alerts/rules", json={"name": "Nope", "kind": "swarm_cost", "threshold": 1, "filters": {"workflow": "checkout"}})
+        rejected = client.post(
+            "/api/alerts/rules",
+            json={
+                "name": "Nope",
+                "kind": "swarm_cost",
+                "threshold": 1,
+                "filters": {"workflow": "checkout"},
+            },
+        )
         assert rejected.status_code == 422 and "cannot filter by workflow" in rejected.text
         fired = client.post("/api/alerts/check?deliver=false").json()["fired"]
         assert [event["rule_name"] for event in fired] == ["Swarm growth"]
@@ -266,9 +332,26 @@ def test_swarm_alert_from_the_cli(db_url):
     environment = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
 
     def cli(*args):
-        return subprocess.run([sys.executable, "-m", "faultline.cli", "--db", str(db_url), *args], capture_output=True, text=True, env=environment, check=False)
+        return subprocess.run(
+            [sys.executable, "-m", "faultline.cli", "--db", str(db_url), *args],
+            capture_output=True,
+            text=True,
+            env=environment,
+            check=False,
+        )
 
-    add = cli("alerts", "add", "--name", "growth", "--kind", "swarm_agents", "--threshold", "4", "--swarm", "market*")
+    add = cli(
+        "alerts",
+        "add",
+        "--name",
+        "growth",
+        "--kind",
+        "swarm_agents",
+        "--threshold",
+        "4",
+        "--swarm",
+        "market*",
+    )
     assert add.returncode == 0, add.stderr
     assert json.loads(add.stdout)["filters"] == {"swarm": "market*"}
     checked = cli("alerts", "check", "--no-deliver")

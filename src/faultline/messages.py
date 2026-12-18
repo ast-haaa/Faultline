@@ -6,7 +6,7 @@ from enum import Enum
 from faultline.types import JsonObject, new_id, utc_now
 
 
-class MessageType(str, Enum):
+class MessageType(str, Enum):  # noqa: UP042 -- Retain the public Enum string and format behavior.
     TASK = "task"
     RESULT = "result"
     EVENT = "event"
@@ -39,4 +39,3 @@ class AgentMessage:
             "parent_id": self.parent_id,
             "created_at": self.created_at,
         }
-

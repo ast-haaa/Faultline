@@ -163,14 +163,19 @@ async def arun_experiment(
         "status": "running",
         "started_at": utc_now(),
         "evaluators": [evaluator_name(item) for item in evaluators],
-        "metadata": {**(metadata or {}), "task": getattr(task, "__qualname__", getattr(task, "__name__", "task"))},
+        "metadata": {
+            **(metadata or {}),
+            "task": getattr(task, "__qualname__", getattr(task, "__name__", "task")),
+        },
     }
     await asyncio.to_thread(backend.save_experiment, {**header, "results": []})
 
     semaphore = asyncio.Semaphore(max(int(max_concurrency), 1))
     try:
         # The first parameter always receives the input, whatever it is called.
-        passes_item = any(parameter.name == "item" for parameter in list(inspect.signature(task).parameters.values())[1:])
+        passes_item = any(
+            parameter.name == "item" for parameter in list(inspect.signature(task).parameters.values())[1:]
+        )
     except (TypeError, ValueError):
         passes_item = False
 
@@ -193,7 +198,11 @@ async def arun_experiment(
                     "label": score.label,
                     "comment": score.comment,
                     "source": "experiment",
-                    "metadata": {"experiment_id": experiment_id, "item_id": result.item_id, **score.metadata},
+                    "metadata": {
+                        "experiment_id": experiment_id,
+                        "item_id": result.item_id,
+                        **score.metadata,
+                    },
                 }
             )
     await asyncio.to_thread(sdk.flush)
@@ -228,11 +237,19 @@ async def _run_one(
     input_value = item.get("input")
     expected = item.get("expected")
     item_metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    result = ItemResult(item_id=str(item.get("item_id") or inline_item_id(input_value)), input=input_value, expected=expected)
+    result = ItemResult(
+        item_id=str(item.get("item_id") or inline_item_id(input_value)),
+        input=input_value,
+        expected=expected,
+    )
     root = sdk.trace(
         f"experiment:{experiment_name}",
         tags=["experiment"],
-        metadata={"experiment_id": experiment_id, "item_id": result.item_id, "dataset": dataset_label},
+        metadata={
+            "experiment_id": experiment_id,
+            "item_id": result.item_id,
+            "dataset": dataset_label,
+        },
         input=input_value,
     )
     started = time.perf_counter()
@@ -256,7 +273,11 @@ async def _run_one(
         for evaluator in evaluators:
             result.scores.append(
                 await run_evaluator(
-                    evaluator, input=input_value, output=result.output, expected=expected, metadata=item_metadata
+                    evaluator,
+                    input=input_value,
+                    output=result.output,
+                    expected=expected,
+                    metadata=item_metadata,
                 )
             )
     return result
@@ -285,13 +306,17 @@ def evaluate_traces(
     async def score_all() -> list[JsonObject]:
         scored: list[JsonObject] = []
         for trace in traces:
-            existing = {score["name"] for score in store.list_scores(trace_id=trace["trace_id"])} if skip_scored else set()
+            existing = (
+                {score["name"] for score in store.list_scores(trace_id=trace["trace_id"])} if skip_scored else set()
+            )
             pending = [item for item, item_name in zip(evaluators, names, strict=True) if item_name not in existing]
             if not pending or trace.get("output") is None:
                 continue
             results = []
             for evaluator in pending:
-                outcome = await run_evaluator(evaluator, input=trace.get("input"), output=trace.get("output"), expected=None)
+                outcome = await run_evaluator(
+                    evaluator, input=trace.get("input"), output=trace.get("output"), expected=None
+                )
                 if outcome.score is None and outcome.passed is None:
                     continue
                 store.save_score(

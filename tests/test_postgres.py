@@ -12,7 +12,9 @@ from faultline.postgres import PostgresConnection, Row, _convert
 from faultline.stores import create_store
 from tests.conftest import POSTGRES_URL, _reset_postgres
 
-requires_postgres = pytest.mark.skipif(not POSTGRES_URL, reason="set AGENTMESH_TEST_POSTGRES_URL to run PostgreSQL tests")
+requires_postgres = pytest.mark.skipif(
+    not POSTGRES_URL, reason="set AGENTMESH_TEST_POSTGRES_URL to run PostgreSQL tests"
+)
 
 
 def _translator(primary_keys):
@@ -31,9 +33,9 @@ def test_sqlite_dialect_translation():
         "insert into spans (span_id, name, status) values (%s, %s, 'ok')"
         " on conflict (span_id) do update set name = excluded.name, status = excluded.status"
     )
-    assert translate("insert or ignore into budget_settings (scope, scope_id) values ('workspace', 'default')").endswith(
-        "values ('workspace', 'default') on conflict do nothing"
-    )
+    assert translate(
+        "insert or ignore into budget_settings (scope, scope_id) values ('workspace', 'default')"
+    ).endswith("values ('workspace', 'default') on conflict do nothing")
     # ? and % inside string literals are data, not placeholders; like becomes ilike outside literals only.
     assert translate("select * from spans where name like ? and note = 'what? 100% like'") == (
         "select * from spans where name ilike %s and note = 'what? 100%% like'"
@@ -45,7 +47,11 @@ def test_sqlite_dialect_translation():
         "create table if not exists t (id integer primary key autoincrement, cost real not null default 0, "
         "n integer, trace_id text, foreign key(trace_id) references workflows(trace_id))"
     )
-    assert ddl == "create table if not exists t (id bigserial primary key, cost double precision not null default 0, n bigint, trace_id text)"
+    assert (
+        ddl
+        == "create table if not exists t (id bigserial primary key, cost double precision not null default 0, n bigint,"
+        " trace_id text)"
+    )
     assert translate("alter table spans add column retries integer not null default 0") == (
         "alter table spans add column retries bigint not null default 0"
     )
@@ -53,7 +59,12 @@ def test_sqlite_dialect_translation():
     assert translate("pragma journal_mode = wal") is None
 
     row = Row(["n", "name"], {"n": 0, "name": 1}, [3, "x"])
-    assert row["name"] == "x" and row[0] == 3 and row.keys() == ["n", "name"] and dict(zip(row.keys(), row, strict=True)) == {"n": 3, "name": "x"}
+    assert (
+        row["name"] == "x"
+        and row[0] == 3
+        and row.keys() == ["n", "name"]
+        and dict(zip(row.keys(), row, strict=True)) == {"n": 3, "name": "x"}
+    )
     from decimal import Decimal
 
     assert _convert(Decimal("4")) == 4 and isinstance(_convert(Decimal("4")), int)
@@ -76,7 +87,14 @@ def test_postgres_matches_sqlite_across_the_api(tmp_path):
         return response.json()
 
     def ordered(client):
-        return sorted(shape(client, "/api/traces"), key=lambda trace: (trace["workflow_name"], json.dumps(trace["input"], sort_keys=True), trace["started_at"]))
+        return sorted(
+            shape(client, "/api/traces"),
+            key=lambda trace: (
+                trace["workflow_name"],
+                json.dumps(trace["input"], sort_keys=True),
+                trace["started_at"],
+            ),
+        )
 
     # Demo trace ids are random, so pair the two databases' traces by name and order.
     pairs = list(zip(ordered(sqlite), ordered(postgres), strict=True))
@@ -86,18 +104,42 @@ def test_postgres_matches_sqlite_across_the_api(tmp_path):
     ]
     same = ["session_id", "agent_id", "workflow_id"]
     ids = {
-        key: (shape(sqlite, f"/api/{collection}")[0][key], shape(postgres, f"/api/{collection}")[0][key])
+        key: (
+            shape(sqlite, f"/api/{collection}")[0][key],
+            shape(postgres, f"/api/{collection}")[0][key],
+        )
         for key, collection in zip(same, ["sessions", "agents", "workflows"], strict=True)
     }
     paths = [
-        ("/api/overview", "/api/overview"), ("/api/overview/timeseries",) * 2, ("/api/traces?status=failed",) * 2,
-        ("/api/traces?min_cost=0.00001&q=a",) * 2, ("/api/traces?workflow=Support&tag=beta",) * 2, ("/api/scores",) * 2,
-        ("/api/workflows",) * 2, ("/api/agents",) * 2, ("/api/models",) * 2, ("/api/providers/health",) * 2,
-        ("/api/costs/summary",) * 2, ("/api/costs/by-model",) * 2, ("/api/costs/by-failed-run",) * 2, ("/api/tool-calls",) * 2,
-        ("/api/memory/operations",) * 2, ("/api/rag/retrievals",) * 2, ("/api/prompts",) * 2, ("/api/approvals",) * 2,
-        ("/api/evaluations/summary",) * 2, ("/api/datasets",) * 2, ("/api/experiments",) * 2, ("/api/alerts/rules",) * 2,
-        ("/api/policies",) * 2, ("/api/policy-decisions",) * 2, ("/api/guardrails/summary",) * 2, ("/api/halts?active=false",) * 2,
-        ("/api/swarms",) * 2, ("/api/access",) * 2, ("/api/access/summary",) * 2,
+        ("/api/overview", "/api/overview"),
+        ("/api/overview/timeseries",) * 2,
+        ("/api/traces?status=failed",) * 2,
+        ("/api/traces?min_cost=0.00001&q=a",) * 2,
+        ("/api/traces?workflow=Support&tag=beta",) * 2,
+        ("/api/scores",) * 2,
+        ("/api/workflows",) * 2,
+        ("/api/agents",) * 2,
+        ("/api/models",) * 2,
+        ("/api/providers/health",) * 2,
+        ("/api/costs/summary",) * 2,
+        ("/api/costs/by-model",) * 2,
+        ("/api/costs/by-failed-run",) * 2,
+        ("/api/tool-calls",) * 2,
+        ("/api/memory/operations",) * 2,
+        ("/api/rag/retrievals",) * 2,
+        ("/api/prompts",) * 2,
+        ("/api/approvals",) * 2,
+        ("/api/evaluations/summary",) * 2,
+        ("/api/datasets",) * 2,
+        ("/api/experiments",) * 2,
+        ("/api/alerts/rules",) * 2,
+        ("/api/policies",) * 2,
+        ("/api/policy-decisions",) * 2,
+        ("/api/guardrails/summary",) * 2,
+        ("/api/halts?active=false",) * 2,
+        ("/api/swarms",) * 2,
+        ("/api/access",) * 2,
+        ("/api/access/summary",) * 2,
         tuple(f"/api/sessions/{value}" for value in ids["session_id"]),
         tuple(f"/api/agents/{value}/runs" for value in ids["agent_id"]),
         tuple(f"/api/workflows/{value}/graph" for value in ids["workflow_id"]),
@@ -110,11 +152,28 @@ def test_postgres_matches_sqlite_across_the_api(tmp_path):
     for left_swarm, right_swarm in swarm_pairs:
         left_detail = shape(sqlite, f"/api/swarms/{left_swarm['swarm_id']}")
         right_detail = shape(postgres, f"/api/swarms/{right_swarm['swarm_id']}")
-        for key in ("status", "agents", "roles", "max_depth", "max_fan_out", "failed_agents", "messages", "handoffs"):
-            assert left_detail["summary"][key] == right_detail["summary"][key], (left_swarm["name"], key)
+        for key in (
+            "status",
+            "agents",
+            "roles",
+            "max_depth",
+            "max_fan_out",
+            "failed_agents",
+            "messages",
+            "handoffs",
+        ):
+            assert left_detail["summary"][key] == right_detail["summary"][key], (
+                left_swarm["name"],
+                key,
+            )
     for left_trace, right_trace in pairs:
         for suffix in ("", "/spans", "/events", "/insights"):
-            paths.append((f"/api/traces/{left_trace['trace_id']}{suffix}", f"/api/traces/{right_trace['trace_id']}{suffix}"))
+            paths.append(
+                (
+                    f"/api/traces/{left_trace['trace_id']}{suffix}",
+                    f"/api/traces/{right_trace['trace_id']}{suffix}",
+                )
+            )
     for left_path, right_path in paths:
         left, right = shape(sqlite, left_path), shape(postgres, right_path)
         path = left_path
@@ -137,15 +196,24 @@ def test_legacy_postgres_schema_is_upgraded():
     _reset_postgres(POSTGRES_URL)
     with psycopg.connect(POSTGRES_URL, autocommit=True) as conn:
         conn.execute(
-            "create table workflows (trace_id text primary key, name text not null, status text not null, started_at text not null,"
+            "create table workflows (trace_id text primary key, name text not null, status text not null, started_at "
+            "text not null,"
             " ended_at text, input_json jsonb, output_json jsonb, error_json jsonb)"
         )
         conn.execute(
-            "create table events (event_id text primary key, trace_id text not null references workflows(trace_id), span_id text not null,"
-            " parent_span_id text, timestamp text not null, event_type text not null, actor text not null, payload_json jsonb not null)"
+            "create table events (event_id text primary key, trace_id text not null references workflows(trace_id), "
+            "span_id text not null,"
+            " parent_span_id text, timestamp text not null, event_type text not null, actor text not null, payload_json"
+            " jsonb not null)"
         )
-        conn.execute("insert into workflows values ('t1', 'legacy', 'succeeded', '2026-01-01T00:00:00+00:00', null, '{\"q\": 1}', null, null)")
-        conn.execute("insert into events values ('e1', 't1', 's1', null, '2026-01-01T00:00:00+00:00', 'workflow.started', 'runtime', '{\"a\": [1, 2]}')")
+        conn.execute(
+            "insert into workflows values ('t1', 'legacy', 'succeeded', '2026-01-01T00:00:00+00:00', null, '{\"q\": "
+            "1}', null, null)"
+        )
+        conn.execute(
+            "insert into events values ('e1', 't1', 's1', null, '2026-01-01T00:00:00+00:00', 'workflow.started', "
+            "'runtime', '{\"a\": [1, 2]}')"
+        )
         # Another application's table in the same schema must be left alone.
         conn.execute("create table billing_invoices (id int primary key, payload jsonb not null)")
 
@@ -153,14 +221,20 @@ def test_legacy_postgres_schema_is_upgraded():
     assert store.list_events("t1")[0]["payload"] == {"a": [1, 2]}
     assert store.get_trace("t1")["name"] == "legacy"
     with psycopg.connect(POSTGRES_URL) as conn:
-        types = dict(conn.execute("select column_name, data_type from information_schema.columns where table_name = 'events'").fetchall())
+        types = dict(
+            conn.execute(
+                "select column_name, data_type from information_schema.columns where table_name = 'events'"
+            ).fetchall()
+        )
         foreign_keys = conn.execute(
-            "select count(*) from information_schema.table_constraints where table_name = 'events' and constraint_type = 'FOREIGN KEY'"
+            "select count(*) from information_schema.table_constraints where table_name = 'events' and constraint_type "
+            "= 'FOREIGN KEY'"
         ).fetchone()[0]
     assert types["payload_json"] == "text" and foreign_keys == 0
     with psycopg.connect(POSTGRES_URL) as conn:
         untouched = conn.execute(
-            "select data_type from information_schema.columns where table_name = 'billing_invoices' and column_name = 'payload'"
+            "select data_type from information_schema.columns where table_name = 'billing_invoices' and column_name = "
+            "'payload'"
         ).fetchone()[0]
     assert untouched == "jsonb"
     # The upgraded database accepts everything the SQLite store does, e.g. OTLP ingestion.
@@ -178,7 +252,13 @@ def test_cli_against_postgres():
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src"), "AGENTMESH_DB_URL": POSTGRES_URL}
 
     def cli(*args):
-        completed = subprocess.run([sys.executable, "-m", "faultline.cli", *args], capture_output=True, text=True, env=env, timeout=180)
+        completed = subprocess.run(
+            [sys.executable, "-m", "faultline.cli", *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=180,
+        )
         assert completed.returncode == 0, completed.stderr
         return completed.stdout
 

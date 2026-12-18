@@ -110,10 +110,13 @@ def protobuf_available() -> bool:
 def decode_protobuf(body: bytes) -> list[SpanData]:
     try:
         from google.protobuf.json_format import MessageToDict
-        from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+        from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
+            ExportTraceServiceRequest,
+        )
     except ImportError as exc:
         raise ProtobufUnavailable(
-            'OTLP protobuf payloads need the otlp extra: pip install -e ".[otlp]" (or `pip install "faultline-ai[otlp]"`). '
+            'OTLP protobuf payloads need the otlp extra: pip install -e ".[otlp]" (or `pip install '
+            '"faultline-ai[otlp]"`). '
             "Alternatively configure your exporter to send http/json."
         ) from exc
     request = ExportTraceServiceRequest()
@@ -216,7 +219,13 @@ def _links(raw: Any) -> list[dict[str, Any]]:
         trace_id = _id(link.get("traceId") or link.get("trace_id"), 32)
         span_id = _id(link.get("spanId") or link.get("span_id"), 16)
         if trace_id and span_id:
-            links.append({"trace_id": trace_id, "span_id": span_id, "attributes": _attributes(link.get("attributes"))})
+            links.append(
+                {
+                    "trace_id": trace_id,
+                    "span_id": span_id,
+                    "attributes": _attributes(link.get("attributes")),
+                }
+            )
     return links
 
 
@@ -300,7 +309,11 @@ def _encode_span(span: SpanData) -> JsonObject:
         encoded["parentSpanId"] = span.parent_span_id
     if span.links:
         encoded["links"] = [
-            {"traceId": link["trace_id"], "spanId": link["span_id"], "attributes": _encode_attributes(link.get("attributes") or {})}
+            {
+                "traceId": link["trace_id"],
+                "spanId": link["span_id"],
+                "attributes": _encode_attributes(link.get("attributes") or {}),
+            }
             for link in span.links
         ]
     return encoded

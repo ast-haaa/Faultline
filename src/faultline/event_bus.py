@@ -53,4 +53,3 @@ class AsyncEventBus:
 
     def empty(self) -> bool:
         return self._queue.empty()
-

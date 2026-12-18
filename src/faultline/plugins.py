@@ -13,7 +13,7 @@ from faultline.tools import Tool, ToolRegistry
 class FaultlinePlugin(Protocol):
     name: str
 
-    def register(self, manager: "PluginManager") -> None:
+    def register(self, manager: PluginManager) -> None:
         raise NotImplementedError
 
 
@@ -44,4 +44,3 @@ class PluginManager:
 
     def register_evaluator(self, evaluator: Evaluator) -> None:
         self.evaluators[evaluator.name] = evaluator
-

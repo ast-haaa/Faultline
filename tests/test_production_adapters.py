@@ -61,4 +61,3 @@ def test_trace_recorder_forwards_events_to_otel_bridge(tmp_path):
     assert trace_id
     assert bridge.events[0]["event_type"] == "workflow.started"
     assert bridge.events[0]["actor"] == "workflow"
-

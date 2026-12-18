@@ -4,7 +4,7 @@ import urllib.error
 
 import pytest
 
-from faultline.errors import FaultlineError, ErrorKind
+from faultline.errors import ErrorKind, FaultlineError
 from faultline.pricing import estimate_model_cost
 from faultline.providers import ModelRequest, OllamaProvider, OpenAICompatibleProvider
 from faultline.types import REDACTED, redact_secrets
@@ -58,11 +58,21 @@ def test_openai_compatible_provider_success_extracts_usage_and_request_id(monkey
     assert response.completion_tokens == 7
     assert response.raw["request_id"] == "req_123"
     assert captured["authorization"].startswith("Bearer ")
-    assert estimate_model_cost("openai-compatible", response.model, response.prompt_tokens, response.completion_tokens).cost_usd > 0
+    assert (
+        estimate_model_cost(
+            "openai-compatible", response.model, response.prompt_tokens, response.completion_tokens
+        ).cost_usd
+        > 0
+    )
 
 
 def test_openai_compatible_provider_classifies_rate_limit_timeout_auth_and_malformed(monkeypatch):
-    provider = OpenAICompatibleProvider("https://llm.example/v1", "sk-test_abcdefghijklmnopqrstuvwxyz", "gpt-4.1-mini", timeout_seconds=0.01)
+    provider = OpenAICompatibleProvider(
+        "https://llm.example/v1",
+        "sk-test_abcdefghijklmnopqrstuvwxyz",
+        "gpt-4.1-mini",
+        timeout_seconds=0.01,
+    )
 
     def rate_limited(_request, timeout=None):
         raise urllib.error.HTTPError("https://llm.example/v1", 429, "Too Many Requests", {}, None)
@@ -101,7 +111,14 @@ def test_openai_compatible_provider_classifies_rate_limit_timeout_auth_and_malfo
 
 def test_ollama_provider_success_and_unavailable_are_ci_safe(monkeypatch):
     def fake_urlopen(_request, timeout=None):
-        return _FakeResponse({"model": "llama3.1", "response": "local answer", "prompt_eval_count": 5, "eval_count": 3})
+        return _FakeResponse(
+            {
+                "model": "llama3.1",
+                "response": "local answer",
+                "prompt_eval_count": 5,
+                "eval_count": 3,
+            }
+        )
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
     provider = OllamaProvider("llama3.1", base_url="http://localhost:11434")
@@ -111,7 +128,10 @@ def test_ollama_provider_success_and_unavailable_are_ci_safe(monkeypatch):
     assert response.text == "local answer"
     assert response.prompt_tokens == 5
     assert response.completion_tokens == 3
-    assert estimate_model_cost("ollama", response.model, response.prompt_tokens, response.completion_tokens).status == "local/free"
+    assert (
+        estimate_model_cost("ollama", response.model, response.prompt_tokens, response.completion_tokens).status
+        == "local/free"
+    )
 
     def unavailable(_request, timeout=None):
         raise urllib.error.URLError("connection refused")

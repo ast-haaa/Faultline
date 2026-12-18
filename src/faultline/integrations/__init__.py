@@ -8,4 +8,9 @@ don't need these: point their OTLP exporter at ``http://<agentmesh>/v1/traces``.
 from faultline.integrations.anthropic_sdk import instrument_anthropic, uninstrument_anthropic
 from faultline.integrations.openai_sdk import instrument_openai, uninstrument_openai
 
-__all__ = ["instrument_anthropic", "instrument_openai", "uninstrument_anthropic", "uninstrument_openai"]
+__all__ = [
+    "instrument_anthropic",
+    "instrument_openai",
+    "uninstrument_anthropic",
+    "uninstrument_openai",
+]

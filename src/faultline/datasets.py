@@ -16,7 +16,16 @@ import json
 from typing import Any
 
 from faultline.tenant import current_workspace_id
-from faultline.types import JsonObject, JsonValue, dumps_json, loads_json, new_id, redact_text, safe_json, utc_now
+from faultline.types import (
+    JsonObject,
+    JsonValue,
+    dumps_json,
+    loads_json,
+    new_id,
+    redact_text,
+    safe_json,
+    utc_now,
+)
 
 UNSET = object()
 _MISSING = UNSET
@@ -83,7 +92,8 @@ def delete_dataset(conn: Any, ref: str) -> bool:
         return False
     dataset_id = row["dataset_id"]
     conn.execute(
-        "delete from experiment_results where workspace_id = ? and experiment_id in (select experiment_id from experiments where workspace_id = ? and dataset_id = ?)",
+        "delete from experiment_results where workspace_id = ? and experiment_id in (select experiment_id from "
+        "experiments where workspace_id = ? and dataset_id = ?)",
         (ws, ws, dataset_id),
     )
     conn.execute("delete from experiments where workspace_id = ? and dataset_id = ?", (ws, dataset_id))
@@ -132,7 +142,8 @@ def add_dataset_items(conn: Any, ref: str, items: list[JsonObject]) -> list[Json
         conn.execute(
             """
             insert into dataset_items
-            (workspace_id, item_id, dataset_id, input_json, expected_json, metadata_json, source_trace_id, source_span_id, created_at)
+            (workspace_id, item_id, dataset_id, input_json, expected_json, metadata_json, source_trace_id,
+                source_span_id, created_at)
             values (?, ?, ?, ?, ?, ?, ?, ?, ?)
             on conflict(workspace_id, item_id) do update set
               input_json = excluded.input_json,
@@ -144,7 +155,10 @@ def add_dataset_items(conn: Any, ref: str, items: list[JsonObject]) -> list[Json
             (ws, item_id, *values, now),
         )
         created.append({"item_id": item_id, "dataset_id": dataset_id})
-    conn.execute("update datasets set updated_at = ? where workspace_id = ? and dataset_id = ?", (now, ws, dataset_id))
+    conn.execute(
+        "update datasets set updated_at = ? where workspace_id = ? and dataset_id = ?",
+        (now, ws, dataset_id),
+    )
     return created
 
 
@@ -160,7 +174,8 @@ def add_trace_to_dataset(
     ws = current_workspace_id()
     if span_id:
         source = conn.execute(
-            "select input_json, output_json, name, event_type from spans where workspace_id = ? and trace_id = ? and span_id = ?",
+            "select input_json, output_json, name, event_type from spans where workspace_id = ? and trace_id = ? and "
+            "span_id = ?",
             (ws, trace_id, span_id),
         ).fetchone()
         label = (source["name"] or source["event_type"]) if source is not None else None
@@ -283,9 +298,13 @@ def list_experiments(conn: Any, dataset: str | None = None, limit: int = 100) ->
         f"""
         select e.*,
           (select coalesce(sum(c.estimated_cost), 0) from cost_records c
-             where c.workspace_id = e.workspace_id and c.trace_id in (select r.trace_id from experiment_results r where r.workspace_id = e.workspace_id and r.experiment_id = e.experiment_id)) as total_cost,
+             where c.workspace_id = e.workspace_id and c.trace_id in (select r.trace_id
+                 from experiment_results r where r.workspace_id = e.workspace_id and r.experiment_id =
+                     e.experiment_id)) as total_cost,
           (select coalesce(sum(c.total_tokens), 0) from cost_records c
-             where c.workspace_id = e.workspace_id and c.trace_id in (select r.trace_id from experiment_results r where r.workspace_id = e.workspace_id and r.experiment_id = e.experiment_id)) as total_tokens
+             where c.workspace_id = e.workspace_id and c.trace_id in (select r.trace_id
+                 from experiment_results r where r.workspace_id = e.workspace_id and r.experiment_id =
+                     e.experiment_id)) as total_tokens
         from experiments e
         {clause}
         order by e.started_at desc
@@ -302,9 +321,13 @@ def get_experiment(conn: Any, experiment_id: str) -> JsonObject | None:
         """
         select e.*,
           (select coalesce(sum(c.estimated_cost), 0) from cost_records c
-             where c.workspace_id = e.workspace_id and c.trace_id in (select r.trace_id from experiment_results r where r.workspace_id = e.workspace_id and r.experiment_id = e.experiment_id)) as total_cost,
+             where c.workspace_id = e.workspace_id and c.trace_id in (select r.trace_id
+                 from experiment_results r where r.workspace_id = e.workspace_id and r.experiment_id =
+                     e.experiment_id)) as total_cost,
           (select coalesce(sum(c.total_tokens), 0) from cost_records c
-             where c.workspace_id = e.workspace_id and c.trace_id in (select r.trace_id from experiment_results r where r.workspace_id = e.workspace_id and r.experiment_id = e.experiment_id)) as total_tokens
+             where c.workspace_id = e.workspace_id and c.trace_id in (select r.trace_id
+                 from experiment_results r where r.workspace_id = e.workspace_id and r.experiment_id =
+                     e.experiment_id)) as total_tokens
         from experiments e where e.workspace_id = ? and e.experiment_id = ?
         """,
         (ws, experiment_id),
@@ -318,7 +341,8 @@ def get_experiment(conn: Any, experiment_id: str) -> JsonObject | None:
             """
             select trace_id, coalesce(sum(estimated_cost), 0) as cost, coalesce(sum(total_tokens), 0) as tokens
             from cost_records
-            where workspace_id = ? and trace_id in (select trace_id from experiment_results where workspace_id = ? and experiment_id = ?)
+            where workspace_id = ? and trace_id in (select trace_id from experiment_results
+                where workspace_id = ? and experiment_id = ?)
             group by trace_id
             """,
             (ws, ws, experiment_id),
@@ -336,7 +360,10 @@ def get_experiment(conn: Any, experiment_id: str) -> JsonObject | None:
 
 def delete_experiment(conn: Any, experiment_id: str) -> bool:
     ws = current_workspace_id()
-    conn.execute("delete from experiment_results where workspace_id = ? and experiment_id = ?", (ws, experiment_id))
+    conn.execute(
+        "delete from experiment_results where workspace_id = ? and experiment_id = ?",
+        (ws, experiment_id),
+    )
     cursor = conn.execute("delete from experiments where workspace_id = ? and experiment_id = ?", (ws, experiment_id))
     return (cursor.rowcount or 0) > 0
 
@@ -361,7 +388,13 @@ def compare_experiments(conn: Any, base_id: str, candidate_id: str) -> JsonObjec
         if isinstance(item, dict) and "item_id" in item
     }
     rows: list[JsonObject] = []
-    counts: dict[str, int] = {"improved": 0, "regressed": 0, "unchanged": 0, "added": 0, "removed": 0}
+    counts: dict[str, int] = {
+        "improved": 0,
+        "regressed": 0,
+        "unchanged": 0,
+        "added": 0,
+        "removed": 0,
+    }
     for item_id in list(dict.fromkeys([*base_items, *candidate_items])):
         left, right = base_items.get(item_id), candidate_items.get(item_id)
         if left is None:
@@ -472,7 +505,8 @@ def _upsert_result(conn: Any, experiment_id: str, result: JsonObject) -> None:
     conn.execute(
         """
         insert into experiment_results
-        (workspace_id, result_id, experiment_id, item_id, trace_id, status, input_json, expected_json, output_json, error_message,
+        (workspace_id, result_id, experiment_id, item_id, trace_id, status, input_json, expected_json,
+            output_json, error_message,
          duration_ms, scores_json, created_at)
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         on conflict(workspace_id, result_id) do update set
@@ -506,7 +540,8 @@ def _upsert_result(conn: Any, experiment_id: str, result: JsonObject) -> None:
 def _result_rows(conn: Any, experiment_id: str) -> list[JsonObject]:
     ws = current_workspace_id()
     rows = conn.execute(
-        "select * from experiment_results where workspace_id = ? and experiment_id = ? order by created_at asc, item_id asc",
+        "select * from experiment_results where workspace_id = ? and experiment_id = ? order by created_at asc, item_id"
+        " asc",
         (ws, experiment_id),
     ).fetchall()
     return [

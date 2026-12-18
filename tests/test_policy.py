@@ -1,6 +1,14 @@
 import pytest
 
-from faultline.policy import ActionContext, Policy, PolicyEngine, PolicyError, RunState, simulate, span_action
+from faultline.policy import (
+    ActionContext,
+    Policy,
+    PolicyEngine,
+    PolicyError,
+    RunState,
+    simulate,
+    span_action,
+)
 
 POLICY = """
 name: prod-guard
@@ -36,7 +44,12 @@ def llm(model):
 def test_policy_parses_yaml_json_and_round_trips():
     policy = Policy.from_spec(POLICY)
     assert policy.name == "prod-guard" and policy.mode == "enforce"
-    assert [rule.name for rule in policy.rules] == ["no-prod-deletes", "refunds", "trusted-lookup", "approved-models"]
+    assert [rule.name for rule in policy.rules] == [
+        "no-prod-deletes",
+        "refunds",
+        "trusted-lookup",
+        "approved-models",
+    ]
     assert policy.limits == {"max_repeated_calls": 2.0, "max_cost_usd": 1.0}
     again = Policy.from_spec(policy.to_spec())
     assert again.to_spec() == policy.to_spec()
@@ -108,7 +121,19 @@ def test_rules_match_tools_arguments_models_and_first_match_wins():
 
 
 def test_python_qualified_names_match_by_bare_name():
-    engine = PolicyEngine([Policy.from_spec({"name": "names", "rules": [{"name": "deletes", "match": {"tool": "delete_*"}, "action": "deny"}, {"name": "agent", "match": {"agent": "planner"}, "action": "warn"}]})])
+    engine = PolicyEngine(
+        [
+            Policy.from_spec(
+                {
+                    "name": "names",
+                    "rules": [
+                        {"name": "deletes", "match": {"tool": "delete_*"}, "action": "deny"},
+                        {"name": "agent", "match": {"agent": "planner"}, "action": "warn"},
+                    ],
+                }
+            )
+        ]
+    )
     state = RunState()
     assert engine.evaluate(tool("Tools.delete_user"), state)[0].rule == "deletes"
     assert engine.evaluate(tool("main.<locals>.delete_user"), state)[0].rule == "deletes"
@@ -121,9 +146,21 @@ def test_nested_arguments_lists_and_input_regex():
         {
             "name": "content",
             "rules": [
-                {"name": "wire", "match": {"tool": "pay", "arguments": {"payee.country": ["KP", "IR"]}}, "action": "deny"},
-                {"name": "secrets", "match": {"kind": "any", "input_regex": r"sk-[a-z0-9]{8}"}, "action": "warn"},
-                {"name": "agent", "match": {"agent": "research*", "service": "bot"}, "action": "require_approval"},
+                {
+                    "name": "wire",
+                    "match": {"tool": "pay", "arguments": {"payee.country": ["KP", "IR"]}},
+                    "action": "deny",
+                },
+                {
+                    "name": "secrets",
+                    "match": {"kind": "any", "input_regex": r"sk-[a-z0-9]{8}"},
+                    "action": "warn",
+                },
+                {
+                    "name": "agent",
+                    "match": {"agent": "research*", "service": "bot"},
+                    "action": "require_approval",
+                },
             ],
         }
     )
@@ -167,7 +204,13 @@ def test_count_duration_and_agent_limits():
             Policy.from_spec(
                 {
                     "name": "limits",
-                    "limits": {"max_tool_calls": 2, "max_llm_calls": 1, "max_duration_seconds": 60, "max_agent_depth": 2, "max_child_agents": 1},
+                    "limits": {
+                        "max_tool_calls": 2,
+                        "max_llm_calls": 1,
+                        "max_duration_seconds": 60,
+                        "max_agent_depth": 2,
+                        "max_child_agents": 1,
+                    },
                 }
             )
         ]
@@ -195,12 +238,32 @@ def test_count_duration_and_agent_limits():
 
 
 def test_monitor_mode_records_but_does_not_enforce_and_strictest_verdict_wins():
-    monitor = Policy.from_spec({"name": "watch", "mode": "monitor", "rules": [{"name": "all-tools", "match": {"kind": "tool"}, "action": "deny"}]})
-    approve = Policy.from_spec({"name": "approve", "rules": [{"name": "refund", "match": {"tool": "refund"}, "action": "require_approval"}]})
-    warn = Policy.from_spec({"name": "warn", "rules": [{"name": "refund-warn", "match": {"tool": "refund"}, "action": "warn"}]})
+    monitor = Policy.from_spec(
+        {
+            "name": "watch",
+            "mode": "monitor",
+            "rules": [{"name": "all-tools", "match": {"kind": "tool"}, "action": "deny"}],
+        }
+    )
+    approve = Policy.from_spec(
+        {
+            "name": "approve",
+            "rules": [{"name": "refund", "match": {"tool": "refund"}, "action": "require_approval"}],
+        }
+    )
+    warn = Policy.from_spec(
+        {
+            "name": "warn",
+            "rules": [{"name": "refund-warn", "match": {"tool": "refund"}, "action": "warn"}],
+        }
+    )
     engine = PolicyEngine([monitor, warn, approve])
     decisions = engine.evaluate(tool("refund"), RunState())
-    assert [(decision.policy_name, decision.enforced) for decision in decisions] == [("approve", True), ("warn", True), ("watch", False)]
+    assert [(decision.policy_name, decision.enforced) for decision in decisions] == [
+        ("approve", True),
+        ("warn", True),
+        ("watch", False),
+    ]
     assert PolicyEngine.verdict(decisions).policy_name == "approve"
     assert PolicyEngine.verdict(PolicyEngine([monitor]).evaluate(tool("search"), RunState())) is None
 
@@ -220,14 +283,31 @@ def test_simulate_reports_what_a_policy_would_have_stopped():
         return {"span_id": span_id, "started_at": f"2026-09-01T10:00:{started:02d}+00:00", **fields}
 
     looping = (
-        {"trace_id": "t-loop", "workflow_name": "support", "status": "succeeded", "started_at": "2026-09-01T10:00:00+00:00"},
+        {
+            "trace_id": "t-loop",
+            "workflow_name": "support",
+            "status": "succeeded",
+            "started_at": "2026-09-01T10:00:00+00:00",
+        },
         [
             span("root", 0, name="support", span_kind="chain"),
-            *[span(f"s{index}", index + 1, parent_span_id="root", tool_name="search", input={"q": "same"}) for index in range(4)],
+            *[
+                span(
+                    f"s{index}",
+                    index + 1,
+                    parent_span_id="root",
+                    tool_name="search",
+                    input={"q": "same"},
+                )
+                for index in range(4)
+            ],
             span("r", 9, parent_span_id="root", tool_name="issue_refund", input={"amount": 5}),
         ],
     )
-    healthy = ({"trace_id": "t-ok", "name": "ok"}, [span("x", 1, tool_name="lookup", input={"id": 1})])
+    healthy = (
+        {"trace_id": "t-ok", "name": "ok"},
+        [span("x", 1, tool_name="lookup", input={"id": 1})],
+    )
     policy = Policy.from_spec(POLICY.replace("name: prod-guard", "name: prod-guard\nmode: monitor"))
     report = simulate([policy], [looping, healthy])
     assert report["traces_evaluated"] == 2 and report["actions_evaluated"] == 6

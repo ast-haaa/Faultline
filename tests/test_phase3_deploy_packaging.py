@@ -85,8 +85,8 @@ def test_supabase_rls_bootstrap_grants_sequences_and_nologin_bypass() -> None:
     assert "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO faultline_app" in sql
 
     policies = "\n".join(postgres_rls_statements())
-    assert 'enable row level security' in policies
-    assert 'force row level security' in policies
+    assert "enable row level security" in policies
+    assert "force row level security" in policies
     assert "app.workspace_id" in policies
     assert "app.system_auth" in policies
 

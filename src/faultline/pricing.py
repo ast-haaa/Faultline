@@ -28,7 +28,17 @@ from faultline.types import JsonObject, utc_now
 
 LITELLM_PRICES_URL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
 
-LOCAL_PROVIDERS = {"ollama", "vllm", "mock", "lmstudio", "llamacpp", "llama.cpp", "local", "localai", "tgi"}
+LOCAL_PROVIDERS = {
+    "ollama",
+    "vllm",
+    "mock",
+    "lmstudio",
+    "llamacpp",
+    "llama.cpp",
+    "local",
+    "localai",
+    "tgi",
+}
 
 PROVIDER_ALIASES = {
     "openai-compatible": "openai",
@@ -83,7 +93,13 @@ _GEMINI_NOTE = "Gemini API paid-tier list price."
 
 def _claude(model: str, base: float, output: float, cache_read: float | None = None) -> PricingRule:
     return PricingRule(
-        "*", model, base, output, cache_read if cache_read is not None else base * 0.1, base * 1.25, notes=_CLAUDE_NOTE
+        "*",
+        model,
+        base,
+        output,
+        cache_read if cache_read is not None else base * 0.1,
+        base * 1.25,
+        notes=_CLAUDE_NOTE,
     )
 
 
@@ -105,7 +121,14 @@ DEFAULT_PRICING: tuple[PricingRule, ...] = (
     _claude("claude-haiku-4-5", 1.0, 5.0),
     _claude("claude-3-5-haiku", 0.8, 4.0),
     # Google Gemini, from ai.google.dev/gemini-api/docs/pricing (checked 2026-09-11).
-    PricingRule("*", "gemini-2.5-pro", 1.25, 10.0, 0.125, notes=_GEMINI_NOTE + " Prompts over 200k tokens cost more."),
+    PricingRule(
+        "*",
+        "gemini-2.5-pro",
+        1.25,
+        10.0,
+        0.125,
+        notes=_GEMINI_NOTE + " Prompts over 200k tokens cost more.",
+    ),
     PricingRule("*", "gemini-2.5-flash", 0.30, 2.50, 0.03, notes=_GEMINI_NOTE),
     PricingRule("*", "gemini-2.5-flash-lite", 0.10, 0.40, 0.01, notes=_GEMINI_NOTE),
     # OpenAI.
@@ -158,7 +181,14 @@ def pricing_for(provider: str | None, model: str | None) -> PricingRule | None:
         return rule
     if provider_name in LOCAL_PROVIDERS:
         return PricingRule(
-            provider_name, "*", 0.0, 0.0, 0.0, 0.0, "local/free", f"{provider_name} is treated as local infrastructure."
+            provider_name,
+            "*",
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            "local/free",
+            f"{provider_name} is treated as local infrastructure.",
         )
     for rules in (synced, DEFAULT_PRICING):
         for rule in _match(rules, provider_name, model_name):
@@ -188,7 +218,10 @@ def estimate_model_cost(
             cost_usd=0.0,
             status="unknown",
             source="pricing_config",
-            notes=f"No pricing configured for provider={provider!r}, model={model!r}. Run `faultline pricing sync` or set FAULTLINE_PRICING_JSON.",
+            notes=(
+                f"No pricing configured for provider={provider!r}, model={model!r}. Run `faultline pricing sync` or set"
+                " FAULTLINE_PRICING_JSON."
+            ),
         )
     cache_read = max(int(cached_tokens or 0), 0)
     cache_write = max(int(cache_write_tokens or 0), 0)
@@ -217,7 +250,11 @@ def convert_litellm_prices(data: object) -> list[JsonObject]:
     # Prefer bare model keys over provider-routed ones (e.g. "gpt-4o" over "azure/gpt-4o").
     for key in sorted(data, key=lambda item: ("/" in item, item)):
         entry = data[key]
-        if not isinstance(entry, dict) or entry.get("mode") not in {"chat", "completion", "responses"}:
+        if not isinstance(entry, dict) or entry.get("mode") not in {
+            "chat",
+            "completion",
+            "responses",
+        }:
             continue
         input_cost = entry.get("input_cost_per_token")
         output_cost = entry.get("output_cost_per_token")
@@ -253,7 +290,10 @@ def sync_pricing(
     rules = convert_litellm_prices(data)
     path = Path(dest or pricing_file_path())
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"source": url, "synced_at": utc_now(), "rules": rules}, indent=2), encoding="utf-8")
+    path.write_text(
+        json.dumps({"source": url, "synced_at": utc_now(), "rules": rules}, indent=2),
+        encoding="utf-8",
+    )
     _cache.clear()
     return {"path": str(path), "rules": len(rules), "source": url}
 
@@ -320,7 +360,17 @@ def _parse_rules(raw: object, default_source: str) -> list[PricingRule]:
         # Shorthand: {"my-model": {"prompt": 0.002, "completion": 0.006}} in USD per 1K tokens,
         # or {"my-model": {"input_per_mtok": 2, "output_per_mtok": 6}}.
         raw = [
-            {"model": model, **({"prompt_per_1k": value.get("prompt", 0), "completion_per_1k": value.get("completion", 0)} if "input_per_mtok" not in value else value)}
+            {
+                "model": model,
+                **(
+                    {
+                        "prompt_per_1k": value.get("prompt", 0),
+                        "completion_per_1k": value.get("completion", 0),
+                    }
+                    if "input_per_mtok" not in value
+                    else value
+                ),
+            }
             for model, value in raw.items()
             if isinstance(value, dict)
         ]

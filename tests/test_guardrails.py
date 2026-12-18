@@ -92,7 +92,12 @@ def test_sdk_blocks_denied_calls_and_breaks_loops(guarded):
             search("same")
         search("different")
 
-    assert calls == [("delete_user", "staging"), ("search", "same"), ("search", "same"), ("search", "different")]
+    assert calls == [
+        ("delete_user", "staging"),
+        ("search", "same"),
+        ("search", "same"),
+        ("search", "different"),
+    ]
     faultline.flush()
     decisions = guarded.list_policy_decisions(trace_id=root.trace_id)
     assert {(item["rule"], item["action"], item["enforced"]) for item in decisions} == {
@@ -100,7 +105,9 @@ def test_sdk_blocks_denied_calls_and_breaks_loops(guarded):
         ("limit:max_repeated_calls", "deny", True),
     }
     assert {item["service"] for item in decisions} == {"support-bot"}
-    assert guarded.list_policy_decisions(action="blocked", trace_id=root.trace_id)[0]["target"].endswith(("delete_user", "search"))
+    assert guarded.list_policy_decisions(action="blocked", trace_id=root.trace_id)[0]["target"].endswith(
+        ("delete_user", "search")
+    )
     failed = [span["name"] for span in guarded.list_spans(root.trace_id) if span["status"] in {"failed", "error"}]
     assert sum(name.endswith("delete_user") for name in failed) == 1
 
@@ -137,14 +144,19 @@ def test_sdk_waits_for_approval(guarded):
     assert {item["status"] for item in approvals} == {"approved", "rejected"}
     assert all(item["arguments"]["_policy"]["rule"] == "refunds" for item in approvals)
     faultline.flush()
-    outcomes = [item for item in guarded.list_policy_decisions(trace_id=root.trace_id) if item["details"].get("approval")]
+    outcomes = [
+        item for item in guarded.list_policy_decisions(trace_id=root.trace_id) if item["details"].get("approval")
+    ]
     assert sorted(item["action"] for item in outcomes) == ["allow", "deny"]
 
 
 def test_unanswered_approval_times_out(guarded):
     guarded.create_policy({"text": GUARD.replace("timeout_seconds: 5", "timeout_seconds: 0.2")})
     _calls, _delete, _search, issue_refund = _tools()
-    with faultline.trace("slow reviewers"), pytest.raises(ApprovalDenied, match="No approval within"):
+    with (
+        faultline.trace("slow reviewers"),
+        pytest.raises(ApprovalDenied, match="No approval within"),
+    ):
         issue_refund(5)
 
 
@@ -180,7 +192,10 @@ def test_halts_stop_services_agents_and_traces_until_released(guarded):
         return search(question)
 
     service_halt = guarded.create_halt({"scope": "service", "value": "support-bot", "reason": "incident 42"})
-    with pytest.raises(AgentHalted, match="incident 42") as halted, faultline.trace("during incident"):
+    with (
+        pytest.raises(AgentHalted, match="incident 42") as halted,
+        faultline.trace("during incident"),
+    ):
         search("x")  # a halt stops every span, so the trace itself does not start
     assert halted.value.details["halt_id"] == service_halt["halt_id"]
     guarded.release_halt(service_halt["halt_id"])
@@ -238,7 +253,13 @@ def test_cost_limit_counts_llm_spend_and_disabled_policies_are_ignored(guarded):
 
 def test_policies_in_code_without_a_backend():
     exporter = InMemoryExporter()
-    policy = {"name": "code", "rules": [{"name": "refunds", "match": {"tool": "issue_refund"}, "action": "require_approval"}, {"name": "warn-search", "match": {"tool": "search"}, "action": "warn"}]}
+    policy = {
+        "name": "code",
+        "rules": [
+            {"name": "refunds", "match": {"tool": "issue_refund"}, "action": "require_approval"},
+            {"name": "warn-search", "match": {"tool": "search"}, "action": "warn"},
+        ],
+    }
     faultline.init(exporter=exporter, policies=[policy])
     try:
         _calls, _delete, search, issue_refund = _tools()
@@ -261,7 +282,11 @@ def test_no_policies_means_no_guardrails_overhead():
         assert faultline.get_client().guardrails is None
     finally:
         faultline.shutdown()
-    faultline.init(exporter=InMemoryExporter(), policies=[{"name": "p", "limits": {"max_steps": 1}}], guardrails=False)
+    faultline.init(
+        exporter=InMemoryExporter(),
+        policies=[{"name": "p", "limits": {"max_steps": 1}}],
+        guardrails=False,
+    )
     try:
         assert faultline.get_client().guardrails is None
     finally:
@@ -270,10 +295,14 @@ def test_no_policies_means_no_guardrails_overhead():
 
 def test_policy_file_from_environment(tmp_path, monkeypatch):
     policy_file = tmp_path / "policy.yaml"
-    policy_file.write_text("name: from-file\nrules:\n  - {name: no-shell, match: {tool: shell}, action: deny}\n", encoding="utf-8")
+    policy_file.write_text(
+        "name: from-file\nrules:\n  - {name: no-shell, match: {tool: shell}, action: deny}\n",
+        encoding="utf-8",
+    )
     monkeypatch.setenv("AGENTMESH_POLICY_FILE", str(policy_file))
     faultline.init(exporter=InMemoryExporter())
     try:
+
         @faultline.observe(kind="tool")
         def shell(command: str) -> str:
             return "ran"
@@ -293,11 +322,25 @@ def test_openai_call_is_blocked_before_the_request():
         requests.append(request)
         return httpx2.Response(500, json={"error": {"message": "should not be called"}})
 
-    policy = {"name": "models", "rules": [{"name": "approved-models", "match": {"kind": "llm"}, "except": {"model": "gpt-4.1*"}, "action": "deny"}]}
+    policy = {
+        "name": "models",
+        "rules": [
+            {
+                "name": "approved-models",
+                "match": {"kind": "llm"},
+                "except": {"model": "gpt-4.1*"},
+                "action": "deny",
+            }
+        ],
+    }
     faultline.init(exporter=InMemoryExporter(), policies=[policy])
     faultline.instrument_openai()
     try:
-        client = openai.OpenAI(api_key="test", http_client=httpx2.Client(transport=httpx2.MockTransport(handler)), max_retries=0)
+        client = openai.OpenAI(
+            api_key="test",
+            http_client=httpx2.Client(transport=httpx2.MockTransport(handler)),
+            max_retries=0,
+        )
         with faultline.trace("openai"), pytest.raises(PolicyViolation, match="approved-models"):
             client.chat.completions.create(model="gpt-3.5-turbo", messages=[{"role": "user", "content": "hi"}])
         assert requests == []
@@ -330,7 +373,18 @@ def test_last_loaded_policies_survive_a_backend_outage():
         def runtime_config(self):
             if not self.healthy:
                 raise ConnectionError("down")
-            return {"policies": [{"policy_id": "p1", "spec": {"name": "p", "rules": [{"name": "no-shell", "match": {"tool": "shell"}, "action": "deny"}]}}], "halts": []}
+            return {
+                "policies": [
+                    {
+                        "policy_id": "p1",
+                        "spec": {
+                            "name": "p",
+                            "rules": [{"name": "no-shell", "match": {"tool": "shell"}, "action": "deny"}],
+                        },
+                    }
+                ],
+                "halts": [],
+            }
 
     backend = Flaky()
     guardrails = Guardrails(backend, refresh_seconds=0)
@@ -345,7 +399,10 @@ def test_last_loaded_policies_survive_a_backend_outage():
 def test_invalid_remote_policies_are_skipped():
     class Backend:
         def runtime_config(self):
-            return {"policies": [{"policy_id": "bad", "spec": {"name": "bad", "mode": "strict"}}], "halts": []}
+            return {
+                "policies": [{"policy_id": "bad", "spec": {"name": "bad", "mode": "strict"}}],
+                "halts": [],
+            }
 
     guardrails = Guardrails(Backend(), policies=[Policy.from_spec({"name": "local", "limits": {"max_steps": 1}})])
     guardrails.check(ActionContext(kind="tool", name="a", trace_id="t1"))
@@ -369,7 +426,14 @@ async def test_runtime_tool_calls_and_agents_are_guarded(tmp_path, monkeypatch):
 
     monkeypatch.setenv("AGENTMESH_GUARDRAILS_REFRESH_SECONDS", "0")
     store = SQLiteStore(tmp_path / "runtime.db")
-    store.create_policy({"spec": {"name": "runtime", "rules": [{"name": "no-wire", "match": {"tool": "wire_money"}, "action": "deny"}]}})
+    store.create_policy(
+        {
+            "spec": {
+                "name": "runtime",
+                "rules": [{"name": "no-wire", "match": {"tool": "wire_money"}, "action": "deny"}],
+            }
+        }
+    )
     ran = []
 
     @tool("wire_money", "Send money")
@@ -378,7 +442,14 @@ async def test_runtime_tool_calls_and_agents_are_guarded(tmp_path, monkeypatch):
         return {"sent": True}
 
     def workflow(name):
-        agent = Agent("treasurer", "Treasurer", "Move money.", MockModelProvider(["done"]), ToolRegistry([wire_money]), {PermissionLevel.READ})
+        agent = Agent(
+            "treasurer",
+            "Treasurer",
+            "Move money.",
+            MockModelProvider(["done"]),
+            ToolRegistry([wire_money]),
+            {PermissionLevel.READ},
+        )
         flow = Workflow(name, store=store)
         flow.add_agent(agent)
         flow.add_step("treasurer", Task("pay", tool_calls=[ToolCallRequest("wire_money", {"amount": 100})]))
@@ -422,7 +493,17 @@ class _Server(BaseHTTPRequestHandler):
             if not self.supported:
                 return self._send(404, {"detail": "Not Found"})
             assert self.headers["Authorization"] == "Bearer secret"
-            spec = {"name": "remote", "rules": [{"name": "refunds", "match": {"tool": "issue_refund"}, "action": "require_approval"}], "approval": {"timeout_seconds": 5}}
+            spec = {
+                "name": "remote",
+                "rules": [
+                    {
+                        "name": "refunds",
+                        "match": {"tool": "issue_refund"},
+                        "action": "require_approval",
+                    }
+                ],
+                "approval": {"timeout_seconds": 5},
+            }
             return self._send(200, {"policies": [{"policy_id": "p1", "spec": spec}], "halts": []})
         if self.path.startswith("/api/approvals/"):
             approval = self.approvals.get(self.path.rsplit("/", 1)[1])
@@ -433,7 +514,11 @@ class _Server(BaseHTTPRequestHandler):
         payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         approval_id = f"approval_{len(self.approvals) + 1}"
         # the reviewer approves instantly
-        self.approvals[approval_id] = {"approval_id": approval_id, "status": "approved", "tool": payload["tool"]}
+        self.approvals[approval_id] = {
+            "approval_id": approval_id,
+            "status": "approved",
+            "tool": payload["tool"],
+        }
         return self._send(201, {"approval_id": approval_id, "status": "pending"})
 
 
@@ -452,7 +537,9 @@ def stub_server():
 def test_http_backend_loads_policies_and_requests_approvals(stub_server):
     guardrails = Guardrails(HttpBackend(stub_server, api_key="secret"), approval_poll_seconds=0.01)
     assert guardrails.active
-    decisions = guardrails.check(ActionContext(kind="tool", name="issue_refund", trace_id="t1", arguments={"amount": 3}))
+    decisions = guardrails.check(
+        ActionContext(kind="tool", name="issue_refund", trace_id="t1", arguments={"amount": 3})
+    )
     assert decisions[0].action == "require_approval"
     assert _Server.approvals["approval_1"]["tool"] == "issue_refund"
     assert HttpBackend(stub_server).get_approval("approval_404") is None
@@ -470,7 +557,12 @@ def test_store_backend_reads_saved_policies(tmp_path):
 
     store = SQLiteStore(tmp_path / "backend.db")
     store.create_policy({"text": GUARD})
-    store.create_policy({"text": "name: disabled-policy\nrules: [{name: all, match: {kind: any}, action: deny}]", "enabled": False})
+    store.create_policy(
+        {
+            "text": "name: disabled-policy\nrules: [{name: all, match: {kind: any}, action: deny}]",
+            "enabled": False,
+        }
+    )
     config = StoreBackend(store).runtime_config()
     assert [item["spec"]["name"] for item in config["policies"]] == ["guard"]
 
@@ -487,7 +579,10 @@ def test_remote_policies_refresh_in_the_background():
             self.calls += 1
             if self.calls > 1:
                 time.sleep(0.5)  # a slow server
-            spec = {"name": "p", "rules": [{"name": self.rule, "match": {"tool": "shell"}, "action": "deny"}]}
+            spec = {
+                "name": "p",
+                "rules": [{"name": self.rule, "match": {"tool": "shell"}, "action": "deny"}],
+            }
             return {"policies": [{"policy_id": "p1", "spec": spec}], "halts": []}
 
     server = SlowServer()
@@ -523,7 +618,17 @@ def test_approval_requests_respect_content_capture():
             self.requests = []
 
         def runtime_config(self):
-            spec = {"name": "p", "rules": [{"name": "refunds", "match": {"tool": "issue_refund"}, "action": "require_approval"}], "approval": {"timeout_seconds": 0.05}}
+            spec = {
+                "name": "p",
+                "rules": [
+                    {
+                        "name": "refunds",
+                        "match": {"tool": "issue_refund"},
+                        "action": "require_approval",
+                    }
+                ],
+                "approval": {"timeout_seconds": 0.05},
+            }
             return {"policies": [{"policy_id": "p1", "spec": spec}], "halts": []}
 
         def create_approval(self, trace_id, agent, target, arguments):
@@ -534,8 +639,12 @@ def test_approval_requests_respect_content_capture():
             return {"status": "approved"}
 
     captured, private = Recorder(), Recorder()
-    Guardrails(captured, approval_poll_seconds=0.01).check(ActionContext(kind="tool", name="issue_refund", trace_id="t1", arguments={"card": "4242", "amount": 5}))
-    Guardrails(private, approval_poll_seconds=0.01, capture_content=False).check(ActionContext(kind="tool", name="issue_refund", trace_id="t1", arguments={"card": "4242", "amount": 5}))
+    Guardrails(captured, approval_poll_seconds=0.01).check(
+        ActionContext(kind="tool", name="issue_refund", trace_id="t1", arguments={"card": "4242", "amount": 5})
+    )
+    Guardrails(private, approval_poll_seconds=0.01, capture_content=False).check(
+        ActionContext(kind="tool", name="issue_refund", trace_id="t1", arguments={"card": "4242", "amount": 5})
+    )
     assert captured.requests[0]["card"] == "4242"
     assert private.requests[0]["argument_names"] == ["amount", "card"] and "4242" not in json.dumps(private.requests[0])
 

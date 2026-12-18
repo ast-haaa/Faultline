@@ -148,7 +148,13 @@ class ExactMatch:
 class Contains:
     """Checks that the output contains the expected text, or every string in an expected list."""
 
-    def __init__(self, value: str | list[str] | None = None, *, name: str = "contains", case_sensitive: bool = False) -> None:
+    def __init__(
+        self,
+        value: str | list[str] | None = None,
+        *,
+        name: str = "contains",
+        case_sensitive: bool = False,
+    ) -> None:
         self.name = name
         self.value = value
         self.case_sensitive = case_sensitive
@@ -299,7 +305,11 @@ class LLMJudge:
         }
         # One pass over the template (not str.format: it contains JSON braces), so placeholders
         # inside the inserted input or output are left alone.
-        return re.sub(r"\{(criteria|input|expected|output)\}", lambda match: values[match.group(1)], self.template)
+        return re.sub(
+            r"\{(criteria|input|expected|output)\}",
+            lambda match: values[match.group(1)],
+            self.template,
+        )
 
     async def evaluate(self, *, input: Any, output: Any, expected: Any, **_: Any) -> EvaluationResult:
         prompt = self.build_prompt(input=input, output=output, expected=expected)
@@ -338,7 +348,11 @@ def _parse_judgement(text: str) -> tuple[float | None, str | None]:
             data = json.loads(candidate)
         except (json.JSONDecodeError, TypeError):
             continue
-        if isinstance(data, dict) and isinstance(data.get("score"), (int, float)) and not isinstance(data.get("score"), bool):
+        if (
+            isinstance(data, dict)
+            and isinstance(data.get("score"), (int, float))
+            and not isinstance(data.get("score"), bool)
+        ):
             reason = data.get("reason") or data.get("explanation")
             return float(data["score"]), str(reason) if reason is not None else None
     match = re.search(r"score\W{0,3}\s*([0-9]+(?:\.[0-9]+)?)", cleaned, re.IGNORECASE)

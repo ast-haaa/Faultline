@@ -20,7 +20,12 @@ from faultline import (
 async def test_tool_execution_with_human_approval(tmp_path):
     store = SQLiteStore(tmp_path / "faultline.db")
 
-    @tool("sensitive_action", "Sensitive action", permission=PermissionLevel.SENSITIVE, requires_approval=True)
+    @tool(
+        "sensitive_action",
+        "Sensitive action",
+        permission=PermissionLevel.SENSITIVE,
+        requires_approval=True,
+    )
     def sensitive_action(arguments, context):
         return {"ok": True, "value": arguments["value"]}
 
@@ -38,7 +43,10 @@ async def test_tool_execution_with_human_approval(tmp_path):
     )
     workflow = Workflow("test-tool-approval", store=store)
     workflow.add_agent(agent)
-    workflow.add_step("operator", Task("run tool", tool_calls=[ToolCallRequest("sensitive_action", {"value": "yes"})]))
+    workflow.add_step(
+        "operator",
+        Task("run tool", tool_calls=[ToolCallRequest("sensitive_action", {"value": "yes"})]),
+    )
 
     result = await workflow.run(approval_callback=approve)
 
@@ -73,14 +81,23 @@ async def test_sqlite_vector_retrieval_is_traced(tmp_path):
         return [result.to_json() for result in results]
 
     provider = MockModelProvider(["answer with source"])
-    agent = Agent("rag", "RAG", "Use retrieved sources.", provider, ToolRegistry([retrieve]), {PermissionLevel.READ})
+    agent = Agent(
+        "rag",
+        "RAG",
+        "Use retrieved sources.",
+        provider,
+        ToolRegistry([retrieve]),
+        {PermissionLevel.READ},
+    )
     workflow = Workflow("test-rag", store=store)
     workflow.add_agent(agent)
-    workflow.add_step("rag", Task("answer", tool_calls=[ToolCallRequest("retrieve", {"query": "retrieved documents"})]))
+    workflow.add_step(
+        "rag",
+        Task("answer", tool_calls=[ToolCallRequest("retrieve", {"query": "retrieved documents"})]),
+    )
 
     result = await workflow.run()
 
     events = store.list_events(result.trace_id)
     assert result.output == "answer with source"
     assert any(event["event_type"] == "rag.retrieval" for event in events)
-

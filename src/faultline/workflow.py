@@ -7,20 +7,20 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from faultline.agents import Agent, AgentResult
+from faultline.errors import ErrorKind, FaultlineError, WorkflowCancelled, classify_error
 from faultline.event_bus import AsyncEventBus
-from faultline.errors import FaultlineError, ErrorKind, WorkflowCancelled, classify_error
 from faultline.memory import SQLiteMemoryStore, WorkflowMemory
+from faultline.messages import AgentMessage
+from faultline.planning import Planner
 from faultline.reliability import BudgetLimiter, RetryPolicy
 from faultline.scheduler import WorkflowScheduler
 from faultline.storage import SQLiteStore
 from faultline.task import Task
 from faultline.tracing import TraceRecorder
 from faultline.types import JsonObject, JsonValue, dumps_json, safe_json, stable_hash
-from faultline.messages import AgentMessage
-from faultline.planning import Planner
 
 
-class WorkflowMode(str, Enum):
+class WorkflowMode(str, Enum):  # noqa: UP042 -- Retain the public Enum string and format behavior.
     SEQUENTIAL = "sequential"
     PARALLEL = "parallel"
     HIERARCHICAL = "hierarchical"
@@ -93,7 +93,13 @@ class RunContext:
 
     def delegate(self, agent_name: str, task: Task) -> None:
         self.delegated_tasks.append((agent_name, task))
-        self.recorder.event(self.trace_id, "task.delegated", agent_name, {"task": task.to_json()}, parent_span_id=self.root_span_id)
+        self.recorder.event(
+            self.trace_id,
+            "task.delegated",
+            agent_name,
+            {"task": task.to_json()},
+            parent_span_id=self.root_span_id,
+        )
 
 
 class Workflow:
@@ -122,7 +128,7 @@ class Workflow:
         self.agents: dict[str, Agent] = {}
         self.steps: list[WorkflowStep] = []
 
-    def add_agent(self, agent: Agent) -> "Workflow":
+    def add_agent(self, agent: Agent) -> Workflow:
         self.agents[agent.name] = agent
         return self
 
@@ -133,7 +139,7 @@ class Workflow:
         depends_on: tuple[str, ...] = (),
         trigger: str | None = None,
         step_id: str | None = None,
-    ) -> "Workflow":
+    ) -> Workflow:
         resolved_task = task if isinstance(task, Task) else Task(str(task))
         self.steps.append(WorkflowStep(agent_name, resolved_task, depends_on, trigger, step_id))
         return self
@@ -147,7 +153,13 @@ class Workflow:
         resolved_input: JsonValue = input_value if input_value is not None else {}
         if self.planner is not None and not self.steps:
             for planned in await self.planner.plan(resolved_input):
-                self.add_step(planned.agent_name, planned.task, planned.depends_on, planned.trigger, planned.step_id)
+                self.add_step(
+                    planned.agent_name,
+                    planned.task,
+                    planned.depends_on,
+                    planned.trigger,
+                    planned.step_id,
+                )
         resolved_trace_id = self.recorder.start_workflow(self.name, resolved_input, trace_id)
         context = RunContext(
             trace_id=resolved_trace_id,
@@ -176,7 +188,11 @@ class Workflow:
                 agent_name, task = context.delegated_tasks.pop(0)
                 step = WorkflowStep(agent_name, task)
                 outputs[str(step.id)] = await self._run_step(step, context, outputs)
-            self.recorder.finish_workflow(resolved_trace_id, "succeeded", safe_json({k: v.to_json() for k, v in outputs.items()}))
+            self.recorder.finish_workflow(
+                resolved_trace_id,
+                "succeeded",
+                safe_json({k: v.to_json() for k, v in outputs.items()}),
+            )
             return WorkflowResult(resolved_trace_id, "succeeded", outputs, self.store.list_events(resolved_trace_id))
         except Exception as exc:
             classified = classify_error(exc)
@@ -188,7 +204,9 @@ class Workflow:
                 parent_span_id=self.recorder.root_span_id(resolved_trace_id),
             )
             self.recorder.finish_workflow(resolved_trace_id, "failed", None, classified.to_json())
-            raise classified
+            if classified is exc:
+                raise
+            raise classified from exc
 
     async def run_from_checkpoint(
         self,
@@ -228,7 +246,11 @@ class Workflow:
                 result = await self._run_step(step, context, outputs)
                 outputs[str(step.id)] = result
                 context.workflow_memory.set(str(step.id), result.to_json())
-            self.recorder.finish_workflow(trace_id, "succeeded", safe_json({key: value.to_json() for key, value in outputs.items()}))
+            self.recorder.finish_workflow(
+                trace_id,
+                "succeeded",
+                safe_json({key: value.to_json() for key, value in outputs.items()}),
+            )
             return WorkflowResult(trace_id, "succeeded", outputs, self.store.list_events(trace_id))
         except Exception as exc:
             classified = classify_error(exc)
@@ -240,7 +262,9 @@ class Workflow:
                 parent_span_id=self.recorder.root_span_id(trace_id),
             )
             self.recorder.finish_workflow(trace_id, "failed", None, classified.to_json())
-            raise classified
+            if classified is exc:
+                raise
+            raise classified from exc
 
     async def _run_sequential(self, context: RunContext) -> dict[str, AgentResult]:
         outputs: dict[str, AgentResult] = {}
@@ -277,7 +301,13 @@ class Workflow:
         while queue and handled < self.max_events:
             event = queue.popleft()
             event_type = str(event.get("type", ""))
-            context.recorder.event(context.trace_id, "event.received", "workflow", event, parent_span_id=context.root_span_id)
+            context.recorder.event(
+                context.trace_id,
+                "event.received",
+                "workflow",
+                event,
+                parent_span_id=context.root_span_id,
+            )
             ready = [step for step in self.steps if step.trigger == event_type]
             for step in ready:
                 result = await self._run_step(step, context, outputs, event)
@@ -382,7 +412,9 @@ class Workflow:
                     parent_span_id=context.root_span_id,
                 )
                 if not retry_policy.can_retry(classified, attempt):
-                    raise classified
+                    if classified is exc:
+                        raise
+                    raise classified from exc
                 delay = retry_policy.delay_for(attempt)
                 context.recorder.event(
                     context.trace_id,
@@ -419,7 +451,11 @@ class Workflow:
             context.trace_id,
             "checkpoint.saved",
             "workflow",
-            {"checkpoint_id": checkpoint_id, "checkpoint_type": checkpoint_type, "step_id": step.id},
+            {
+                "checkpoint_id": checkpoint_id,
+                "checkpoint_type": checkpoint_type,
+                "step_id": step.id,
+            },
             parent_span_id=context.active_task_span_id or context.root_span_id,
         )
 

@@ -53,6 +53,28 @@ class TraceService:
             if isinstance(self.store, SupportsObservableTraces)
             else self.store.get_trace(trace_id)
         )
+        if trace is None and isinstance(self.store, SupportsObservableTraces):
+            trace = self.store.get_trace(trace_id)
+        if trace is None:
+            return {
+                "trace": None,
+                "events": [],
+                "spans": [],
+                "task_graph": [],
+                "model_calls": [],
+                "tool_calls": [],
+                "memory_operations": [],
+                "rag_retrievals": [],
+                "prompt_versions": [],
+                "checkpoints": [],
+                "costs": {},
+                "diagnosis": {"trace_id": trace_id, "found": False, "findings": []},
+                "scores": [],
+                "insights": None,
+                "policy_decisions": [],
+                "swarms": [],
+                "access": [],
+            }
         events = self.store.list_events(trace_id)
         spans = self.store.list_spans(trace_id) if isinstance(self.store, SupportsObservableTraces) else []
         task_graph = [
@@ -63,12 +85,18 @@ class TraceService:
                 "parent_span_id": event["parent_span_id"],
             }
             for event in events
-            if str(event["event_type"]).startswith(("task.", "agent.", "tool.", "model.", "rag.", "memory.", "approval."))
+            if str(event["event_type"]).startswith(
+                ("task.", "agent.", "tool.", "model.", "rag.", "memory.", "approval.")
+            )
         ]
         # Only run failure diagnosis for traces that actually failed — it scans
         # the full event list and is the most expensive sub-call for healthy runs.
         trace_status = trace.get("status") if isinstance(trace, dict) else None
-        diagnosis = self.diagnose(trace_id) if trace_status in ("failed", "cancelled") else {"trace_id": trace_id, "found": True, "findings": []}
+        diagnosis = (
+            self.diagnose(trace_id)
+            if trace_status in ("failed", "cancelled")
+            else {"trace_id": trace_id, "found": True, "findings": []}
+        )
         return {
             "trace": trace,
             "events": events,
@@ -83,10 +111,14 @@ class TraceService:
             "costs": self.costs(trace_id),
             "diagnosis": diagnosis,
             "scores": self.store.list_scores(trace_id=trace_id) if isinstance(self.store, SupportsScores) else [],
-            "insights": trace_insights(self.store, trace_id) if trace is not None else None,
-            "policy_decisions": self.store.list_policy_decisions(limit=200, trace_id=trace_id) if isinstance(self.store, SupportsPolicies) else [],
+            "insights": trace_insights(self.store, trace_id),
+            "policy_decisions": self.store.list_policy_decisions(limit=200, trace_id=trace_id)
+            if isinstance(self.store, SupportsPolicies)
+            else [],
             "swarms": self.store.trace_swarms(trace_id) if isinstance(self.store, SupportsSwarms) else [],
-            "access": self.store.list_access(limit=200, trace_id=trace_id) if isinstance(self.store, SupportsAccessControl) else [],
+            "access": self.store.list_access(limit=200, trace_id=trace_id)
+            if isinstance(self.store, SupportsAccessControl)
+            else [],
         }
 
     def spans(self, trace_id: str) -> list[JsonObject]:
@@ -118,6 +150,8 @@ class TraceService:
 
     def create_replay(self, trace_id: str, span_id: str | None = None, mode: str = "deterministic") -> JsonObject:
         replay = self.replay(trace_id)
+        if not replay.get("found"):
+            raise LookupError(f"trace not found: {trace_id}")
         if isinstance(self.store, SupportsReplayRuns):
             return self.store.create_replay(trace_id, span_id, mode, replay)
         return replay
@@ -144,7 +178,11 @@ class TraceService:
         return self.store.list_checkpoints(trace_id) if isinstance(self.store, SupportsCheckpoints) else []
 
     def checkpoint(self, checkpoint_id: str) -> JsonObject | None:
-        return TimeTravelDebugger(self.store).inspect(checkpoint_id) if isinstance(self.store, SupportsCheckpoints) else None
+        return (
+            TimeTravelDebugger(self.store).inspect(checkpoint_id)
+            if isinstance(self.store, SupportsCheckpoints)
+            else None
+        )
 
     def prompt_versions(self, trace_id: str | None = None) -> list[JsonObject]:
         if not isinstance(self.store, SupportsPrompts):
@@ -158,7 +196,7 @@ class TraceService:
         from faultline import __version__
 
         payload = ReplayEngine(self.store).export_json(trace_id)
-        if isinstance(self.store, SupportsApprovals):
+        if payload.get("found") and isinstance(self.store, SupportsApprovals):
             self.store.audit(trace_id, "system", "trace.exported", trace_id, {"format": "otel-json"})
         return export_otel_json(payload, version=__version__)
 
@@ -178,7 +216,11 @@ class TraceService:
         return FailedRunDiagnosis(self.store).diagnose(trace_id)
 
     def overview(self) -> JsonObject:
-        return self.store.overview() if isinstance(self.store, SupportsOverview) else {"recent_traces": [t for t in self.list_traces()]}
+        return (
+            self.store.overview()
+            if isinstance(self.store, SupportsOverview)
+            else {"recent_traces": [t for t in self.list_traces()]}
+        )
 
     def overview_timeseries(self) -> JsonObject:
         return self.store.overview_timeseries() if isinstance(self.store, SupportsOverview) else {"points": []}
@@ -193,7 +235,11 @@ class TraceService:
         return self.store.list_workflow_runs(workflow_id) if isinstance(self.store, SupportsWorkflows) else []
 
     def workflow_graph(self, workflow_id: str) -> JsonObject:
-        return self.store.workflow_graph(workflow_id) if isinstance(self.store, SupportsWorkflows) else {"nodes": [], "edges": []}
+        return (
+            self.store.workflow_graph(workflow_id)
+            if isinstance(self.store, SupportsWorkflows)
+            else {"nodes": [], "edges": []}
+        )
 
     def agents(self) -> list[JsonObject]:
         return self.store.list_agents() if isinstance(self.store, SupportsAgents) else []
@@ -229,14 +275,18 @@ class TraceService:
         return self.store.evaluation_summary() if isinstance(self.store, SupportsEvaluations) else {}
 
     def run_evaluation(self, payload: JsonObject) -> JsonObject:
-        return self.store.save_evaluation(payload) if isinstance(self.store, SupportsEvaluations) else {"created": False}
+        return (
+            self.store.save_evaluation(payload) if isinstance(self.store, SupportsEvaluations) else {"created": False}
+        )
 
 
 @dataclass(slots=True)
 class MemoryService:
     store: ServiceStore
 
-    def list_memories(self, agent: str | None = None, namespace: str | None = None, limit: int = 100) -> list[JsonObject]:
+    def list_memories(
+        self, agent: str | None = None, namespace: str | None = None, limit: int = 100
+    ) -> list[JsonObject]:
         if not isinstance(self.store, SupportsMemories):
             return []
         return self.store.list_memories(agent=agent, namespace=namespace, limit=limit)
@@ -258,7 +308,11 @@ class ApprovalService:
 
     def resolve(self, approval_id: str, approved: bool, reason: str | None = None) -> JsonObject:
         if not isinstance(self.store, SupportsApprovals):
-            return {"approval_id": approval_id, "resolved": False, "reason": "Approval store is unavailable"}
+            return {
+                "approval_id": approval_id,
+                "resolved": False,
+                "reason": "Approval store is unavailable",
+            }
         self.store.resolve_approval(approval_id, approved, reason)
         return {"approval_id": approval_id, "resolved": True, "approved": approved}
 

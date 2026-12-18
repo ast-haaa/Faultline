@@ -23,7 +23,9 @@ def export_otel_json(trace_export: JsonObject, version: str = "0.5.0") -> JsonOb
     events = [_object(item) for item in _list(safe_export.get("events")) if isinstance(item, dict)]
     model_calls = [_object(item) for item in _list(safe_export.get("model_calls")) if isinstance(item, dict)]
     tool_calls = [_object(item) for item in _list(safe_export.get("tool_calls")) if isinstance(item, dict)]
-    memory_operations = [_object(item) for item in _list(safe_export.get("memory_operations")) if isinstance(item, dict)]
+    memory_operations = [
+        _object(item) for item in _list(safe_export.get("memory_operations")) if isinstance(item, dict)
+    ]
     rag_retrievals = [_object(item) for item in _list(safe_export.get("rag_retrievals")) if isinstance(item, dict)]
     approvals = [_object(item) for item in _list(safe_export.get("approvals")) if isinstance(item, dict)]
 
@@ -32,7 +34,9 @@ def export_otel_json(trace_export: JsonObject, version: str = "0.5.0") -> JsonOb
     root_start = str(trace.get("started_at") or _first_timestamp(spans) or datetime.now(UTC).isoformat())
     root_end = str(trace.get("ended_at") or trace.get("started_at") or root_start)
 
-    otel_spans = [_span_to_otel(otel_trace_id, span, span_events.get(str(span.get("span_id")), []), trace) for span in spans]
+    otel_spans = [
+        _span_to_otel(otel_trace_id, span, span_events.get(str(span.get("span_id")), []), trace) for span in spans
+    ]
     if not otel_spans:
         otel_spans.append(
             {
@@ -150,23 +154,61 @@ def _events_by_span(
                 }
             )
     for call in model_calls:
-        _append_record(grouped, call, "model.call", "started_at", {"faultline.model_call_id": call.get("model_call_id")})
+        _append_record(
+            grouped,
+            call,
+            "model.call",
+            "started_at",
+            {"faultline.model_call_id": call.get("model_call_id")},
+        )
     for call in tool_calls:
-        _append_record(grouped, call, "tool.call", "started_at", {"faultline.tool_call_id": call.get("tool_call_id")})
+        _append_record(
+            grouped,
+            call,
+            "tool.call",
+            "started_at",
+            {"faultline.tool_call_id": call.get("tool_call_id")},
+        )
     for operation in memory_operations:
-        _append_record(grouped, operation, "memory.operation", "timestamp", {"faultline.operation_id": operation.get("operation_id")})
+        _append_record(
+            grouped,
+            operation,
+            "memory.operation",
+            "timestamp",
+            {"faultline.operation_id": operation.get("operation_id")},
+        )
     for retrieval in rag_retrievals:
-        _append_record(grouped, retrieval, "rag.retrieval", "timestamp", {"faultline.retrieval_id": retrieval.get("retrieval_id")})
+        _append_record(
+            grouped,
+            retrieval,
+            "rag.retrieval",
+            "timestamp",
+            {"faultline.retrieval_id": retrieval.get("retrieval_id")},
+        )
     for approval in approvals:
-        _append_record(grouped, approval, "approval.request", "created_at", {"faultline.approval_id": approval.get("approval_id")})
+        _append_record(
+            grouped,
+            approval,
+            "approval.request",
+            "created_at",
+            {"faultline.approval_id": approval.get("approval_id")},
+        )
     return grouped
 
 
-def _append_record(grouped: dict[str, list[JsonObject]], record: JsonObject, name: str, timestamp_key: str, extra: JsonObject) -> None:
+def _append_record(
+    grouped: dict[str, list[JsonObject]],
+    record: JsonObject,
+    name: str,
+    timestamp_key: str,
+    extra: JsonObject,
+) -> None:
     span_id = str(record.get("span_id") or "")
     if not span_id:
         return
-    grouped.setdefault(span_id, []).append({"name": name, "time": record.get(timestamp_key), "attributes": {**extra, **record}})
+    grouped.setdefault(span_id, []).append(
+        {"name": name, "time": record.get(timestamp_key), "attributes": {**extra, **record}}
+    )
 
 
 def _otel_event(event: JsonObject) -> JsonObject:

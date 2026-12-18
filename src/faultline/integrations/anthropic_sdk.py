@@ -191,7 +191,11 @@ def _patch_stream_instance(resource: Any, handler: _MessagesHandler, is_async: b
 
 
 def _start_stream(
-    handler: _MessagesHandler, open_manager: Any, resource: Any, kwargs: dict[str, Any], is_async: bool
+    handler: _MessagesHandler,
+    open_manager: Any,
+    resource: Any,
+    kwargs: dict[str, Any],
+    is_async: bool,
 ) -> Any:
     created = handler.start(resource, {**kwargs, "stream": True})
     try:

@@ -25,6 +25,7 @@ def _load_dotenv() -> None:
     """Load a .env file if python-dotenv is installed. Silent no-op if it isn't."""
     try:
         from dotenv import load_dotenv  # type: ignore[import-untyped]
+
         load_dotenv()
     except ImportError:
         pass
@@ -68,7 +69,9 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     validate_parser = traces_subcommands.add_parser("validate", help="Validate trace/span data integrity")
     validate_parser.add_argument("--limit", type=int, default=200)
     validate_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
-    insights_parser = traces_subcommands.add_parser("insights", help="Root cause, loops, context growth, and cost hotspots for a trace")
+    insights_parser = traces_subcommands.add_parser(
+        "insights", help="Root cause, loops, context growth, and cost hotspots for a trace"
+    )
     insights_parser.add_argument("trace_id")
     prune_parser = traces_subcommands.add_parser("prune", help="Delete traces older than a retention window")
     prune_parser.add_argument("--older-than", required=True, help="Retention window, e.g. 30d, 12h, 2w")
@@ -86,7 +89,11 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     access_parser = subcommands.add_parser("access", help="What agents reached: outbound hosts and the data they read")
     access_subcommands = access_parser.add_subparsers(dest="access_command", required=True)
     access_summary = access_subcommands.add_parser("summary", help="Destinations and resources, most used first")
-    access_summary.add_argument("--hours", type=float, help="Only the last N hours (marks destinations first seen in the window)")
+    access_summary.add_argument(
+        "--hours",
+        type=float,
+        help="Only the last N hours (marks destinations first seen in the window)",
+    )
     access_summary.add_argument("--kind", choices=["network", "retrieval", "memory", "db", "file", "api", "other"])
     access_summary.add_argument("--limit", type=int, default=50)
     access_list = access_subcommands.add_parser("list", help="Individual accesses, newest first")
@@ -103,7 +110,9 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     swarms_list = swarms_subcommands.add_parser("list", help="List recent swarms")
     swarms_list.add_argument("--limit", type=int, default=20)
     swarms_list.add_argument("--query", help="Match swarm id, name, or service")
-    swarms_check = swarms_subcommands.add_parser("check", help="Evaluate swarm-wide limits once (e.g. from cron when no server runs)")
+    swarms_check = swarms_subcommands.add_parser(
+        "check", help="Evaluate swarm-wide limits once (e.g. from cron when no server runs)"
+    )
     swarms_check.add_argument("--no-enforce", action="store_true", help="Report breaches without halting swarms")
     swarms_show = swarms_subcommands.add_parser("show", help="Show a swarm's summary, roles, and insights")
     swarms_show.add_argument("swarm_id")
@@ -112,12 +121,16 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     ingest_parser = subcommands.add_parser("ingest", help="Ingest an OTLP/JSON trace file (ExportTraceServiceRequest)")
     ingest_parser.add_argument("file", help="Path to an OTLP JSON file")
 
-    mcp_parser = subcommands.add_parser("mcp", help="Run the Faultline MCP server over stdio (for Claude Code, Cursor, ...)")
+    mcp_parser = subcommands.add_parser(
+        "mcp", help="Run the Faultline MCP server over stdio (for Claude Code, Cursor, ...)"
+    )
     mcp_parser.add_argument("--transport", choices=["stdio"], default="stdio")
 
     pricing_parser = subcommands.add_parser("pricing", help="Inspect or refresh model pricing")
     pricing_subcommands = pricing_parser.add_subparsers(dest="pricing_command", required=True)
-    pricing_sync = pricing_subcommands.add_parser("sync", help="Download the community price list (LiteLLM) to .faultline/pricing.json")
+    pricing_sync = pricing_subcommands.add_parser(
+        "sync", help="Download the community price list (LiteLLM) to .faultline/pricing.json"
+    )
     pricing_sync.add_argument("--url", help="Alternative price list URL")
     pricing_sync.add_argument("--out", help="Output path (default: FAULTLINE_PRICING_FILE or .faultline/pricing.json)")
     pricing_show = pricing_subcommands.add_parser("show", help="Show the price rule used for a model")
@@ -171,7 +184,9 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     checkpoint_patch.add_argument("checkpoint_id")
     checkpoint_patch.add_argument("--set", required=True, help="JSON object merged into workflow memory values")
 
-    datasets_parser = subcommands.add_parser("datasets", help="Manage datasets of test cases (from traces, JSONL, or by hand)")
+    datasets_parser = subcommands.add_parser(
+        "datasets", help="Manage datasets of test cases (from traces, JSONL, or by hand)"
+    )
     datasets_subcommands = datasets_parser.add_subparsers(dest="datasets_command", required=True)
     datasets_subcommands.add_parser("list", help="List datasets")
     dataset_create = datasets_subcommands.add_parser("create", help="Create a dataset")
@@ -185,12 +200,20 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     dataset_add.add_argument("--input", required=True, help="Item input (JSON, or plain text)")
     dataset_add.add_argument("--expected", help="Expected output (JSON, or plain text)")
     dataset_add.add_argument("--metadata", help="JSON object")
-    dataset_add_trace = datasets_subcommands.add_parser("add-trace", help="Copy a trace's input (and output as expected) into a dataset")
+    dataset_add_trace = datasets_subcommands.add_parser(
+        "add-trace", help="Copy a trace's input (and output as expected) into a dataset"
+    )
     dataset_add_trace.add_argument("name")
     dataset_add_trace.add_argument("trace_id")
     dataset_add_trace.add_argument("--span-id", help="Use this span's input/output instead of the trace root")
-    dataset_add_trace.add_argument("--no-expected", action="store_true", help="Do not use the recorded output as the expected value")
-    dataset_import = datasets_subcommands.add_parser("import", help="Import items from JSONL or a JSON array (creates the dataset if needed)")
+    dataset_add_trace.add_argument(
+        "--no-expected",
+        action="store_true",
+        help="Do not use the recorded output as the expected value",
+    )
+    dataset_import = datasets_subcommands.add_parser(
+        "import", help="Import items from JSONL or a JSON array (creates the dataset if needed)"
+    )
     dataset_import.add_argument("name")
     dataset_import.add_argument("file")
     dataset_export = datasets_subcommands.add_parser("export", help="Export items as JSONL")
@@ -199,7 +222,9 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     dataset_delete = datasets_subcommands.add_parser("delete", help="Delete a dataset with its items and experiments")
     dataset_delete.add_argument("name")
 
-    experiments_parser = subcommands.add_parser("experiments", help="Run a task over a dataset, score it, and compare runs")
+    experiments_parser = subcommands.add_parser(
+        "experiments", help="Run a task over a dataset, score it, and compare runs"
+    )
     experiments_subcommands = experiments_parser.add_subparsers(dest="experiments_command", required=True)
     experiments_list = experiments_subcommands.add_parser("list", help="List experiments")
     experiments_list.add_argument("--dataset")
@@ -216,17 +241,33 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
         "--evaluator",
         action="append",
         default=[],
-        help="exact_match, contains, json_valid[:key,key], similarity[:threshold], regex:<pattern>, or module:object (repeatable)",
+        help=(
+            "exact_match, contains, json_valid[:key,key], similarity[:threshold], regex:<pattern>, or module:object "
+            "(repeatable)"
+        ),
     )
     experiments_run.add_argument("--name")
     experiments_run.add_argument("--concurrency", type=int, default=4)
     experiments_run.add_argument("--endpoint", help="Send traces and results to a Faultline server instead of --db")
-    experiments_run.add_argument("--fail-under", action="append", default=[], metavar="EVALUATOR=SCORE", help="Exit 1 if a mean score is below this")
+    experiments_run.add_argument(
+        "--fail-under",
+        action="append",
+        default=[],
+        metavar="EVALUATOR=SCORE",
+        help="Exit 1 if a mean score is below this",
+    )
     experiments_run.add_argument("--baseline", help="Experiment id to compare against")
-    experiments_run.add_argument("--fail-on-regression", action="store_true", help="Exit 1 if any item regressed vs --baseline")
+    experiments_run.add_argument(
+        "--fail-on-regression",
+        action="store_true",
+        help="Exit 1 if any item regressed vs --baseline",
+    )
     experiments_run.add_argument("--json", action="store_true", help="Print the full result as JSON")
 
-    alerts_parser = subcommands.add_parser("alerts", help="Alert rules for failures, cost, latency, tool loops, new destinations, and swarm anomalies")
+    alerts_parser = subcommands.add_parser(
+        "alerts",
+        help="Alert rules for failures, cost, latency, tool loops, new destinations, and swarm anomalies",
+    )
     alerts_subcommands = alerts_parser.add_subparsers(dest="alerts_command", required=True)
     alerts_subcommands.add_parser("list", help="List alert rules")
     alerts_add = alerts_subcommands.add_parser("add", help="Create an alert rule")
@@ -237,14 +278,24 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     alerts_add.add_argument("--cooldown", default="30m")
     alerts_add.add_argument("--webhook", help="Webhook URL (Slack and Discord URLs are detected)")
     alerts_add.add_argument("--format", choices=["json", "slack", "discord"])
-    alerts_add.add_argument("--secret", help="Sign payloads with HMAC-SHA256 (X-Faultline-Signature / X-AgentMesh-Signature header)")
+    alerts_add.add_argument(
+        "--secret",
+        help="Sign payloads with HMAC-SHA256 (X-Faultline-Signature / X-AgentMesh-Signature header)",
+    )
     alerts_add.add_argument("--workflow")
     alerts_add.add_argument("--environment")
     alerts_add.add_argument("--service")
     alerts_add.add_argument("--source", help="runtime, sdk, otlp, or file")
     alerts_add.add_argument("--min-runs", type=int)
-    alerts_add.add_argument("--swarm", help="Only swarms whose id or name matches (swarm and new_destination rules; * allowed)")
-    alerts_add.add_argument("--access-kind", choices=["network", "retrieval", "memory", "db", "file", "api", "other"], help="new_destination rules only")
+    alerts_add.add_argument(
+        "--swarm",
+        help="Only swarms whose id or name matches (swarm and new_destination rules; * allowed)",
+    )
+    alerts_add.add_argument(
+        "--access-kind",
+        choices=["network", "retrieval", "memory", "db", "file", "api", "other"],
+        help="new_destination rules only",
+    )
     alerts_add.add_argument("--disabled", action="store_true")
     alerts_update = alerts_subcommands.add_parser("update", help="Change an alert rule")
     alerts_update.add_argument("name")
@@ -257,7 +308,9 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     enabled_group.add_argument("--disable", dest="enabled", action="store_false")
     alerts_remove = alerts_subcommands.add_parser("remove", help="Delete an alert rule")
     alerts_remove.add_argument("name")
-    alerts_check = alerts_subcommands.add_parser("check", help="Evaluate all rules once and send notifications (for cron)")
+    alerts_check = alerts_subcommands.add_parser(
+        "check", help="Evaluate all rules once and send notifications (for cron)"
+    )
     alerts_check.add_argument("--no-deliver", action="store_true", help="Record alerts without calling webhooks")
     alerts_test = alerts_subcommands.add_parser("test", help="Send a test notification for a rule")
     alerts_test.add_argument("name")
@@ -265,11 +318,15 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     alerts_history.add_argument("--rule")
     alerts_history.add_argument("--limit", type=int, default=50)
 
-    policy_parser = subcommands.add_parser("policy", help="Guardrail policies that block, pause, or limit what agents do")
+    policy_parser = subcommands.add_parser(
+        "policy", help="Guardrail policies that block, pause, or limit what agents do"
+    )
     policy_subcommands = policy_parser.add_subparsers(dest="policy_command", required=True)
     policy_validate = policy_subcommands.add_parser("validate", help="Check a policy file without saving it")
     policy_validate.add_argument("file", help="YAML or JSON policy file")
-    policy_apply = policy_subcommands.add_parser("apply", help="Create or update a policy from a file (matched by name)")
+    policy_apply = policy_subcommands.add_parser(
+        "apply", help="Create or update a policy from a file (matched by name)"
+    )
     policy_apply.add_argument("file")
     policy_apply.add_argument("--disabled", action="store_true", help="Save without enforcing it yet")
     policy_subcommands.add_parser("list", help="List policies")
@@ -281,13 +338,17 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     policy_disable.add_argument("name")
     policy_remove = policy_subcommands.add_parser("remove", help="Delete a policy")
     policy_remove.add_argument("name")
-    policy_simulate = policy_subcommands.add_parser("simulate", help="Replay recent traces through a policy to see what it would have blocked")
+    policy_simulate = policy_subcommands.add_parser(
+        "simulate", help="Replay recent traces through a policy to see what it would have blocked"
+    )
     policy_simulate.add_argument("target", help="A policy file, or the name of a saved policy")
     policy_simulate.add_argument("--limit", type=int, default=200, help="Most recent traces to replay")
     policy_simulate.add_argument("--hours", type=float, help="Only traces started in the last N hours")
     policy_decisions = policy_subcommands.add_parser("decisions", help="Show recent guardrail decisions")
     policy_decisions.add_argument("--trace")
-    policy_decisions.add_argument("--action", choices=["blocked", "would_block", "require_approval", "warn", "allow", "deny"])
+    policy_decisions.add_argument(
+        "--action", choices=["blocked", "would_block", "require_approval", "warn", "allow", "deny"]
+    )
     policy_decisions.add_argument("--limit", type=int, default=50)
 
     halt_parser = subcommands.add_parser("halt", help="Kill switch: stop agents now, everywhere guardrails run")
@@ -322,7 +383,12 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     elif args.command == "traces":
         _run_traces(args.db, args)
     elif args.command == "replay":
-        print(json.dumps(_run_replay(args.db, args.trace_id, args.mode, args.from_span, args.allow_side_effects), indent=2))
+        print(
+            json.dumps(
+                _run_replay(args.db, args.trace_id, args.mode, args.from_span, args.allow_side_effects),
+                indent=2,
+            )
+        )
     elif args.command == "export":
         store = create_store(args.db)
         payload = _export_trace_payload(store, args.trace_id, args.format)
@@ -399,7 +465,17 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
         if args.access_command == "summary":
             _print(store.access_summary(since=since, limit=args.limit, kind=args.kind))
         else:
-            _print(store.list_access(limit=args.limit, kind=args.kind, target=args.target, trace_id=args.trace, agent=args.agent, since=since, exact=args.exact))
+            _print(
+                store.list_access(
+                    limit=args.limit,
+                    kind=args.kind,
+                    target=args.target,
+                    trace_id=args.trace,
+                    agent=args.agent,
+                    since=since,
+                    exact=args.exact,
+                )
+            )
     elif args.command == "swarms":
         store = create_store(args.db)
         if args.swarms_command == "list":
@@ -411,7 +487,9 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
             if detail is None:
                 raise SystemExit(f"Swarm not found: {args.swarm_id}")
             if not args.full:
-                detail = {key: detail[key] for key in ("swarm_id", "name", "service_name", "summary", "roles", "insights")}
+                detail = {
+                    key: detail[key] for key in ("swarm_id", "name", "service_name", "summary", "roles", "insights")
+                }
             _print(detail)
     elif args.command == "ingest":
         from faultline.otlp import decode_json
@@ -454,7 +532,13 @@ def _run_db(db_path: str, args: argparse.Namespace) -> None:
         if cmd == "migrate":
             applied = apply_migrations(store._conn, dialect=dialect)
             store._conn.commit()
-            _print({"dialect": dialect, "newly_applied": applied, "migrations": migration_status(store._conn, dialect=dialect)})
+            _print(
+                {
+                    "dialect": dialect,
+                    "newly_applied": applied,
+                    "migrations": migration_status(store._conn, dialect=dialect),
+                }
+            )
         else:
             _print({"dialect": dialect, "migrations": migration_status(store._conn, dialect=dialect)})
 
@@ -525,7 +609,14 @@ def _run_halt(db_path: str, args: argparse.Namespace) -> None:
         scope, value = next(
             (name, getattr(args, name)) for name in ("all", "swarm", "trace", "agent", "service") if getattr(args, name)
         )
-        halt = store.create_halt({"scope": scope, "value": None if scope == "all" else value, "reason": args.reason, "created_by": "cli"})
+        halt = store.create_halt(
+            {
+                "scope": scope,
+                "value": None if scope == "all" else value,
+                "reason": args.reason,
+                "created_by": "cli",
+            }
+        )
         store.audit(None, "cli", "guardrails.halt", scope, {"halt": halt})
         _print(halt)
     elif command == "list":
@@ -574,7 +665,11 @@ def _run_datasets(db_path: str, args: argparse.Namespace) -> None:
             metadata = _json_arg(args.metadata) if args.metadata else {}
             if not isinstance(metadata, dict):
                 raise SystemExit("--metadata must be a JSON object")
-            item = {"input": _json_arg(args.input), "expected": _json_arg(args.expected), "metadata": metadata}
+            item = {
+                "input": _json_arg(args.input),
+                "expected": _json_arg(args.expected),
+                "metadata": metadata,
+            }
             _print(store.add_dataset_items(args.name, [item]))
         elif command == "add-trace":
             if args.no_expected:
@@ -595,7 +690,10 @@ def _run_datasets(db_path: str, args: argparse.Namespace) -> None:
             if dataset is None:
                 raise SystemExit(f"Dataset not found: {args.name}")
             lines = [
-                json.dumps({key: item[key] for key in ("item_id", "input", "expected", "metadata")}, ensure_ascii=False)
+                json.dumps(
+                    {key: item[key] for key in ("item_id", "input", "expected", "metadata")},
+                    ensure_ascii=False,
+                )
                 for item in dataset["items"]
             ]
             rendered = "".join(f"{line}\n" for line in lines)
@@ -660,7 +758,14 @@ def _run_experiment_command(db_path: str, args: argparse.Namespace) -> int:
         faultline.init(db_path=db_path)
         store = create_store(db_path)
     try:
-        result = faultline.run_experiment(args.dataset, task, evaluators, name=args.name, max_concurrency=args.concurrency, store=store)
+        result = faultline.run_experiment(
+            args.dataset,
+            task,
+            evaluators,
+            name=args.name,
+            max_concurrency=args.concurrency,
+            store=store,
+        )
     except KeyError as exc:
         raise SystemExit(_error_text(exc)) from exc
     finally:
@@ -682,9 +787,16 @@ def _run_experiment_command(db_path: str, args: argparse.Namespace) -> int:
         if args.fail_on_regression and comparison["counts"]["regressed"]:
             exit_code = 1
     if args.json:
-        payload = {**result.to_json(), "failed_thresholds": failed_thresholds, "exit_code": exit_code}
+        payload = {
+            **result.to_json(),
+            "failed_thresholds": failed_thresholds,
+            "exit_code": exit_code,
+        }
         if comparison is not None:
-            payload["comparison"] = {"counts": comparison["counts"], "score_deltas": comparison["score_deltas"]}
+            payload["comparison"] = {
+                "counts": comparison["counts"],
+                "score_deltas": comparison["score_deltas"],
+            }
         _print(payload)
     else:
         print(result.format_summary())
@@ -692,7 +804,10 @@ def _run_experiment_command(db_path: str, args: argparse.Namespace) -> int:
             print(f"  FAIL {failure['evaluator']}: {failure['actual']} < {failure['minimum']}")
         if comparison is not None:
             counts = comparison["counts"]
-            print(f"  vs {args.baseline}: {counts['improved']} improved, {counts['regressed']} regressed, {counts['unchanged']} unchanged")
+            print(
+                f"  vs {args.baseline}: {counts['improved']} improved, {counts['regressed']} regressed, "
+                f"{counts['unchanged']} unchanged"
+            )
     return exit_code
 
 
@@ -752,10 +867,17 @@ def _run_alerts(db_path: str, args: argparse.Namespace) -> None:
             }
             _print(store.create_alert_rule(payload))
         elif command == "update":
-            changes: dict[str, object] = {"threshold": args.threshold, "window": args.window, "cooldown": args.cooldown, "enabled": args.enabled}
+            changes: dict[str, object] = {
+                "threshold": args.threshold,
+                "window": args.window,
+                "cooldown": args.cooldown,
+                "enabled": args.enabled,
+            }
             if args.webhook:
                 changes["channel"] = {"url": args.webhook}
-            rule = store.update_alert_rule(args.name, {key: value for key, value in changes.items() if value is not None})
+            rule = store.update_alert_rule(
+                args.name, {key: value for key, value in changes.items() if value is not None}
+            )
             if rule is None:
                 raise SystemExit(f"Alert rule not found: {args.name}")
             _print(rule)
@@ -801,7 +923,11 @@ def _run_dashboard(db_path: str, host: str, port: int) -> None:
     app = create_app(db_path)
     local_base = f"http://{host}:{port}"
     public_base = (settings.public_url or local_base).rstrip("/")
-    if settings.mode == "local" and settings.auth_mode in {"", "none", "off", "disabled"} and host not in {"127.0.0.1", "localhost", "::1"}:
+    if (
+        settings.mode == "local"
+        and settings.auth_mode in {"", "none", "off", "disabled"}
+        and host not in {"127.0.0.1", "localhost", "::1"}
+    ):
         print(
             "WARNING: Faultline is binding to a non-loopback address without authentication. "
             "Set FAULTLINE_AUTH_MODE=api_key and FAULTLINE_API_KEY, or FAULTLINE_MODE=cloud before exposing publicly.",
@@ -816,7 +942,9 @@ def _run_dashboard(db_path: str, host: str, port: int) -> None:
         "host": host,
         "port": port,
         "proxy_headers": False,
-        "log_level": level_name.lower() if level_name in {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "TRACE"} else "info",
+        "log_level": level_name.lower()
+        if level_name in {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "TRACE"}
+        else "info",
     }
     if settings.trusted_proxies:
         uvicorn_kwargs["proxy_headers"] = True
@@ -827,10 +955,18 @@ def _run_dashboard(db_path: str, host: str, port: int) -> None:
 def _run_traces(db_path: str, args: argparse.Namespace) -> None:
     store = create_store(db_path)
     if args.traces_command == "list":
-        traces = store.list_observable_traces(args.limit) if hasattr(store, "list_observable_traces") else [trace.to_json() for trace in store.list_traces(args.limit)]
+        traces = (
+            store.list_observable_traces(args.limit)
+            if hasattr(store, "list_observable_traces")
+            else [trace.to_json() for trace in store.list_traces(args.limit)]
+        )
         print(json.dumps(traces, indent=2))
     elif args.traces_command == "show":
-        trace = store.get_observable_trace(args.trace_id) if hasattr(store, "get_observable_trace") else store.get_trace(args.trace_id)
+        trace = (
+            store.get_observable_trace(args.trace_id)
+            if hasattr(store, "get_observable_trace")
+            else store.get_trace(args.trace_id)
+        )
         events = store.list_events(args.trace_id)
         spans = store.list_spans(args.trace_id) if hasattr(store, "list_spans") else []
         print(json.dumps({"trace": trace, "spans": spans, "events": events}, indent=2))
@@ -981,8 +1117,20 @@ def _doctor(db_path: str) -> dict[str, object]:
     from faultline.pricing import pricing_file_path
 
     checks["otlp_protobuf_ingest"] = protobuf_available()
-    checks["pricing_file"] = {"path": str(pricing_file_path()), "exists": pricing_file_path().exists()}
-    for module in ["faiss", "numpy", "opentelemetry", "psycopg", "redis", "nats", "openai", "anthropic"]:
+    checks["pricing_file"] = {
+        "path": str(pricing_file_path()),
+        "exists": pricing_file_path().exists(),
+    }
+    for module in [
+        "faiss",
+        "numpy",
+        "opentelemetry",
+        "psycopg",
+        "redis",
+        "nats",
+        "openai",
+        "anthropic",
+    ]:
         try:
             __import__(module)
             checks["optional_dependencies"][module] = True

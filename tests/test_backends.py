@@ -9,7 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from faultline.backends import APPEND, HOT_TABLES, MUTATE, REPLACE, TABLE_WRITES, tables_with, write_mode
+from faultline.backends import (
+    APPEND,
+    HOT_TABLES,
+    MUTATE,
+    REPLACE,
+    TABLE_WRITES,
+    tables_with,
+    write_mode,
+)
 from faultline.stores import create_store
 
 SOURCE = {path: path.read_text(encoding="utf-8") for path in Path("src/faultline").rglob("*.py")}
@@ -29,9 +37,11 @@ def _targets(pattern: str) -> dict[str, set[str]]:
 @pytest.fixture(scope="module")
 def schema_tables(tmp_path_factory):
     store = create_store(str(tmp_path_factory.mktemp("backends") / "schema.db"))
-    rows = store._read(lambda conn: conn.execute(  # noqa: SLF001 - reading the schema it just created
-        "select name from sqlite_master where type = 'table' and name not like 'sqlite_%'"
-    ).fetchall())
+    rows = store._read(
+        lambda conn: conn.execute(  # noqa: SLF001 - reading the schema it just created
+            "select name from sqlite_master where type = 'table' and name not like 'sqlite_%'"
+        ).fetchall()
+    )
     store.close()
     return {str(row["name"]) for row in rows} - SCRATCH_TABLES
 
@@ -65,7 +75,10 @@ def test_tables_written_by_key_more_than_once_are_not_declared_append():
 def test_swarms_is_the_append_only_table_and_stays_that_way():
     """Its duplicate-looking rows are the record of what each ingest batch saw."""
     assert write_mode("swarms") == APPEND
-    for pattern in (r"insert\s+or\s+(?:replace|ignore)\s+into\s+(swarms)\b", r"\bupdate\s+(swarms)\s+set\b"):
+    for pattern in (
+        r"insert\s+or\s+(?:replace|ignore)\s+into\s+(swarms)\b",
+        r"\bupdate\s+(swarms)\s+set\b",
+    ):
         assert not _targets(pattern), "swarms must only ever be appended to; the rollup folds it on read"
 
 

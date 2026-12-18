@@ -1,49 +1,19 @@
 from faultline.agents import Agent, AgentResult
+from faultline.analysis import trace_insights
 from faultline.brokers import NATSEventBus, RedisEventBus
 from faultline.costs import CostTracker
 from faultline.debug import FailedRunDiagnosis, ReplayEngine, TimeTravelDebugger
-from faultline.evaluation import ContainsEvaluator, RunComparator
-from faultline.event_bus import AsyncEventBus, EventEnvelope
 from faultline.errors import (
     AgentHalted,
-    FaultlineError,
     ApprovalDenied,
     BudgetExceeded,
     ErrorKind,
+    FaultlineError,
     PermissionDenied,
     PolicyViolation,
     WorkflowCancelled,
 )
-from faultline.memory import SQLiteMemoryStore, WorkflowMemory
-from faultline.messages import AgentMessage, MessageType
-from faultline.planning import PlannedStep, Planner, StaticPlanner
-from faultline.plugins import FaultlinePlugin, PluginManager
-from faultline.policy import Policy, PolicyError
-from faultline.postgres import PostgreSQLStore
-from faultline.providers import (
-    MockModelProvider,
-    ModelProvider,
-    ModelRequest,
-    ModelResponse,
-    OllamaProvider,
-    OpenAICompatibleProvider,
-    AnthropicProvider,
-    GeminiProvider,
-    VLLMProvider,
-)
-from faultline.otel import OpenTelemetryBridge, configure_opentelemetry
-from faultline.rag import FAISSVectorStore, HashEmbeddingProvider, RetrievalEngine, SQLiteVectorStore
-from faultline.reliability import BudgetLimiter, CircuitBreaker, RateLimiter, RetryPolicy
-from faultline.routing import ModelRouter, RouteRule
-from faultline.sandbox import SandboxPolicy, run_sandboxed_command
-from faultline.scheduler import WorkflowScheduler
-from faultline.storage import SQLiteStore
-from faultline.stores import create_store
-from faultline.task import Task, ToolCallRequest
-from faultline.tools import MCPToolProxy, PermissionLevel, Tool, ToolRegistry, tool
-from faultline.tracing import TraceRecorder
-from faultline.workflow import Workflow, WorkflowMode, WorkflowResult, WorkflowStep
-from faultline.analysis import trace_insights
+from faultline.evaluation import ContainsEvaluator, RunComparator
 from faultline.evaluators import (
     Contains,
     EvaluationResult,
@@ -54,9 +24,43 @@ from faultline.evaluators import (
     Similarity,
     evaluator,
 )
+from faultline.event_bus import AsyncEventBus, EventEnvelope
 from faultline.experiments import ExperimentResult, arun_experiment, evaluate_traces, run_experiment
 from faultline.ingest import SpanData
-from faultline.integrations import instrument_anthropic, instrument_openai, uninstrument_anthropic, uninstrument_openai
+from faultline.integrations import (
+    instrument_anthropic,
+    instrument_openai,
+    uninstrument_anthropic,
+    uninstrument_openai,
+)
+from faultline.memory import SQLiteMemoryStore, WorkflowMemory
+from faultline.messages import AgentMessage, MessageType
+from faultline.otel import OpenTelemetryBridge, configure_opentelemetry
+from faultline.planning import PlannedStep, Planner, StaticPlanner
+from faultline.plugins import FaultlinePlugin, PluginManager
+from faultline.policy import Policy, PolicyError
+from faultline.postgres import PostgreSQLStore
+from faultline.providers import (
+    AnthropicProvider,
+    GeminiProvider,
+    MockModelProvider,
+    ModelProvider,
+    ModelRequest,
+    ModelResponse,
+    OllamaProvider,
+    OpenAICompatibleProvider,
+    VLLMProvider,
+)
+from faultline.rag import (
+    FAISSVectorStore,
+    HashEmbeddingProvider,
+    RetrievalEngine,
+    SQLiteVectorStore,
+)
+from faultline.reliability import BudgetLimiter, CircuitBreaker, RateLimiter, RetryPolicy
+from faultline.routing import ModelRouter, RouteRule
+from faultline.sandbox import SandboxPolicy, run_sandboxed_command
+from faultline.scheduler import WorkflowScheduler
 from faultline.sdk import (
     FaultlineClient,
     FaultlineConfig,
@@ -81,6 +85,12 @@ from faultline.sdk import (
     update_current_trace,
 )
 from faultline.settings import FaultlineSettings
+from faultline.storage import SQLiteStore
+from faultline.stores import create_store
+from faultline.task import Task, ToolCallRequest
+from faultline.tools import MCPToolProxy, PermissionLevel, Tool, ToolRegistry, tool
+from faultline.tracing import TraceRecorder
+from faultline.workflow import Workflow, WorkflowMode, WorkflowResult, WorkflowStep
 
 __version__ = "0.5.0"
 

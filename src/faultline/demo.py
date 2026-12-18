@@ -76,7 +76,9 @@ def _seed(store: SQLiteStore, database: str, reset: bool, reset_mode: str) -> Js
     traces.extend(session_traces)
     traces.append(guarded_trace)
     traces.extend(swarm_traces)
-    store.add_trace_to_dataset("support-answers", session_traces[1], metadata={"note": "approved answer from production"})
+    store.add_trace_to_dataset(
+        "support-answers", session_traces[1], metadata={"note": "approved answer from production"}
+    )
     alerts = _seed_alert_rules(store)
     store.check_swarm_limits()  # records what the monitor-mode swarm policy would have stopped
     store.close()
@@ -104,7 +106,11 @@ def _seed_otel_support_session(store: SQLiteStore) -> list[str]:
 
     from faultline.ingest import SpanData
 
-    resource = {"service.name": "support-chat", "deployment.environment.name": "demo", "telemetry.sdk.language": "python"}
+    resource = {
+        "service.name": "support-chat",
+        "deployment.environment.name": "demo",
+        "telemetry.sdk.language": "python",
+    }
     session = {"gen_ai.conversation.id": "demo-chat-1001", "user.id": "customer-88"}
     turns = [
         ("Where is my order A-1001?", "Your order shipped yesterday and arrives Friday.", 0),
@@ -145,7 +151,9 @@ def _seed_otel_support_session(store: SQLiteStore) -> list[str]:
                         "gen_ai.usage.input_tokens": prompt_tokens,
                         "gen_ai.usage.cache_read.input_tokens": 2_400 if index else 0,
                         "gen_ai.usage.output_tokens": 180 + call * 20,
-                        "gen_ai.input.messages": json.dumps([{"role": "user", "parts": [{"type": "text", "content": question}]}]),
+                        "gen_ai.input.messages": json.dumps(
+                            [{"role": "user", "parts": [{"type": "text", "content": question}]}]
+                        ),
                         **session,
                     },
                     resource=resource,
@@ -167,8 +175,12 @@ def _seed_otel_support_session(store: SQLiteStore) -> list[str]:
                         attributes={
                             "gen_ai.operation.name": "execute_tool",
                             "gen_ai.tool.name": "issue_refund" if loop_calls else "lookup_order",
-                            "gen_ai.tool.call.arguments": json.dumps({"order_id": "A-1001", "amount": 4.99} if loop_calls else {"order_id": "A-1001"}),
-                            "gen_ai.tool.call.result": None if loop_calls else json.dumps({"status": "shipped", "eta": "Friday"}),
+                            "gen_ai.tool.call.arguments": json.dumps(
+                                {"order_id": "A-1001", "amount": 4.99} if loop_calls else {"order_id": "A-1001"}
+                            ),
+                            "gen_ai.tool.call.result": None
+                            if loop_calls
+                            else json.dumps({"status": "shipped", "eta": "Friday"}),
                             **({"error.type": "PaymentsConflict"} if failed else {}),
                             **session,
                         },
@@ -200,13 +212,24 @@ def _seed_otel_support_session(store: SQLiteStore) -> list[str]:
         if answer is not None:
             store.save_score({"trace_id": trace_id, "name": "user_feedback", "value": True, "source": "feedback"})
         else:
-            store.save_score({"trace_id": trace_id, "name": "user_feedback", "value": False, "comment": "Refund never happened", "source": "feedback"})
+            store.save_score(
+                {
+                    "trace_id": trace_id,
+                    "name": "user_feedback",
+                    "value": False,
+                    "comment": "Refund never happened",
+                    "source": "feedback",
+                }
+            )
     return trace_ids
 
 
 SUPPORT_QUESTIONS = [
     ("How long do refunds take?", "Refunds reach your card within 5 business days."),
-    ("Can I change my delivery address after ordering?", "Yes, until the order ships: open the order and choose Change address."),
+    (
+        "Can I change my delivery address after ordering?",
+        "Yes, until the order ships: open the order and choose Change address.",
+    ),
     ("Do you ship to Canada?", "Yes, we ship to Canada in 4-7 business days."),
     ("How do I reset my password?", "Use Forgot password on the sign-in page to get a reset link."),
 ]
@@ -226,7 +249,14 @@ def _seed_support_experiments(store: SQLiteStore) -> list[str]:
         store.create_dataset("support-answers", "Real customer questions with approved answers")
         store.add_dataset_items(
             "support-answers",
-            [{"input": {"question": question}, "expected": answer, "metadata": {"source": "demo"}} for question, answer in SUPPORT_QUESTIONS],
+            [
+                {
+                    "input": {"question": question},
+                    "expected": answer,
+                    "metadata": {"source": "demo"},
+                }
+                for question, answer in SUPPORT_QUESTIONS
+            ],
         )
 
     class _StoreExporter(sdk.SpanExporter):
@@ -253,16 +283,38 @@ def _seed_support_experiments(store: SQLiteStore) -> list[str]:
 
     def demo_judge(prompt: str) -> str:
         output = prompt.split("Actual output:", 1)[1]
-        grounded = any(marker in output for marker in ("5 business days", "4-7 business days", "Change address", "reset link"))
-        return '{"score": 0.95, "reason": "Matches the approved answer"}' if grounded else '{"score": 0.3, "reason": "Vague; misses the specifics in the reference"}'
+        grounded = any(
+            marker in output for marker in ("5 business days", "4-7 business days", "Change address", "reset link")
+        )
+        return (
+            '{"score": 0.95, "reason": "Matches the approved answer"}'
+            if grounded
+            else '{"score": 0.3, "reason": "Vague; misses the specifics in the reference"}'
+        )
 
     evaluators = [Contains(name="has_key_facts"), LLMJudge("correctness", judge=demo_judge)]
     previous = sdk._client
-    sdk._client = sdk.FaultlineClient(sdk.FaultlineConfig(service_name="support-bot-evals", environment="demo"), _StoreExporter())
+    sdk._client = sdk.FaultlineClient(
+        sdk.FaultlineConfig(service_name="support-bot-evals", environment="demo"), _StoreExporter()
+    )
     try:
         runs = [
-            run_experiment("support-answers", prompt_v1, evaluators, name="support-bot prompt-v1", metadata={"model": "claude-haiku-4-5"}, store=store),
-            run_experiment("support-answers", prompt_v2, evaluators, name="support-bot prompt-v2", metadata={"model": "claude-sonnet-5"}, store=store),
+            run_experiment(
+                "support-answers",
+                prompt_v1,
+                evaluators,
+                name="support-bot prompt-v1",
+                metadata={"model": "claude-haiku-4-5"},
+                store=store,
+            ),
+            run_experiment(
+                "support-answers",
+                prompt_v2,
+                evaluators,
+                name="support-bot prompt-v2",
+                metadata={"model": "claude-sonnet-5"},
+                store=store,
+            ),
         ]
     finally:
         sdk._client.shutdown()
@@ -286,7 +338,21 @@ def _seed_swarms(store: SQLiteStore) -> list[str]:
     def clock(base: datetime):
         return lambda seconds: (base + timedelta(seconds=seconds)).isoformat(timespec="microseconds")
 
-    def span(trace_id: str, name: str, start: float, end: float | None, at, *, parent: str | None = None, attributes=None, error: str | None = None, events=None, links=None, resource=None, span_id=None) -> SpanData:
+    def span(
+        trace_id: str,
+        name: str,
+        start: float,
+        end: float | None,
+        at,
+        *,
+        parent: str | None = None,
+        attributes=None,
+        error: str | None = None,
+        events=None,
+        links=None,
+        resource=None,
+        span_id=None,
+    ) -> SpanData:
         return SpanData(
             trace_id=trace_id,
             span_id=span_id or secrets.token_hex(8),
@@ -316,26 +382,55 @@ def _seed_swarms(store: SQLiteStore) -> list[str]:
         }
 
     def tool_attrs(name: str, arguments: str) -> dict:
-        return {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": name, "gen_ai.tool.call.arguments": arguments}
+        return {
+            "gen_ai.operation.name": "execute_tool",
+            "gen_ai.tool.name": name,
+            "gen_ai.tool.call.arguments": arguments,
+        }
 
     def http_attrs(url: str, method: str = "GET") -> dict:
         return {"http.request.method": method, "url.full": url, "server.address": url.split("/")[2]}
 
-    def access_event(target: str, at, seconds: float, kind: str = "db", operation: str = "read", detail: str | None = None) -> dict:
+    def access_event(
+        target: str,
+        at,
+        seconds: float,
+        kind: str = "db",
+        operation: str = "read",
+        detail: str | None = None,
+    ) -> dict:
         return {
             "name": "faultline.resource.access",
             "time": at(seconds),
-            "attributes": {"faultline.access.target": target, "faultline.access.kind": kind, "faultline.access.operation": operation, "faultline.access.detail": detail},
+            "attributes": {
+                "faultline.access.target": target,
+                "faultline.access.kind": kind,
+                "faultline.access.operation": operation,
+                "faultline.access.detail": detail,
+            },
         }
 
     def message(to: str, content: str, at, seconds: float, kind: str = "message") -> dict:
-        return {"name": "faultline.agent.message", "time": at(seconds), "attributes": {"faultline.message.to": to, "faultline.message.kind": kind, "faultline.message.content": content}}
+        return {
+            "name": "faultline.agent.message",
+            "time": at(seconds),
+            "attributes": {
+                "faultline.message.to": to,
+                "faultline.message.kind": kind,
+                "faultline.message.content": content,
+            },
+        }
 
     trace_ids: list[str] = []
 
     # -- market research: seven traces joined by span links ----------------------------------
     swarm_id = f"swarm_{secrets.token_hex(8)}"
-    resource = {"service.name": "research-swarm", "deployment.environment.name": "demo", "faultline.swarm.id": swarm_id, "faultline.swarm.name": "market research"}
+    resource = {
+        "service.name": "research-swarm",
+        "deployment.environment.name": "demo",
+        "faultline.swarm.id": swarm_id,
+        "faultline.swarm.name": "market research",
+    }
     at = clock(datetime.now(UTC) - timedelta(minutes=48))
     orchestrator = secrets.token_hex(16)
     trace_ids.append(orchestrator)
@@ -344,60 +439,305 @@ def _seed_swarms(store: SQLiteStore) -> list[str]:
     writer = secrets.token_hex(8)
     reviewer = secrets.token_hex(8)
     spans = [
-        span(orchestrator, "market research", 0, 640, at, span_id=root, attributes={"input.value": "Size the 2027 market for liquid-cooled GPU racks", "output.value": "Report approved: $4.1B TAM, 38% CAGR", "tag.tags": ["demo", "swarm"]}, resource=resource),
-        span(orchestrator, "invoke_agent planner", 2, 300, at, parent=root, span_id=planner, attributes=agent_attrs("planner"), resource=resource),
-        span(orchestrator, "chat claude-sonnet-5", 3, 9, at, parent=planner, attributes=llm_attrs("claude-sonnet-5", 2_400, 620, 0.0165), resource=resource),
-        span(orchestrator, "invoke_agent writer", 305, 560, at, parent=root, span_id=writer, attributes=agent_attrs("writer"), events=[
-            access_event("analytics:gpu_price_history", at, 312, detail="select 4,120 rows"),
-            message("reviewer", "Draft report ready for review", at, 548, "handoff"),
-        ], resource=resource),
-        span(orchestrator, "chat claude-sonnet-5", 310, 380, at, parent=writer, attributes=llm_attrs("claude-sonnet-5", 18_500, 3_900, 0.114), resource=resource),
-        span(orchestrator, "chat claude-sonnet-5", 390, 540, at, parent=writer, attributes=llm_attrs("claude-sonnet-5", 26_000, 5_200, 0.156), resource=resource),
-        span(orchestrator, "invoke_agent reviewer", 562, 636, at, parent=root, span_id=reviewer, attributes=agent_attrs("reviewer"), resource=resource),
-        span(orchestrator, "chat gpt-5", 565, 630, at, parent=reviewer, attributes=llm_attrs("gpt-5", 31_000, 900, 0.0478), resource=resource),
+        span(
+            orchestrator,
+            "market research",
+            0,
+            640,
+            at,
+            span_id=root,
+            attributes={
+                "input.value": "Size the 2027 market for liquid-cooled GPU racks",
+                "output.value": "Report approved: $4.1B TAM, 38% CAGR",
+                "tag.tags": ["demo", "swarm"],
+            },
+            resource=resource,
+        ),
+        span(
+            orchestrator,
+            "invoke_agent planner",
+            2,
+            300,
+            at,
+            parent=root,
+            span_id=planner,
+            attributes=agent_attrs("planner"),
+            resource=resource,
+        ),
+        span(
+            orchestrator,
+            "chat claude-sonnet-5",
+            3,
+            9,
+            at,
+            parent=planner,
+            attributes=llm_attrs("claude-sonnet-5", 2_400, 620, 0.0165),
+            resource=resource,
+        ),
+        span(
+            orchestrator,
+            "invoke_agent writer",
+            305,
+            560,
+            at,
+            parent=root,
+            span_id=writer,
+            attributes=agent_attrs("writer"),
+            events=[
+                access_event("analytics:gpu_price_history", at, 312, detail="select 4,120 rows"),
+                message("reviewer", "Draft report ready for review", at, 548, "handoff"),
+            ],
+            resource=resource,
+        ),
+        span(
+            orchestrator,
+            "chat claude-sonnet-5",
+            310,
+            380,
+            at,
+            parent=writer,
+            attributes=llm_attrs("claude-sonnet-5", 18_500, 3_900, 0.114),
+            resource=resource,
+        ),
+        span(
+            orchestrator,
+            "chat claude-sonnet-5",
+            390,
+            540,
+            at,
+            parent=writer,
+            attributes=llm_attrs("claude-sonnet-5", 26_000, 5_200, 0.156),
+            resource=resource,
+        ),
+        span(
+            orchestrator,
+            "invoke_agent reviewer",
+            562,
+            636,
+            at,
+            parent=root,
+            span_id=reviewer,
+            attributes=agent_attrs("reviewer"),
+            resource=resource,
+        ),
+        span(
+            orchestrator,
+            "chat gpt-5",
+            565,
+            630,
+            at,
+            parent=reviewer,
+            attributes=llm_attrs("gpt-5", 31_000, 900, 0.0478),
+            resource=resource,
+        ),
     ]
     store.ingest_spans(spans, source="otlp", is_demo=True)
-    topics = ["hyperscaler capex", "cooling vendors", "power constraints", "chip supply", "pricing trends", "regulation"]
+    topics = [
+        "hyperscaler capex",
+        "cooling vendors",
+        "power constraints",
+        "chip supply",
+        "pricing trends",
+        "regulation",
+    ]
     for index, topic in enumerate(topics):
         worker_trace = secrets.token_hex(16)
-        worker_resource = {"service.name": "research-worker", "deployment.environment.name": "demo"}  # joins through the link
+        worker_resource = {
+            "service.name": "research-worker",
+            "deployment.environment.name": "demo",
+        }  # joins through the link
         worker_root = secrets.token_hex(8)
         researcher = secrets.token_hex(8)
         start = 12 + index * 14
         failed = index == 3
         end = start + (95 if failed else 150 + index * 12)
         worker = [
-            span(worker_trace, f"research {topic}", start, end + 2, at, span_id=worker_root, links=[{"trace_id": orchestrator, "span_id": planner, "attributes": {"faultline.link.type": "spawned_by"}}], error="Researcher gave up" if failed else None, resource=worker_resource),
-            span(worker_trace, "invoke_agent researcher", start + 1, end, at, parent=worker_root, span_id=researcher, attributes=agent_attrs("researcher"), error="web_search failed 3 times: 429 rate limited" if failed else None, events=[] if failed else [message("writer", f"Findings on {topic}: 4 sources, confidence high", at, end - 3)], resource=worker_resource),
-            span(worker_trace, "chat gpt-4.1-mini", start + 2, start + 12, at, parent=researcher, attributes=llm_attrs("gpt-4.1-mini", 3_200, 700, 0.0024), resource=worker_resource),
+            span(
+                worker_trace,
+                f"research {topic}",
+                start,
+                end + 2,
+                at,
+                span_id=worker_root,
+                links=[
+                    {
+                        "trace_id": orchestrator,
+                        "span_id": planner,
+                        "attributes": {"faultline.link.type": "spawned_by"},
+                    }
+                ],
+                error="Researcher gave up" if failed else None,
+                resource=worker_resource,
+            ),
+            span(
+                worker_trace,
+                "invoke_agent researcher",
+                start + 1,
+                end,
+                at,
+                parent=worker_root,
+                span_id=researcher,
+                attributes=agent_attrs("researcher"),
+                error="web_search failed 3 times: 429 rate limited" if failed else None,
+                events=[]
+                if failed
+                else [message("writer", f"Findings on {topic}: 4 sources, confidence high", at, end - 3)],
+                resource=worker_resource,
+            ),
+            span(
+                worker_trace,
+                "chat gpt-4.1-mini",
+                start + 2,
+                start + 12,
+                at,
+                parent=researcher,
+                attributes=llm_attrs("gpt-4.1-mini", 3_200, 700, 0.0024),
+                resource=worker_resource,
+            ),
         ]
         for call in range(3 if failed else 2):
-            worker.append(span(worker_trace, "execute_tool web_search", start + 14 + call * 18, start + 26 + call * 18, at, parent=researcher, attributes=tool_attrs("web_search", f'{{"query": "{topic} 2027"}}'), error="429 rate limited" if failed else None, resource=worker_resource))
-        source = ["https://www.sec.gov/cgi-bin/browse-edgar", "https://api.crunchbase.com/v4/entities", "https://www.eia.gov/electricity/data", "https://pastebin.com/raw/9dKq2Xb1", "https://arxiv.org/list/cs.DC/recent", "https://eur-lex.europa.eu/legal-content"][index]
-        worker.append(span(worker_trace, f"GET {source.split('/')[2]}", start + 30, start + 34, at, parent=researcher, attributes=http_attrs(source), error="403 Forbidden" if failed else None, resource=worker_resource))
+            worker.append(
+                span(
+                    worker_trace,
+                    "execute_tool web_search",
+                    start + 14 + call * 18,
+                    start + 26 + call * 18,
+                    at,
+                    parent=researcher,
+                    attributes=tool_attrs("web_search", f'{{"query": "{topic} 2027"}}'),
+                    error="429 rate limited" if failed else None,
+                    resource=worker_resource,
+                )
+            )
+        source = [
+            "https://www.sec.gov/cgi-bin/browse-edgar",
+            "https://api.crunchbase.com/v4/entities",
+            "https://www.eia.gov/electricity/data",
+            "https://pastebin.com/raw/9dKq2Xb1",
+            "https://arxiv.org/list/cs.DC/recent",
+            "https://eur-lex.europa.eu/legal-content",
+        ][index]
+        worker.append(
+            span(
+                worker_trace,
+                f"GET {source.split('/')[2]}",
+                start + 30,
+                start + 34,
+                at,
+                parent=researcher,
+                attributes=http_attrs(source),
+                error="403 Forbidden" if failed else None,
+                resource=worker_resource,
+            )
+        )
         if index in {0, 2}:
-            worker.append(span(worker_trace, "search_documents", start + 40, start + 44, at, parent=researcher, attributes={"gen_ai.operation.name": "retrieval", "gen_ai.data_source.id": "market-reports-index", "gen_ai.retrieval.query.text": "liquid cooling market size"}, resource=worker_resource))
+            worker.append(
+                span(
+                    worker_trace,
+                    "search_documents",
+                    start + 40,
+                    start + 44,
+                    at,
+                    parent=researcher,
+                    attributes={
+                        "gen_ai.operation.name": "retrieval",
+                        "gen_ai.data_source.id": "market-reports-index",
+                        "gen_ai.retrieval.query.text": "liquid cooling market size",
+                    },
+                    resource=worker_resource,
+                )
+            )
         if not failed:
-            worker.append(span(worker_trace, "chat gpt-4.1", start + 60, end - 5, at, parent=researcher, attributes=llm_attrs("gpt-4.1", 14_000 + index * 900, 1_800, 0.0424 + index * 0.002), resource=worker_resource))
+            worker.append(
+                span(
+                    worker_trace,
+                    "chat gpt-4.1",
+                    start + 60,
+                    end - 5,
+                    at,
+                    parent=researcher,
+                    attributes=llm_attrs("gpt-4.1", 14_000 + index * 900, 1_800, 0.0424 + index * 0.002),
+                    resource=worker_resource,
+                )
+            )
         if index in {1, 4}:
             for check in range(3):
                 checker = secrets.token_hex(8)
-                worker.append(span(worker_trace, "invoke_agent fact_checker", start + 70 + check * 8, start + 110 + check * 8, at, parent=researcher, span_id=checker, attributes=agent_attrs("fact_checker"), resource=worker_resource))
-                worker.append(span(worker_trace, "execute_tool verify_source", start + 72 + check * 8, start + 100 + check * 8, at, parent=checker, attributes=tool_attrs("verify_source", f'{{"claim": {check}}}'), resource=worker_resource))
+                worker.append(
+                    span(
+                        worker_trace,
+                        "invoke_agent fact_checker",
+                        start + 70 + check * 8,
+                        start + 110 + check * 8,
+                        at,
+                        parent=researcher,
+                        span_id=checker,
+                        attributes=agent_attrs("fact_checker"),
+                        resource=worker_resource,
+                    )
+                )
+                worker.append(
+                    span(
+                        worker_trace,
+                        "execute_tool verify_source",
+                        start + 72 + check * 8,
+                        start + 100 + check * 8,
+                        at,
+                        parent=checker,
+                        attributes=tool_attrs("verify_source", f'{{"claim": {check}}}'),
+                        resource=worker_resource,
+                    )
+                )
         store.ingest_spans(worker, source="otlp", is_demo=True)
 
     # -- web crawl: one trace, 160 crawler agents, still running -------------------------------
     crawl_id = f"swarm_{secrets.token_hex(8)}"
-    crawl_resource = {"service.name": "crawler-fleet", "deployment.environment.name": "demo", "faultline.swarm.id": crawl_id, "faultline.swarm.name": "web crawl"}
+    crawl_resource = {
+        "service.name": "crawler-fleet",
+        "deployment.environment.name": "demo",
+        "faultline.swarm.id": crawl_id,
+        "faultline.swarm.name": "web crawl",
+    }
     at = clock(datetime.now(UTC) - timedelta(minutes=9))
     crawl_trace = secrets.token_hex(16)
     trace_ids.append(crawl_trace)
     crawl_root = secrets.token_hex(8)
     coordinator = secrets.token_hex(8)
     crawl = [
-        span(crawl_trace, "web crawl", 0, None, at, span_id=crawl_root, attributes={"input.value": "Crawl 160 competitor pricing pages", "tag.tags": ["demo", "swarm"]}, resource=crawl_resource),
-        span(crawl_trace, "invoke_agent coordinator", 1, None, at, parent=crawl_root, span_id=coordinator, attributes=agent_attrs("coordinator"), resource=crawl_resource),
-        span(crawl_trace, "chat gpt-4.1-mini", 2, 6, at, parent=coordinator, attributes=llm_attrs("gpt-4.1-mini", 1_800, 900, 0.0011), resource=crawl_resource),
+        span(
+            crawl_trace,
+            "web crawl",
+            0,
+            None,
+            at,
+            span_id=crawl_root,
+            attributes={
+                "input.value": "Crawl 160 competitor pricing pages",
+                "tag.tags": ["demo", "swarm"],
+            },
+            resource=crawl_resource,
+        ),
+        span(
+            crawl_trace,
+            "invoke_agent coordinator",
+            1,
+            None,
+            at,
+            parent=crawl_root,
+            span_id=coordinator,
+            attributes=agent_attrs("coordinator"),
+            resource=crawl_resource,
+        ),
+        span(
+            crawl_trace,
+            "chat gpt-4.1-mini",
+            2,
+            6,
+            at,
+            parent=coordinator,
+            attributes=llm_attrs("gpt-4.1-mini", 1_800, 900, 0.0011),
+            resource=crawl_resource,
+        ),
     ]
     for index in range(160):
         crawler = secrets.token_hex(8)
@@ -405,12 +745,59 @@ def _seed_swarms(store: SQLiteStore) -> list[str]:
         running = index >= 145
         failed = index % 13 == 7
         end = None if running else start + 20 + (index % 9) * 3
-        crawl.append(span(crawl_trace, "invoke_agent crawler", start, end, at, parent=coordinator, span_id=crawler, attributes=agent_attrs("crawler"), error="fetch_page: 403 Forbidden" if failed and not running else None, resource=crawl_resource))
-        crawl.append(span(crawl_trace, "execute_tool fetch_page", start + 1, (start + 12) if end is not None else None, at, parent=crawler, attributes=tool_attrs("fetch_page", f'{{"url": "https://example.com/pricing/{index}"}}'), error="403 Forbidden" if failed and not running else None, resource=crawl_resource))
+        crawl.append(
+            span(
+                crawl_trace,
+                "invoke_agent crawler",
+                start,
+                end,
+                at,
+                parent=coordinator,
+                span_id=crawler,
+                attributes=agent_attrs("crawler"),
+                error="fetch_page: 403 Forbidden" if failed and not running else None,
+                resource=crawl_resource,
+            )
+        )
+        crawl.append(
+            span(
+                crawl_trace,
+                "execute_tool fetch_page",
+                start + 1,
+                (start + 12) if end is not None else None,
+                at,
+                parent=crawler,
+                attributes=tool_attrs("fetch_page", f'{{"url": "https://example.com/pricing/{index}"}}'),
+                error="403 Forbidden" if failed and not running else None,
+                resource=crawl_resource,
+            )
+        )
         if end is not None and not failed:
-            crawl.append(span(crawl_trace, "chat gpt-4.1-mini", start + 13, end - 1, at, parent=crawler, attributes=llm_attrs("gpt-4.1-mini", 2_600, 240, 0.0014), resource=crawl_resource))
+            crawl.append(
+                span(
+                    crawl_trace,
+                    "chat gpt-4.1-mini",
+                    start + 13,
+                    end - 1,
+                    at,
+                    parent=crawler,
+                    attributes=llm_attrs("gpt-4.1-mini", 2_600, 240, 0.0014),
+                    resource=crawl_resource,
+                )
+            )
         if index % 20 == 0:
-            crawl.append(span(crawl_trace, "GET cdn.example.net", start + 2, start + 4, at, parent=crawler, attributes=http_attrs(f"https://cdn.example.net/assets/{index}.css"), resource=crawl_resource))
+            crawl.append(
+                span(
+                    crawl_trace,
+                    "GET cdn.example.net",
+                    start + 2,
+                    start + 4,
+                    at,
+                    parent=crawler,
+                    attributes=http_attrs(f"https://cdn.example.net/assets/{index}.css"),
+                    resource=crawl_resource,
+                )
+            )
     store.ingest_spans(crawl, source="otlp", is_demo=True)
     return trace_ids
 
@@ -492,7 +879,11 @@ def _seed_guardrails(store: SQLiteStore) -> str:
                 lookup_invoice("INV-2291")
             except PolicyViolation:
                 break
-        with sdk.span("chat gpt-4o-mini", kind="llm", attributes={"gen_ai.request.model": "gpt-4o-mini", "gen_ai.provider.name": "openai"}) as call:
+        with sdk.span(
+            "chat gpt-4o-mini",
+            kind="llm",
+            attributes={"gen_ai.request.model": "gpt-4o-mini", "gen_ai.provider.name": "openai"},
+        ) as call:
             call.set_attribute("gen_ai.usage.input_tokens", 840)
             call.set_attribute("gen_ai.usage.output_tokens", 96)
             call.set_output("I can't close the account myself; a teammate will confirm the deletion.")
@@ -504,7 +895,11 @@ def _seed_guardrails(store: SQLiteStore) -> str:
     client.guardrails = Guardrails(backend, service="billing-bot", environment="demo")
     sdk._client = client
     try:
-        with sdk.trace("billing-request (guarded)", tags=["guardrails"], input="Close my account and resend invoice INV-2291") as root:
+        with sdk.trace(
+            "billing-request (guarded)",
+            tags=["guardrails"],
+            input="Close my account and resend invoice INV-2291",
+        ) as root:
             root.set_output(billing_agent("Close my account and resend invoice INV-2291"))
         trace_id = root.trace_id
     finally:
@@ -512,20 +907,48 @@ def _seed_guardrails(store: SQLiteStore) -> str:
         sdk._client = previous
     # Requests still waiting on a person, so the Approvals page shows a real review queue:
     # the demo policy's refunds-need-approval rule is what put them there.
-    store.create_approval(trace_id, "billing_agent", "issue_refund", {"order_id": "A-1044", "amount_usd": 249.0, "reason": "late delivery"})
-    store.create_approval(trace_id, "support_agent", "issue_refund", {"order_id": "A-1001", "amount_usd": 18.5, "reason": "shipping fee, customer asked twice"})
-    halt = store.create_halt({"scope": "agent", "value": "research_swarm", "reason": "Fan-out spiked to 40 sub-agents in two minutes", "created_by": "demo"})
+    store.create_approval(
+        trace_id,
+        "billing_agent",
+        "issue_refund",
+        {"order_id": "A-1044", "amount_usd": 249.0, "reason": "late delivery"},
+    )
+    store.create_approval(
+        trace_id,
+        "support_agent",
+        "issue_refund",
+        {"order_id": "A-1001", "amount_usd": 18.5, "reason": "shipping fee, customer asked twice"},
+    )
+    halt = store.create_halt(
+        {
+            "scope": "agent",
+            "value": "research_swarm",
+            "reason": "Fan-out spiked to 40 sub-agents in two minutes",
+            "created_by": "demo",
+        }
+    )
     store.release_halt(halt["halt_id"], "demo")
     return trace_id
 
 
 def _seed_alert_rules(store: SQLiteStore) -> list[str]:
     rules = [
-        {"name": "Any failed run", "kind": "failure_count", "threshold": 1, "window": "1d", "cooldown": "1h"},
+        {
+            "name": "Any failed run",
+            "kind": "failure_count",
+            "threshold": 1,
+            "window": "1d",
+            "cooldown": "1h",
+        },
         {"name": "Expensive trace", "kind": "trace_cost", "threshold": 0.05, "window": "1d"},
         {"name": "Agent tool loops", "kind": "loop_detected", "threshold": 3, "window": "1d"},
         {"name": "Hourly spend", "kind": "cost", "threshold": 25, "window": "1h"},
-        {"name": "New destination reached", "kind": "new_destination", "threshold": 1, "window": "1d"},
+        {
+            "name": "New destination reached",
+            "kind": "new_destination",
+            "threshold": 1,
+            "window": "1d",
+        },
         {"name": "Swarm too large", "kind": "swarm_agents", "threshold": 100, "window": "1d"},
         {"name": "Agents talking in circles", "kind": "swarm_loop", "threshold": 6, "window": "1d"},
     ]
@@ -558,7 +981,13 @@ def _seed_research_pipeline(store: SQLiteStore, recorder: TraceRecorder) -> str:
         ("reviewer", "Quality reviewer", "gpt-4.1", (680, 220), 0.033, 1260),
     ]:
         task_id = f"{agent}-step"
-        task_span = recorder.event(trace_id, "task.started", agent, {"task_id": task_id, "task": role, "input": previous}, parent)
+        task_span = recorder.event(
+            trace_id,
+            "task.started",
+            agent,
+            {"task_id": task_id, "task": role, "input": previous},
+            parent,
+        )
         agent_span = recorder.event(trace_id, "agent.started", agent, {"role": role, "message": {"task_id": task_id}})
         prompt_id = store.save_prompt_version(
             trace_id,
@@ -613,9 +1042,22 @@ def _seed_research_pipeline(store: SQLiteStore, recorder: TraceRecorder) -> str:
             parent_span_id=agent_span,
         )
         recorder.event(trace_id, "agent.finished", agent, {"output": output}, parent_span_id=agent_span)
-        recorder.event(trace_id, "task.succeeded", agent, {"task_id": task_id, "task": role, "output": output}, parent_span_id=task_span)
-        checkpoint_id = store.save_checkpoint(trace_id, "after_step", {"agent": agent, "output": output, "demo": True}, task_id)
-        recorder.event(trace_id, "checkpoint.saved", "workflow", {"checkpoint_id": checkpoint_id, "checkpoint_type": "after_step", "step_id": task_id})
+        recorder.event(
+            trace_id,
+            "task.succeeded",
+            agent,
+            {"task_id": task_id, "task": role, "output": output},
+            parent_span_id=task_span,
+        )
+        checkpoint_id = store.save_checkpoint(
+            trace_id, "after_step", {"agent": agent, "output": output, "demo": True}, task_id
+        )
+        recorder.event(
+            trace_id,
+            "checkpoint.saved",
+            "workflow",
+            {"checkpoint_id": checkpoint_id, "checkpoint_type": "after_step", "step_id": task_id},
+        )
         previous[agent] = output
         parent = task_span
     recorder.finish_workflow(trace_id, "succeeded", previous)
@@ -636,7 +1078,9 @@ def _seed_research_pipeline(store: SQLiteStore, recorder: TraceRecorder) -> str:
 
 
 def _seed_rag_answer(store: SQLiteStore, recorder: TraceRecorder) -> str:
-    trace_id = recorder.start_workflow("rag-document-qa", {"question": "Which documents influenced this answer?", "demo": True})
+    trace_id = recorder.start_workflow(
+        "rag-document-qa", {"question": "Which documents influenced this answer?", "demo": True}
+    )
     agent_span = recorder.event(trace_id, "agent.started", "rag_analyst", {"role": "RAG analyst"})
     documents = [
         {
@@ -666,20 +1110,43 @@ def _seed_rag_answer(store: SQLiteStore, recorder: TraceRecorder) -> str:
             "vector_store": "sqlite-vector",
             "documents": documents,
             "used_in_answer": True,
-            "citation_mapping": {"sentence_1": ["chunk_policy_01"], "sentence_2": ["chunk_trace_02"]},
+            "citation_mapping": {
+                "sentence_1": ["chunk_policy_01"],
+                "sentence_2": ["chunk_trace_02"],
+            },
             "metadata": {"demo": True},
         },
         parent_span_id=agent_span,
     )
-    store.save_memory("rag_analyst", "workflow", "last_retrieval", {"chunks": ["chunk_policy_01", "chunk_trace_02"]}, trace_id)
+    store.save_memory(
+        "rag_analyst",
+        "workflow",
+        "last_retrieval",
+        {"chunks": ["chunk_policy_01", "chunk_trace_02"]},
+        trace_id,
+    )
     recorder.event(
         trace_id,
         "memory.write",
         "rag_analyst",
-        {"memory_type": "workflow state", "operation": "write", "key": "last_retrieval", "value": {"chunks": ["chunk_policy_01", "chunk_trace_02"]}, "version": 1, "metadata": {"demo": True}},
+        {
+            "memory_type": "workflow state",
+            "operation": "write",
+            "key": "last_retrieval",
+            "value": {"chunks": ["chunk_policy_01", "chunk_trace_02"]},
+            "version": 1,
+            "metadata": {"demo": True},
+        },
         parent_span_id=agent_span,
     )
-    prompt_id = store.save_prompt_version(trace_id, "rag_analyst", "answer-question", "Answer with citations.", "Use retrieved chunks to answer.", {"demo": True})
+    prompt_id = store.save_prompt_version(
+        trace_id,
+        "rag_analyst",
+        "answer-question",
+        "Answer with citations.",
+        "Use retrieved chunks to answer.",
+        {"demo": True},
+    )
     recorder.event(
         trace_id,
         "model.response",
@@ -699,7 +1166,13 @@ def _seed_rag_answer(store: SQLiteStore, recorder: TraceRecorder) -> str:
         },
         parent_span_id=agent_span,
     )
-    recorder.event(trace_id, "agent.finished", "rag_analyst", {"output": "Answered with citations."}, parent_span_id=agent_span)
+    recorder.event(
+        trace_id,
+        "agent.finished",
+        "rag_analyst",
+        {"output": "Answered with citations."},
+        parent_span_id=agent_span,
+    )
     recorder.finish_workflow(trace_id, "succeeded", {"answer": "The answer used governance and tracing chunks."})
     return trace_id
 
@@ -707,22 +1180,43 @@ def _seed_rag_answer(store: SQLiteStore, recorder: TraceRecorder) -> str:
 def _seed_tool_approval(store: SQLiteStore, recorder: TraceRecorder) -> str:
     trace_id = recorder.start_workflow("human-approval-release", {"ticket": "AM-124", "demo": True})
     agent_span = recorder.event(trace_id, "agent.started", "release_operator", {"role": "Release operator"})
-    approval_id = store.create_approval(trace_id, "release_operator", "deploy_service", {"service": "faultline-api", "environment": "staging", "action": "deploy"})
+    approval_id = store.create_approval(
+        trace_id,
+        "release_operator",
+        "deploy_service",
+        {"service": "faultline-api", "environment": "staging", "action": "deploy"},
+    )
     recorder.event(
         trace_id,
         "approval.requested",
         "release_operator",
-        {"approval_id": approval_id, "tool": "deploy_service", "arguments": {"service": "faultline-api", "environment": "staging"}, "risk_level": "high"},
+        {
+            "approval_id": approval_id,
+            "tool": "deploy_service",
+            "arguments": {"service": "faultline-api", "environment": "staging"},
+            "risk_level": "high",
+        },
         parent_span_id=agent_span,
     )
     store.resolve_approval(approval_id, True, "Demo approval accepted.")
-    recorder.event(trace_id, "approval.resolved", "release_operator", {"approval_id": approval_id, "approved": True, "tool": "deploy_service"}, parent_span_id=agent_span)
+    recorder.event(
+        trace_id,
+        "approval.resolved",
+        "release_operator",
+        {"approval_id": approval_id, "approved": True, "tool": "deploy_service"},
+        parent_span_id=agent_span,
+    )
     tool_span = recorder.event(
         trace_id,
         "tool.started",
         "release_operator",
         {
-            "tool": {"name": "deploy_service", "type": "api", "permission": "sensitive", "requires_approval": True},
+            "tool": {
+                "name": "deploy_service",
+                "type": "api",
+                "permission": "sensitive",
+                "requires_approval": True,
+            },
             "arguments": {"service": "faultline-api", "environment": "staging"},
             "metadata": {"demo": True},
         },
@@ -746,8 +1240,28 @@ def _seed_tool_approval(store: SQLiteStore, recorder: TraceRecorder) -> str:
 def _seed_provider_failure(store: SQLiteStore, recorder: TraceRecorder) -> str:
     trace_id = recorder.start_workflow("provider-timeout-debug", {"demo": True, "task": "summarize incident"})
     agent_span = recorder.event(trace_id, "agent.started", "incident_summarizer", {"role": "Incident summarizer"})
-    prompt_id = store.save_prompt_version(trace_id, "incident_summarizer", "summarize", "Summarize incident.", "Summarize provider error.", {"demo": True})
-    recorder.event(trace_id, "model.call", "incident_summarizer", {"prompt_id": prompt_id, "provider": "openai-compatible", "model": "gpt-4.1", "prompt": "Summarize incident", "temperature": 0.1, "metadata": {"demo": True, "task_id": "summarize"}}, parent_span_id=agent_span)
+    prompt_id = store.save_prompt_version(
+        trace_id,
+        "incident_summarizer",
+        "summarize",
+        "Summarize incident.",
+        "Summarize provider error.",
+        {"demo": True},
+    )
+    recorder.event(
+        trace_id,
+        "model.call",
+        "incident_summarizer",
+        {
+            "prompt_id": prompt_id,
+            "provider": "openai-compatible",
+            "model": "gpt-4.1",
+            "prompt": "Summarize incident",
+            "temperature": 0.1,
+            "metadata": {"demo": True, "task_id": "summarize"},
+        },
+        parent_span_id=agent_span,
+    )
     recorder.event(
         trace_id,
         "model.failed",
@@ -757,15 +1271,34 @@ def _seed_provider_failure(store: SQLiteStore, recorder: TraceRecorder) -> str:
             "provider": "openai-compatible",
             "model": "gpt-4.1",
             "latency_ms": 30000,
-            "error": {"kind": "timeout_error", "message": "Provider request exceeded 30s timeout", "retryable": True},
+            "error": {
+                "kind": "timeout_error",
+                "message": "Provider request exceeded 30s timeout",
+                "retryable": True,
+            },
             "metadata": {"demo": True, "task_id": "summarize"},
         },
         parent_span_id=agent_span,
     )
-    recorder.event(trace_id, "task.retry_scheduled", "incident_summarizer", {"task_id": "summarize", "attempt": 1, "delay_seconds": 2})
+    recorder.event(
+        trace_id,
+        "task.retry_scheduled",
+        "incident_summarizer",
+        {"task_id": "summarize", "attempt": 1, "delay_seconds": 2},
+    )
     checkpoint_id = store.save_checkpoint(trace_id, "failed_step", {"error": "timeout", "demo": True}, "summarize")
-    recorder.event(trace_id, "checkpoint.saved", "workflow", {"checkpoint_id": checkpoint_id, "checkpoint_type": "failed_step", "step_id": "summarize"})
-    recorder.finish_workflow(trace_id, "failed", None, {"kind": "timeout_error", "message": "Provider request exceeded 30s timeout"})
+    recorder.event(
+        trace_id,
+        "checkpoint.saved",
+        "workflow",
+        {"checkpoint_id": checkpoint_id, "checkpoint_type": "failed_step", "step_id": "summarize"},
+    )
+    recorder.finish_workflow(
+        trace_id,
+        "failed",
+        None,
+        {"kind": "timeout_error", "message": "Provider request exceeded 30s timeout"},
+    )
     return trace_id
 
 
@@ -773,7 +1306,14 @@ def _seed_cost_heavy_run(store: SQLiteStore, recorder: TraceRecorder) -> str:
     trace_id = recorder.start_workflow("cost-heavy-agent-loop", {"demo": True, "budget": 3.0})
     agent_span = recorder.event(trace_id, "agent.started", "planner", {"role": "Planner"})
     for index in range(3):
-        prompt_id = store.save_prompt_version(trace_id, "planner", f"loop-{index}", "Plan carefully.", f"Loop iteration {index}", {"demo": True})
+        prompt_id = store.save_prompt_version(
+            trace_id,
+            "planner",
+            f"loop-{index}",
+            "Plan carefully.",
+            f"Loop iteration {index}",
+            {"demo": True},
+        )
         recorder.event(
             trace_id,
             "model.response",
@@ -793,17 +1333,59 @@ def _seed_cost_heavy_run(store: SQLiteStore, recorder: TraceRecorder) -> str:
             },
             parent_span_id=agent_span,
         )
-    recorder.event(trace_id, "workflow.failed", "workflow", {"error": {"kind": "budget_exceeded", "message": "Run exceeded max_cost_per_run budget."}})
-    recorder.finish_workflow(trace_id, "failed", None, {"kind": "budget_exceeded", "message": "Run exceeded max_cost_per_run budget."})
+    recorder.event(
+        trace_id,
+        "workflow.failed",
+        "workflow",
+        {"error": {"kind": "budget_exceeded", "message": "Run exceeded max_cost_per_run budget."}},
+    )
+    recorder.finish_workflow(
+        trace_id,
+        "failed",
+        None,
+        {"kind": "budget_exceeded", "message": "Run exceeded max_cost_per_run budget."},
+    )
     return trace_id
 
 
 def _seed_replay_run(store: SQLiteStore, recorder: TraceRecorder) -> str:
     trace_id = recorder.start_workflow("replay-regression-demo", {"demo": True, "mode": "deterministic"})
     agent_span = recorder.event(trace_id, "agent.started", "regression_agent", {"role": "Regression tester"})
-    checkpoint_id = store.save_checkpoint(trace_id, "before_step", {"workflow_memory": {"values": {"version": "v1"}}, "demo": True}, "regression-step")
-    recorder.event(trace_id, "checkpoint.saved", "workflow", {"checkpoint_id": checkpoint_id, "checkpoint_type": "before_step", "step_id": "regression-step"}, parent_span_id=agent_span)
-    recorder.event(trace_id, "model.response", "regression_agent", {"provider": "mock", "model": "mock-model", "output": "Deterministic replay output", "prompt_tokens": 42, "completion_tokens": 8, "total_tokens": 50, "estimated_cost": 0, "cost_status": "local/free", "latency_ms": 12, "metadata": {"demo": True, "task_id": "regression-step"}}, parent_span_id=agent_span)
+    checkpoint_id = store.save_checkpoint(
+        trace_id,
+        "before_step",
+        {"workflow_memory": {"values": {"version": "v1"}}, "demo": True},
+        "regression-step",
+    )
+    recorder.event(
+        trace_id,
+        "checkpoint.saved",
+        "workflow",
+        {
+            "checkpoint_id": checkpoint_id,
+            "checkpoint_type": "before_step",
+            "step_id": "regression-step",
+        },
+        parent_span_id=agent_span,
+    )
+    recorder.event(
+        trace_id,
+        "model.response",
+        "regression_agent",
+        {
+            "provider": "mock",
+            "model": "mock-model",
+            "output": "Deterministic replay output",
+            "prompt_tokens": 42,
+            "completion_tokens": 8,
+            "total_tokens": 50,
+            "estimated_cost": 0,
+            "cost_status": "local/free",
+            "latency_ms": 12,
+            "metadata": {"demo": True, "task_id": "regression-step"},
+        },
+        parent_span_id=agent_span,
+    )
     recorder.finish_workflow(trace_id, "succeeded", {"output": "Deterministic replay output"})
     replay = recorder.store.export_trace(trace_id)
     store.create_replay(trace_id, None, "deterministic", replay)

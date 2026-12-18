@@ -9,6 +9,7 @@ import re
 import secrets
 import threading
 import time
+import weakref
 from collections import deque
 from collections.abc import Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -45,6 +46,7 @@ from faultline.protocols import (
     SupportsIngestion,
     SupportsIngestionStatus,
     SupportsOAuthStore,
+    SupportsObservableTraces,
     SupportsPolicies,
     SupportsScores,
     SupportsSessions,
@@ -66,7 +68,14 @@ from faultline.settings import (
 from faultline.stores import create_store
 from faultline.telemetry import DEFAULT_METRICS
 from faultline.tenant import DEFAULT_WORKSPACE_ID, TenantContext
-from faultline.types import JsonObject, JsonValue, redact_secrets, redact_text, safe_json, sanitize_db_target
+from faultline.types import (
+    JsonObject,
+    JsonValue,
+    redact_secrets,
+    redact_text,
+    safe_json,
+    sanitize_db_target,
+)
 
 logger = logging.getLogger("faultline.dashboard")
 _SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9.\-:[\]]+$")
@@ -167,13 +176,16 @@ DASHBOARD_HTML = """
     main { display: grid; grid-template-columns: 340px 1fr; min-height: calc(100vh - 76px); }
     aside { border-right: 1px solid #334155; padding: 16px; overflow: auto; }
     section { padding: 18px 22px; overflow: auto; }
-    button { width: 100%; text-align: left; border: 1px solid #334155; background: #1f2937; color: #e5e7eb; padding: 10px; border-radius: 8px; margin-bottom: 8px; cursor: pointer; }
+    button { width: 100%; text-align: left; border: 1px solid #334155; background: #1f2937; color: #e5e7eb;
+      padding: 10px; border-radius: 8px; margin-bottom: 8px; cursor: pointer; }
     button:hover { background: #273449; }
-    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #164e63; color: #cffafe; font-size: 12px; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #164e63;
+      color: #cffafe; font-size: 12px; }
     .grid { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 12px; margin-bottom: 18px; }
     .metric { border: 1px solid #334155; border-radius: 8px; padding: 12px; background: #111827; }
     .metric strong { display: block; font-size: 22px; margin-top: 6px; }
-    pre { white-space: pre-wrap; word-break: break-word; background: #020617; border: 1px solid #334155; border-radius: 8px; padding: 12px; }
+    pre { white-space: pre-wrap; word-break: break-word; background: #020617; border: 1px solid #334155;
+      border-radius: 8px; padding: 12px; }
     .event { border-left: 3px solid #38bdf8; padding: 10px 12px; margin-bottom: 10px; background: #111827; }
     .muted { color: #94a3b8; font-size: 13px; }
   </style>
@@ -181,7 +193,8 @@ DASHBOARD_HTML = """
 <body>
   <header>
     <h1>Faultline Dashboard</h1>
-    <div class="muted">Local workflow traces, task timelines, model usage, tools, retries, and errors. <!-- Faultline Dashboard --></div>
+    <div class="muted">Local workflow traces, task timelines, model usage, tools, retries, and errors.
+      <!-- Faultline Dashboard --></div>
   </header>
   <main>
     <aside>
@@ -220,7 +233,8 @@ DASHBOARD_HTML = """
       renderMetrics(traces);
     }
     function renderMetrics(traces) {
-      const counts = traces.reduce((acc, trace) => { acc[trace.status] = (acc[trace.status] || 0) + 1; return acc; }, {});
+      const counts = traces.reduce((acc, trace) => { acc[trace.status] = (acc[trace.status] || 0) + 1;
+        return acc; }, {});
       const metricsEl = document.getElementById('metrics');
       metricsEl.replaceChildren();
       [
@@ -361,7 +375,9 @@ def _is_loopback_client(ip_or_host: str) -> bool:
 
 
 def _effective_base_url(request: Request, settings: FaultlineSettings) -> str:
-    configured = (env_get("FAULTLINE_PUBLIC_URL", "AGENTMESH_PUBLIC_URL") or settings.public_url or "").strip().rstrip("/")
+    configured = (
+        (env_get("FAULTLINE_PUBLIC_URL", "AGENTMESH_PUBLIC_URL") or settings.public_url or "").strip().rstrip("/")
+    )
     if configured:
         return configured
     peer_ip = request.client.host if request.client and request.client.host else ""
@@ -381,6 +397,15 @@ def _effective_base_url(request: Request, settings: FaultlineSettings) -> str:
     return base
 
 
+def _close_owned_store(store: object) -> None:
+    close = getattr(store, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            pass
+
+
 def create_app(
     db_path: str | Path | None = None,
     *,
@@ -390,7 +415,16 @@ def create_app(
 ):
     from datetime import UTC, datetime, timedelta
 
-    from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Response, WebSocketDisconnect
+    from fastapi import (
+        Body,
+        Depends,
+        FastAPI,
+        Header,
+        HTTPException,
+        Query,
+        Response,
+        WebSocketDisconnect,
+    )
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
     from fastapi.staticfiles import StaticFiles
@@ -416,25 +450,38 @@ def create_app(
     settings.validate_startup(require_postgres=(store is None and not _allow_sqlite_in_cloud_for_tests))
     resolved_db = effective_db
     rate_limiter = _SlidingWindowRateLimiter()
+    owns_store = store is None
     active_store: AppStore = store if store is not None else create_store(resolved_db)
-
-    startup_auth_mode = (
-        env_get("FAULTLINE_AUTH_MODE", "AGENTMESH_AUTH_MODE", settings.auth_mode)
-        or ("oauth" if is_cloud_mode() else "none")
-    ).strip().lower()
-    if is_cloud_mode() and not isinstance(active_store, SupportsWorkspaceScope):
-        raise RuntimeError("Cloud mode requires a workspace-scoped store supporting for_workspace().")
-    if startup_auth_mode in OAUTH_AUTH_MODES and (
-        not isinstance(active_store, SupportsOAuthStore) or not isinstance(active_store, SupportsApiKeyAuth)
-    ):
-        raise RuntimeError("OAuth authentication requires a store implementing OAuth and API key persistence.")
+    try:
+        startup_auth_mode = (
+            (
+                env_get("FAULTLINE_AUTH_MODE", "AGENTMESH_AUTH_MODE", settings.auth_mode)
+                or ("oauth" if is_cloud_mode() else "none")
+            )
+            .strip()
+            .lower()
+        )
+        if is_cloud_mode() and not isinstance(active_store, SupportsWorkspaceScope):
+            raise RuntimeError("Cloud mode requires a workspace-scoped store supporting for_workspace().")
+        if startup_auth_mode in OAUTH_AUTH_MODES and (
+            not isinstance(active_store, SupportsOAuthStore) or not isinstance(active_store, SupportsApiKeyAuth)
+        ):
+            raise RuntimeError("OAuth authentication requires a store implementing OAuth and API key persistence.")
+    except BaseException:
+        if owns_store:
+            active_store.close()
+        raise
 
     @asynccontextmanager
     async def lifespan(_app: object):
         from faultline.swarm_limits import SwarmLimitScheduler
         from faultline.swarm_limits import scheduler_interval as swarm_limit_interval
 
-        scheduler = AlertScheduler(active_store, scheduler_interval()) if isinstance(active_store, SupportsAlertScheduling) else None
+        scheduler = (
+            AlertScheduler(active_store, scheduler_interval())
+            if isinstance(active_store, SupportsAlertScheduling)
+            else None
+        )
         if scheduler is not None:
             scheduler.start()
         swarm_limits = (
@@ -480,10 +527,17 @@ def create_app(
     app.state.rate_limiter = rate_limiter
     store_obj: AppStore = active_store
     app.state.store = store_obj
+    if owns_store:
+        # Lifespan can be entered and exited repeatedly for the same app (TestClient reuse), so the
+        # app-owned store is closed when the app is disposed / interpreter exits, not per lifespan.
+        weakref.finalize(app, _close_owned_store, active_store)
 
     def _build_api_key_tenant(verified: object) -> TenantContext:
         if not isinstance(verified, Mapping):
-            raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Invalid API key record"})
+            raise HTTPException(
+                status_code=401,
+                detail={"error": "unauthorized", "message": "Invalid API key record"},
+            )
         workspace_id = verified.get("workspace_id")
         key_id = verified.get("key_id")
         user_id = verified.get("created_by_user_id")
@@ -496,9 +550,15 @@ def create_app(
             or not isinstance(key_id, str)
             or not key_id.strip()
         ):
-            raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Malformed API key identity"})
+            raise HTTPException(
+                status_code=401,
+                detail={"error": "unauthorized", "message": "Malformed API key identity"},
+            )
         if user_id is not None and (not isinstance(user_id, str) or not user_id.strip()):
-            raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Malformed API key user identity"})
+            raise HTTPException(
+                status_code=401,
+                detail={"error": "unauthorized", "message": "Malformed API key user identity"},
+            )
         if workspace_name is not None and (not isinstance(workspace_name, str) or not workspace_name.strip()):
             raise HTTPException(
                 status_code=401,
@@ -510,14 +570,23 @@ def create_app(
                 detail={"error": "unauthorized", "message": "Malformed API key workspace slug"},
             )
         if not isinstance(raw_scopes, list | tuple | set | frozenset) or not raw_scopes:
-            raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Malformed API key scopes"})
+            raise HTTPException(
+                status_code=401,
+                detail={"error": "unauthorized", "message": "Malformed API key scopes"},
+            )
         validated_scopes: list[str] = []
         for scope in raw_scopes:
             if not isinstance(scope, str):
-                raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Invalid API key scope type"})
+                raise HTTPException(
+                    status_code=401,
+                    detail={"error": "unauthorized", "message": "Invalid API key scope type"},
+                )
             cleaned_scope = scope.strip()
             if not cleaned_scope or cleaned_scope != scope or cleaned_scope not in VALID_API_KEY_SCOPES:
-                raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Unsupported API key scope"})
+                raise HTTPException(
+                    status_code=401,
+                    detail={"error": "unauthorized", "message": "Unsupported API key scope"},
+                )
             validated_scopes.append(cleaned_scope)
         return TenantContext(
             workspace_id=workspace_id.strip(),
@@ -534,7 +603,10 @@ def create_app(
         if not isinstance(store_obj, SupportsOAuthStore):
             raise HTTPException(
                 status_code=503,
-                detail={"error": "oauth_unavailable", "message": "Configured storage backend does not support OAuth"},
+                detail={
+                    "error": "oauth_unavailable",
+                    "message": "Configured storage backend does not support OAuth",
+                },
             )
         return store_obj
 
@@ -542,13 +614,18 @@ def create_app(
         if not isinstance(store_obj, SupportsApiKeyAuth):
             raise HTTPException(
                 status_code=503,
-                detail={"error": "api_keys_unavailable", "message": "Configured storage backend does not support workspace API keys"},
+                detail={
+                    "error": "api_keys_unavailable",
+                    "message": "Configured storage backend does not support workspace API keys",
+                },
             )
         return store_obj
 
     def _current_auth_mode() -> str:
         default_auth = "oauth" if is_cloud_mode() else "none"
-        return (env_get("FAULTLINE_AUTH_MODE", "AGENTMESH_AUTH_MODE", settings.auth_mode) or default_auth).strip().lower()
+        return (
+            (env_get("FAULTLINE_AUTH_MODE", "AGENTMESH_AUTH_MODE", settings.auth_mode) or default_auth).strip().lower()
+        )
 
     def _session_secret() -> str:
         return (env_get("FAULTLINE_SESSION_SECRET", "SESSION_SECRET") or settings.session_secret or "").strip()
@@ -579,19 +656,35 @@ def create_app(
                 if path == "/v1/traces":
                     bucket = "ingest"
                     limit_value = max(
-                        env_int("FAULTLINE_INGEST_RATE_LIMIT_RPM", "AGENTMESH_INGEST_RATE_LIMIT_RPM", settings.ingest_rate_limit_rpm),
+                        env_int(
+                            "FAULTLINE_INGEST_RATE_LIMIT_RPM",
+                            "AGENTMESH_INGEST_RATE_LIMIT_RPM",
+                            settings.ingest_rate_limit_rpm,
+                        ),
                         0,
                     )
                 else:
                     bucket = "api"
-                    limit_value = max(env_int("FAULTLINE_RATE_LIMIT_RPM", "AGENTMESH_RATE_LIMIT_RPM", settings.rate_limit_rpm), 0)
+                    limit_value = max(
+                        env_int(
+                            "FAULTLINE_RATE_LIMIT_RPM",
+                            "AGENTMESH_RATE_LIMIT_RPM",
+                            settings.rate_limit_rpm,
+                        ),
+                        0,
+                    )
                 if limit_value > 0:
                     rate_limited_checked = True
                     client_ip = _resolve_client_ip(request, trusted)
                     allowed, remaining_value, retry_after = rate_limiter.allow(f"{bucket}:{client_ip}", limit_value)
                     if not allowed:
                         return Response(
-                            json.dumps({"error": "rate_limit_exceeded", "message": "Rate limit exceeded. Retry later."}),
+                            json.dumps(
+                                {
+                                    "error": "rate_limit_exceeded",
+                                    "message": "Rate limit exceeded. Retry later.",
+                                }
+                            ),
                             status_code=429,
                             media_type="application/json",
                             headers={
@@ -635,7 +728,10 @@ def create_app(
         if is_cloud_mode() and auth_mode in {"", "none", "off", "disabled"}:
             raise HTTPException(
                 status_code=503,
-                detail={"error": "auth_required", "message": "Authentication must be configured when FAULTLINE_MODE=cloud"},
+                detail={
+                    "error": "auth_required",
+                    "message": "Authentication must be configured when FAULTLINE_MODE=cloud",
+                },
             )
         if auth_mode in {"", "none", "off", "disabled"}:
             return TenantContext(workspace_id=DEFAULT_WORKSPACE_ID, auth_type="local", role="owner")
@@ -649,46 +745,92 @@ def create_app(
         if auth_mode == "api_key":
             if presented_key.startswith("flt_live_"):
                 if not isinstance(store_obj, SupportsApiKeyAuth):
-                    raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "API keys are unsupported by this storage backend"})
+                    raise HTTPException(
+                        status_code=401,
+                        detail={
+                            "error": "unauthorized",
+                            "message": "API keys are unsupported by this storage backend",
+                        },
+                    )
                 verified = store_obj.authenticate_api_key(presented_key, pepper=settings.api_key_pepper)
                 if verified is None:
-                    raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Invalid or expired Faultline API key"})
+                    raise HTTPException(
+                        status_code=401,
+                        detail={
+                            "error": "unauthorized",
+                            "message": "Invalid or expired Faultline API key",
+                        },
+                    )
                 return _build_api_key_tenant(verified)
             if is_cloud_mode():
-                # Cloud deployments must use per-workspace flt_live_ API keys in api_key mode unless explicitly configured.
+                # Cloud deployments must use per-workspace flt_live_ API keys in api_key mode
+                # unless explicitly configured.
                 pass
             expected = (env_get("FAULTLINE_API_KEY", "AGENTMESH_API_KEY") or settings.api_key or "").strip()
             if not expected:
                 raise HTTPException(
                     status_code=500,
-                    detail={"error": "auth_misconfigured", "message": "FAULTLINE_API_KEY is required when FAULTLINE_AUTH_MODE=api_key"},
+                    detail={
+                        "error": "auth_misconfigured",
+                        "message": "FAULTLINE_API_KEY is required when FAULTLINE_AUTH_MODE=api_key",
+                    },
                 )
             if not hmac.compare_digest(presented_key.encode("utf-8"), expected.encode("utf-8")):
-                raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Invalid Faultline API key"})
+                raise HTTPException(
+                    status_code=401,
+                    detail={"error": "unauthorized", "message": "Invalid Faultline API key"},
+                )
             return TenantContext(workspace_id=DEFAULT_WORKSPACE_ID, auth_type="legacy_api_key", role="owner")
 
         if auth_mode in OAUTH_AUTH_MODES:
             if presented_key:
                 if not isinstance(store_obj, SupportsApiKeyAuth):
-                    raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Invalid API key"})
+                    raise HTTPException(
+                        status_code=401,
+                        detail={"error": "unauthorized", "message": "Invalid API key"},
+                    )
                 verified = store_obj.authenticate_api_key(presented_key, pepper=settings.api_key_pepper)
                 if verified is None:
-                    raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Invalid, expired, or revoked API key"})
+                    raise HTTPException(
+                        status_code=401,
+                        detail={
+                            "error": "unauthorized",
+                            "message": "Invalid, expired, or revoked API key",
+                        },
+                    )
                 return _build_api_key_tenant(verified)
             secret = _session_secret()
             if not secret or not session_cookie or not isinstance(store_obj, SupportsOAuthStore):
-                raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Sign in with GitHub required"})
+                raise HTTPException(
+                    status_code=401,
+                    detail={"error": "unauthorized", "message": "Sign in with GitHub required"},
+                )
             tenant = store_obj.verify_auth_session(raw_token=session_cookie, secret=secret, touch=True)
             if tenant is None:
-                raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Session expired or revoked"})
+                raise HTTPException(
+                    status_code=401,
+                    detail={"error": "unauthorized", "message": "Session expired or revoked"},
+                )
             if require_csrf:
                 expected_csrf = (tenant.csrf_token or "").encode("utf-8")
                 provided_csrf = (csrf_header or "").strip().encode("utf-8")
                 if not expected_csrf or not provided_csrf or not hmac.compare_digest(provided_csrf, expected_csrf):
-                    raise HTTPException(status_code=403, detail={"error": "csrf_invalid", "message": "Missing or invalid X-Faultline-CSRF header"})
+                    raise HTTPException(
+                        status_code=403,
+                        detail={
+                            "error": "csrf_invalid",
+                            "message": "Missing or invalid X-Faultline-CSRF header",
+                        },
+                    )
             return tenant
 
-        raise HTTPException(status_code=500, detail={"error": "auth_misconfigured", "message": f"Unsupported auth mode: {auth_mode}"})
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "error": "auth_misconfigured",
+                "message": f"Unsupported auth mode: {auth_mode}",
+            },
+        )
 
     async def require_tenant(
         request: Request,
@@ -720,9 +862,17 @@ def create_app(
 
         return _dependency
 
-    async def require_session_tenant(tenant: TenantContext = Depends(require_tenant)) -> TenantContext:
+    async def require_session_tenant(
+        tenant: TenantContext = Depends(require_tenant),
+    ) -> TenantContext:
         if tenant.auth_type == "api_key":
-            raise HTTPException(status_code=403, detail={"error": "session_required", "message": "API keys cannot perform user session management"})
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "error": "session_required",
+                    "message": "API keys cannot perform user session management",
+                },
+            )
         return tenant
 
     def _resolve_workspace_store(tenant: TenantContext) -> ServiceStore:
@@ -738,7 +888,9 @@ def create_app(
             )
         return store_obj
 
-    def _scoped(tenant: TenantContext) -> tuple[ServiceStore, TraceService, MemoryService, ApprovalService]:
+    def _scoped(
+        tenant: TenantContext,
+    ) -> tuple[ServiceStore, TraceService, MemoryService, ApprovalService]:
         tstore = _resolve_workspace_store(tenant)
         return tstore, TraceService(tstore), MemoryService(tstore), ApprovalService(tstore)
 
@@ -783,7 +935,10 @@ def create_app(
         if not isinstance(tstore, SupportsIngestion):
             raise HTTPException(
                 status_code=501,
-                detail={"error": "ingest_unsupported", "message": "Span ingestion requires a Faultline SQLite or PostgreSQL store."},
+                detail={
+                    "error": "ingest_unsupported",
+                    "message": "Span ingestion requires a Faultline SQLite or PostgreSQL store.",
+                },
             )
         return tstore
 
@@ -794,12 +949,17 @@ def create_app(
         x_api_key: str | None = Header(default=None, alias="x-agentmesh-api-key"),
         x_metrics_token: str | None = Header(default=None, alias="x-faultline-metrics-token"),
     ) -> None:
-        metrics_token = (env_get("FAULTLINE_METRICS_TOKEN", "AGENTMESH_METRICS_TOKEN") or settings.metrics_token or "").strip()
+        metrics_token = (
+            env_get("FAULTLINE_METRICS_TOKEN", "AGENTMESH_METRICS_TOKEN") or settings.metrics_token or ""
+        ).strip()
         bearer = authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ") else ""
         if metrics_token:
             candidate = (x_metrics_token or bearer or "").strip()
             if not candidate or not hmac.compare_digest(candidate.encode("utf-8"), metrics_token.encode("utf-8")):
-                raise HTTPException(status_code=401, detail={"error": "unauthorized", "message": "Invalid metrics token"})
+                raise HTTPException(
+                    status_code=401,
+                    detail={"error": "unauthorized", "message": "Invalid metrics token"},
+                )
             return
         auth_mode = _current_auth_mode()
         if is_cloud_mode() or auth_mode not in {"", "none", "off", "disabled"}:
@@ -815,7 +975,10 @@ def create_app(
         if not _is_loopback_client(client_ip):
             raise HTTPException(
                 status_code=403,
-                detail={"error": "forbidden", "message": "Metrics access from non-loopback addresses requires authentication"},
+                detail={
+                    "error": "forbidden",
+                    "message": "Metrics access from non-loopback addresses requires authentication",
+                },
             )
 
     @app.exception_handler(FaultlineError)
@@ -837,7 +1000,13 @@ def create_app(
         error_id = secrets.token_hex(8)
         logger.exception("Unhandled server exception [%s]: %s", error_id, type(exc).__name__)
         return Response(
-            json.dumps({"error": "internal_error", "message": "Internal server error", "error_id": error_id}),
+            json.dumps(
+                {
+                    "error": "internal_error",
+                    "message": "Internal server error",
+                    "error_id": error_id,
+                }
+            ),
             status_code=500,
             media_type="application/json",
         )
@@ -860,7 +1029,9 @@ def create_app(
                 _authenticate(session_cookie=request.cookies.get(SESSION_COOKIE_NAME))
             except HTTPException:
                 target = sanitize_redirect_path(request.url.path)
-                return RedirectResponse(url=f"/auth/github/login?redirect_to={quote(target, safe='/')}", status_code=302)
+                return RedirectResponse(
+                    url=f"/auth/github/login?redirect_to={quote(target, safe='/')}", status_code=302
+                )
         return HTMLResponse(_render_index())
 
     # -- Auth & Workspaces ----------------------------------------------------------------
@@ -881,12 +1052,23 @@ def create_app(
     def github_login(request: Request, redirect_to: str = "/dashboard") -> RedirectResponse:
         auth_mode = _current_auth_mode()
         if auth_mode not in OAUTH_AUTH_MODES:
-            raise HTTPException(status_code=404, detail={"error": "oauth_disabled", "message": "GitHub OAuth is not enabled"})
-        client_id = (env_get("FAULTLINE_GITHUB_CLIENT_ID", "GITHUB_CLIENT_ID") or settings.github_client_id or "").strip()
+            raise HTTPException(
+                status_code=404,
+                detail={"error": "oauth_disabled", "message": "GitHub OAuth is not enabled"},
+            )
+        client_id = (
+            env_get("FAULTLINE_GITHUB_CLIENT_ID", "GITHUB_CLIENT_ID") or settings.github_client_id or ""
+        ).strip()
         secret = _session_secret()
         callback_url = settings.resolved_callback_url(_effective_base_url(request, settings))
         if not client_id or not secret or not callback_url:
-            raise HTTPException(status_code=503, detail={"error": "oauth_misconfigured", "message": "GitHub OAuth is not configured"})
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error": "oauth_misconfigured",
+                    "message": "GitHub OAuth is not configured",
+                },
+            )
         oauth_store = _require_oauth_store()
         state, code_challenge = oauth_store.create_oauth_state(
             secret=secret,
@@ -918,18 +1100,34 @@ def create_app(
         if error:
             raise HTTPException(
                 status_code=400,
-                detail={"error": "oauth_denied", "message": redact_text(error_description or error) or "Authorization denied"},
+                detail={
+                    "error": "oauth_denied",
+                    "message": redact_text(error_description or error) or "Authorization denied",
+                },
             )
         secret = _session_secret()
         if not code or not state or not secret:
-            raise HTTPException(status_code=400, detail={"error": "invalid_oauth_state", "message": "Missing code or state"})
+            raise HTTPException(
+                status_code=400,
+                detail={"error": "invalid_oauth_state", "message": "Missing code or state"},
+            )
         oauth_store = _require_oauth_store()
         consumed = oauth_store.consume_oauth_state(raw_state=state, secret=secret)
         if consumed is None:
-            raise HTTPException(status_code=400, detail={"error": "invalid_oauth_state", "message": "Invalid, expired, or already used OAuth state"})
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": "invalid_oauth_state",
+                    "message": "Invalid, expired, or already used OAuth state",
+                },
+            )
 
-        client_id = (env_get("FAULTLINE_GITHUB_CLIENT_ID", "GITHUB_CLIENT_ID") or settings.github_client_id or "").strip()
-        client_secret = (env_get("FAULTLINE_GITHUB_CLIENT_SECRET", "GITHUB_CLIENT_SECRET") or settings.github_client_secret or "").strip()
+        client_id = (
+            env_get("FAULTLINE_GITHUB_CLIENT_ID", "GITHUB_CLIENT_ID") or settings.github_client_id or ""
+        ).strip()
+        client_secret = (
+            env_get("FAULTLINE_GITHUB_CLIENT_SECRET", "GITHUB_CLIENT_SECRET") or settings.github_client_secret or ""
+        ).strip()
         callback_url = settings.resolved_callback_url(_effective_base_url(request, settings))
         if not client_id or not client_secret or not callback_url:
             raise HTTPException(status_code=503, detail={"error": "oauth_misconfigured"})
@@ -941,12 +1139,16 @@ def create_app(
                 redirect_uri=callback_url,
                 client_id=client_id,
                 client_secret=client_secret,
-                token_url=env_get("FAULTLINE_GITHUB_TOKEN_URL", None, settings.github_token_url) or settings.github_token_url,
-                api_base_url=env_get("FAULTLINE_GITHUB_API_URL", None, settings.github_api_base_url) or settings.github_api_base_url,
+                token_url=env_get("FAULTLINE_GITHUB_TOKEN_URL", None, settings.github_token_url)
+                or settings.github_token_url,
+                api_base_url=env_get("FAULTLINE_GITHUB_API_URL", None, settings.github_api_base_url)
+                or settings.github_api_base_url,
                 http_client=github_http_client,
             )
         except OAuthExchangeError as exc:
-            raise HTTPException(status_code=400, detail={"error": "oauth_exchange_failed", "message": str(exc)}) from exc
+            raise HTTPException(
+                status_code=400, detail={"error": "oauth_exchange_failed", "message": str(exc)}
+            ) from exc
 
         provisioned = oauth_store.provision_github_login(identity)
         trusted = _trusted_proxies(settings)
@@ -1012,7 +1214,8 @@ def create_app(
         active_ws: Mapping[str, object] = {
             "workspace_id": tenant.workspace_id,
             "slug": tenant.workspace_slug or tenant.workspace_id,
-            "name": tenant.workspace_name or ("Local Workspace" if tenant.workspace_id == DEFAULT_WORKSPACE_ID else tenant.workspace_id),
+            "name": tenant.workspace_name
+            or ("Local Workspace" if tenant.workspace_id == DEFAULT_WORKSPACE_ID else tenant.workspace_id),
             "role": tenant.role,
         }
         return {
@@ -1052,7 +1255,9 @@ def create_app(
         return resp
 
     @app.get("/api/workspaces")
-    def list_workspaces(tenant: TenantContext = Depends(require_session_tenant)) -> Sequence[Mapping[str, object]]:
+    def list_workspaces(
+        tenant: TenantContext = Depends(require_session_tenant),
+    ) -> Sequence[Mapping[str, object]]:
         if tenant.user_id and isinstance(store_obj, SupportsOAuthStore):
             return store_obj.list_user_workspaces(tenant.user_id)
         return [
@@ -1078,16 +1283,28 @@ def create_app(
             target_workspace_id=payload.workspace_id.strip(),
         )
         if switched is None:
-            raise HTTPException(status_code=403, detail={"error": "forbidden", "message": "Not a member of target workspace"})
+            raise HTTPException(
+                status_code=403,
+                detail={"error": "forbidden", "message": "Not a member of target workspace"},
+            )
         return {"workspace": switched}
 
     def _authorize_workspace_key_admin(workspace_id: str, tenant: TenantContext) -> str:
         target = workspace_id.strip()
         if target != tenant.workspace_id:
             # Never permit accessing or managing another workspace's API keys even if user guesses an ID.
-            raise HTTPException(status_code=403, detail={"error": "forbidden", "message": "Cross-workspace API key access is denied"})
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "error": "forbidden",
+                    "message": "Cross-workspace API key access is denied",
+                },
+            )
         if tenant.role not in {"owner", "admin"}:
-            raise HTTPException(status_code=403, detail={"error": "forbidden", "message": "Workspace owner or admin role required"})
+            raise HTTPException(
+                status_code=403,
+                detail={"error": "forbidden", "message": "Workspace owner or admin role required"},
+            )
         return target
 
     @app.get("/api/workspaces/{workspace_id}/api-keys")
@@ -1115,7 +1332,9 @@ def create_app(
                 pepper=settings.api_key_pepper,
             )
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail={"error": "invalid_api_key_request", "message": str(exc)}) from exc
+            raise HTTPException(
+                status_code=422, detail={"error": "invalid_api_key_request", "message": str(exc)}
+            ) from exc
 
     @app.post("/api/workspaces/{workspace_id}/api-keys/{key_id}/revoke")
     def revoke_workspace_api_key_route(
@@ -1152,13 +1371,22 @@ def create_app(
         if is_cloud_mode() and not env_flag("FAULTLINE_CLOUD_INGEST_ENABLED", None, settings.cloud_ingest_enabled):
             raise HTTPException(
                 status_code=503,
-                detail={"error": "cloud_ingest_disabled", "message": "Remote cloud trace ingestion is currently disabled"},
+                detail={
+                    "error": "cloud_ingest_disabled",
+                    "message": "Remote cloud trace ingestion is currently disabled",
+                },
             )
         tstore = _ingestion_store(tenant)
         content_type = request.headers.get("content-type", "application/json")
         is_protobuf = "protobuf" in content_type
         limit = max_request_bytes()
-        too_large = HTTPException(status_code=413, detail={"error": "payload_too_large", "message": f"Request body exceeds {limit} bytes (FAULTLINE_MAX_OTLP_BYTES)"})
+        too_large = HTTPException(
+            status_code=413,
+            detail={
+                "error": "payload_too_large",
+                "message": f"Request body exceeds {limit} bytes (FAULTLINE_MAX_OTLP_BYTES)",
+            },
+        )
         if request.headers.get("content-length", "").isdigit() and int(request.headers["content-length"]) > limit:
             raise too_large
         body = bytearray()
@@ -1174,7 +1402,14 @@ def create_app(
             raise HTTPException(status_code=413, detail={"error": "payload_too_large", "message": str(exc)}) from exc
         except OTLPDecodeError as exc:
             raise HTTPException(status_code=400, detail={"error": "invalid_otlp_payload", "message": str(exc)}) from exc
-        max_spans = max(env_int("FAULTLINE_MAX_SPANS_PER_BATCH", "AGENTMESH_MAX_SPANS_PER_BATCH", settings.max_spans_per_batch), 1)
+        max_spans = max(
+            env_int(
+                "FAULTLINE_MAX_SPANS_PER_BATCH",
+                "AGENTMESH_MAX_SPANS_PER_BATCH",
+                settings.max_spans_per_batch,
+            ),
+            1,
+        )
         if len(spans) > max_spans:
             raise HTTPException(
                 status_code=413,
@@ -1185,7 +1420,9 @@ def create_app(
             )
         result = await asyncio.to_thread(tstore.ingest_spans, spans, "otlp")
         raw_spans = result.get("spans", 0)
-        spans_count = float(raw_spans) if isinstance(raw_spans, int | float) and not isinstance(raw_spans, bool) else 0.0
+        spans_count = (
+            float(raw_spans) if isinstance(raw_spans, int | float) and not isinstance(raw_spans, bool) else 0.0
+        )
         DEFAULT_METRICS.increment("faultline_ingested_spans_total", spans_count, labels={"source": "otlp"})
         if is_protobuf:
             return Response(content=b"", media_type="application/x-protobuf")
@@ -1233,7 +1470,9 @@ def create_app(
         }
 
     @app.get("/api/health")
-    def api_health(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def api_health(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
         return {
             "status": "ok",
@@ -1244,12 +1483,16 @@ def create_app(
         }
 
     @app.get("/api/overview")
-    def overview(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def overview(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.overview()
 
     @app.get("/api/overview/timeseries")
-    def overview_timeseries(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def overview_timeseries(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.overview_timeseries()
 
@@ -1319,19 +1562,41 @@ def create_app(
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.compare(left, right)
 
+    def _require_trace_in_workspace(t_trace: TraceService, trace_id: str) -> None:
+        trace_obj = (
+            t_trace.store.get_observable_trace(trace_id)
+            if isinstance(t_trace.store, SupportsObservableTraces)
+            else t_trace.store.get_trace(trace_id)
+        )
+        if trace_obj is None and isinstance(t_trace.store, SupportsObservableTraces):
+            trace_obj = t_trace.store.get_trace(trace_id)
+        if trace_obj is None:
+            raise HTTPException(status_code=404, detail={"error": "trace_not_found"})
+
     @app.get("/api/traces/{trace_id}")
-    def trace_detail(trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def trace_detail(
+        trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
-        return t_trace.get_trace_detail(trace_id)
+        detail = t_trace.get_trace_detail(trace_id)
+        if detail.get("trace") is None:
+            raise HTTPException(status_code=404, detail={"error": "trace_not_found"})
+        return detail
 
     @app.get("/api/traces/{trace_id}/spans")
-    def trace_spans(trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def trace_spans(
+        trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
+        _require_trace_in_workspace(t_trace, trace_id)
         return t_trace.spans(trace_id)
 
     @app.get("/api/traces/{trace_id}/events")
-    def trace_events(trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def trace_events(
+        trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
+        _require_trace_in_workspace(t_trace, trace_id)
         return t_trace.events(trace_id)
 
     @app.get("/api/traces/{trace_id}/replay")
@@ -1340,23 +1605,37 @@ def create_app(
         return t_trace.replay(trace_id)
 
     @app.get("/api/traces/{trace_id}/costs")
-    def trace_costs(trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def trace_costs(
+        trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
+        _require_trace_in_workspace(t_trace, trace_id)
         return t_trace.costs(trace_id)
 
     @app.get("/api/traces/{trace_id}/checkpoints")
-    def checkpoints(trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def checkpoints(
+        trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
+        _require_trace_in_workspace(t_trace, trace_id)
         return t_trace.checkpoints(trace_id)
 
     @app.get("/api/checkpoints/{checkpoint_id}")
-    def checkpoint(checkpoint_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object] | None:
+    def checkpoint(
+        checkpoint_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
-        return t_trace.checkpoint(checkpoint_id)
+        item = t_trace.checkpoint(checkpoint_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail={"error": "checkpoint_not_found"})
+        return item
 
     @app.get("/api/traces/{trace_id}/prompts")
-    def prompt_versions(trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def prompt_versions(
+        trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
+        _require_trace_in_workspace(t_trace, trace_id)
         return t_trace.prompt_versions(trace_id)
 
     @app.get("/api/traces/{trace_id}/diagnose")
@@ -1373,8 +1652,11 @@ def create_app(
         return result
 
     @app.get("/api/traces/{trace_id}/scores")
-    def trace_scores(trace_id: str, tenant: TenantContext = Depends(require_scope("evaluations:read"))) -> Sequence[Mapping[str, object]]:
+    def trace_scores(
+        trace_id: str, tenant: TenantContext = Depends(require_scope("evaluations:read"))
+    ) -> Sequence[Mapping[str, object]]:
         tstore = _resolve_workspace_store(tenant)
+        _require_trace_in_workspace(TraceService(tstore), trace_id)
         return tstore.list_scores(trace_id=trace_id) if isinstance(tstore, SupportsScores) else []
 
     @app.get("/api/scores")
@@ -1385,10 +1667,14 @@ def create_app(
         tenant: TenantContext = Depends(require_scope("evaluations:read")),
     ) -> Sequence[Mapping[str, object]]:
         tstore = _resolve_workspace_store(tenant)
-        return tstore.list_scores(trace_id=trace_id, name=name, limit=limit) if isinstance(tstore, SupportsScores) else []
+        return (
+            tstore.list_scores(trace_id=trace_id, name=name, limit=limit) if isinstance(tstore, SupportsScores) else []
+        )
 
     @app.post("/api/scores")
-    def create_score(request: ScoreRequest, tenant: TenantContext = Depends(require_scope("evaluations:write"))) -> Mapping[str, object]:
+    def create_score(
+        request: ScoreRequest, tenant: TenantContext = Depends(require_scope("evaluations:write"))
+    ) -> Mapping[str, object]:
         tstore = _resolve_workspace_store(tenant)
         if not isinstance(tstore, SupportsScores):
             raise HTTPException(status_code=501, detail={"error": "scores_unsupported"})
@@ -1405,7 +1691,11 @@ def create_app(
         tenant: TenantContext = Depends(require_scope("traces:read")),
     ) -> Sequence[Mapping[str, object]]:
         tstore = _resolve_workspace_store(tenant)
-        return tstore.list_sessions(limit=limit, user_id=user_id, offset=offset) if isinstance(tstore, SupportsSessions) else []
+        return (
+            tstore.list_sessions(limit=limit, user_id=user_id, offset=offset)
+            if isinstance(tstore, SupportsSessions)
+            else []
+        )
 
     @app.get("/api/access")
     def access_records(
@@ -1421,7 +1711,15 @@ def create_app(
         """Hosts agents reached and data they read or wrote, newest first."""
         tstore = _access_store(tenant)
         since = (datetime.now(UTC) - timedelta(hours=hours)).isoformat() if hours else None
-        return tstore.list_access(limit=limit, kind=kind, target=target, trace_id=trace_id, agent=agent, since=since, exact=exact)
+        return tstore.list_access(
+            limit=limit,
+            kind=kind,
+            target=target,
+            trace_id=trace_id,
+            agent=agent,
+            since=since,
+            exact=exact,
+        )
 
     @app.get("/api/access/summary")
     def access_destinations(
@@ -1455,10 +1753,15 @@ def create_app(
         """Evaluate swarm-wide limits now (the server also does this on a schedule)."""
         tstore = _swarms_store(tenant)
         breaches = await asyncio.to_thread(tstore.check_swarm_limits, None, enforce)
-        return {"breaches": breaches, "halted": [item["swarm_id"] for item in breaches if item["halted"]]}
+        return {
+            "breaches": breaches,
+            "halted": [item["swarm_id"] for item in breaches if item["halted"]],
+        }
 
     @app.get("/api/swarms/{swarm_id}")
-    async def swarm_detail(swarm_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    async def swarm_detail(
+        swarm_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Mapping[str, object]:
         """A swarm's agents, spawn/message/handoff edges, roles, activity over time, and insights."""
         tstore = _swarms_store(tenant)
         item = await asyncio.to_thread(tstore.get_swarm, swarm_id)
@@ -1476,17 +1779,24 @@ def create_app(
 
     def not_found(kind: str, ref: str) -> HTTPException:
         label = kind.replace("_", " ")
-        return HTTPException(status_code=404, detail={"error": f"{kind}_not_found", "message": f"{label} not found: {ref}"})
+        return HTTPException(
+            status_code=404,
+            detail={"error": f"{kind}_not_found", "message": f"{label} not found: {ref}"},
+        )
 
     def invalid(exc: Exception) -> HTTPException:
         return HTTPException(status_code=422, detail={"error": "invalid_request", "message": str(exc).strip("'")})
 
     @app.get("/api/datasets")
-    def datasets(tenant: TenantContext = Depends(require_scope("evaluations:read"))) -> Sequence[Mapping[str, object]]:
+    def datasets(
+        tenant: TenantContext = Depends(require_scope("evaluations:read")),
+    ) -> Sequence[Mapping[str, object]]:
         return _datasets_store(tenant).list_datasets()
 
     @app.post("/api/datasets", status_code=201)
-    def create_dataset(request: DatasetRequest, tenant: TenantContext = Depends(require_scope("evaluations:write"))) -> Mapping[str, object]:
+    def create_dataset(
+        request: DatasetRequest, tenant: TenantContext = Depends(require_scope("evaluations:write"))
+    ) -> Mapping[str, object]:
         tstore = _datasets_store(tenant)
         metadata = _as_json_object(request.metadata) if request.metadata is not None else None
         try:
@@ -1508,7 +1818,9 @@ def create_app(
         return item
 
     @app.delete("/api/datasets/{dataset}")
-    def delete_dataset(dataset: str, tenant: TenantContext = Depends(require_scope("evaluations:write"))) -> Mapping[str, object]:
+    def delete_dataset(
+        dataset: str, tenant: TenantContext = Depends(require_scope("evaluations:write"))
+    ) -> Mapping[str, object]:
         if not _datasets_store(tenant).delete_dataset(dataset):
             raise not_found("dataset", dataset)
         return {"deleted": True}
@@ -1606,11 +1918,19 @@ def create_app(
         return {"deleted": True}
 
     @app.get("/api/alerts/kinds")
-    def alert_kinds(tenant: TenantContext = Depends(require_scope("alerts:read"))) -> Mapping[str, object]:
-        return {"kinds": ALERT_KINDS, "groups": KIND_GROUPS, "check_interval_seconds": scheduler_interval()}
+    def alert_kinds(
+        tenant: TenantContext = Depends(require_scope("alerts:read")),
+    ) -> Mapping[str, object]:
+        return {
+            "kinds": ALERT_KINDS,
+            "groups": KIND_GROUPS,
+            "check_interval_seconds": scheduler_interval(),
+        }
 
     @app.get("/api/alerts/rules")
-    def alert_rules(tenant: TenantContext = Depends(require_scope("alerts:read"))) -> Sequence[Mapping[str, object]]:
+    def alert_rules(
+        tenant: TenantContext = Depends(require_scope("alerts:read")),
+    ) -> Sequence[Mapping[str, object]]:
         return _alerts_store(tenant).list_alert_rules()
 
     @app.post("/api/alerts/rules", status_code=201)
@@ -1638,13 +1958,17 @@ def create_app(
         return item
 
     @app.delete("/api/alerts/rules/{rule}")
-    def delete_alert_rule(rule: str, tenant: TenantContext = Depends(require_scope("alerts:write"))) -> Mapping[str, object]:
+    def delete_alert_rule(
+        rule: str, tenant: TenantContext = Depends(require_scope("alerts:write"))
+    ) -> Mapping[str, object]:
         if not _alerts_store(tenant).delete_alert_rule(rule):
             raise not_found("alert_rule", rule)
         return {"deleted": True}
 
     @app.post("/api/alerts/rules/{rule}/test")
-    async def test_alert_rule(rule: str, tenant: TenantContext = Depends(require_scope("alerts:write"))) -> Mapping[str, object]:
+    async def test_alert_rule(
+        rule: str, tenant: TenantContext = Depends(require_scope("alerts:write"))
+    ) -> Mapping[str, object]:
         result = await asyncio.to_thread(_alerts_store(tenant).test_alert_rule, rule)
         if result is None:
             raise not_found("alert_rule", rule)
@@ -1668,10 +1992,15 @@ def create_app(
     # -- guardrails: policies, decisions, halts ------------------------------------------
 
     def invalid_policy(exc: PolicyError) -> HTTPException:
-        return HTTPException(status_code=422, detail={"error": "invalid_policy", "message": str(exc), "errors": exc.errors})
+        return HTTPException(
+            status_code=422,
+            detail={"error": "invalid_policy", "message": str(exc), "errors": exc.errors},
+        )
 
     @app.get("/api/guardrails/runtime")
-    def guardrails_runtime(tenant: TenantContext = Depends(require_scope("policies:read"))) -> Mapping[str, object]:
+    def guardrails_runtime(
+        tenant: TenantContext = Depends(require_scope("policies:read")),
+    ) -> Mapping[str, object]:
         """Enabled policies and active halts in this workspace, polled by SDKs to enforce guardrails."""
         return _policies_store(tenant).policy_runtime_config()
 
@@ -1693,7 +2022,9 @@ def create_app(
         }
 
     @app.get("/api/policies")
-    def policies(tenant: TenantContext = Depends(require_scope("policies:read"))) -> Sequence[Mapping[str, object]]:
+    def policies(
+        tenant: TenantContext = Depends(require_scope("policies:read")),
+    ) -> Sequence[Mapping[str, object]]:
         return _policies_store(tenant).list_policies()
 
     @app.post("/api/policies", status_code=201)
@@ -1725,7 +2056,10 @@ def create_app(
             raw_hours = payload.get("hours")
             hours = _coerce_float(raw_hours) if raw_hours else None
         except (TypeError, ValueError) as exc:
-            raise HTTPException(status_code=422, detail={"error": "invalid_request", "message": "limit and hours must be numbers"}) from exc
+            raise HTTPException(
+                status_code=422,
+                detail={"error": "invalid_request", "message": "limit and hours must be numbers"},
+            ) from exc
         ref = payload.get("policy")
         try:
             if isinstance(ref, str):
@@ -1750,7 +2084,9 @@ def create_app(
         return await asyncio.to_thread(tstore.simulate_policy, drafts, limit, since)
 
     @app.get("/api/policies/{policy}")
-    def get_policy(policy: str, tenant: TenantContext = Depends(require_scope("policies:read"))) -> Mapping[str, object]:
+    def get_policy(
+        policy: str, tenant: TenantContext = Depends(require_scope("policies:read"))
+    ) -> Mapping[str, object]:
         item = _policies_store(tenant).get_policy(policy)
         if item is None:
             raise not_found("policy", policy)
@@ -1771,7 +2107,9 @@ def create_app(
         return item
 
     @app.delete("/api/policies/{policy}")
-    def delete_policy(policy: str, tenant: TenantContext = Depends(require_scope("policies:write"))) -> Mapping[str, object]:
+    def delete_policy(
+        policy: str, tenant: TenantContext = Depends(require_scope("policies:write"))
+    ) -> Mapping[str, object]:
         if not _policies_store(tenant).delete_policy(policy):
             raise not_found("policy", policy)
         return {"deleted": True}
@@ -1811,7 +2149,9 @@ def create_app(
         return halt
 
     @app.post("/api/halts/{halt_id}/release")
-    def release_halt(halt_id: str, tenant: TenantContext = Depends(require_scope("policies:write"))) -> Mapping[str, object]:
+    def release_halt(
+        halt_id: str, tenant: TenantContext = Depends(require_scope("policies:write"))
+    ) -> Mapping[str, object]:
         tstore = _policies_store(tenant)
         operator = tenant.actor_label if (tenant.github_login or tenant.user_id or tenant.api_key_id) else "dashboard"
         halt = tstore.release_halt(halt_id, operator)
@@ -1831,7 +2171,9 @@ def create_app(
         if not isinstance(tool_name, str) or not tool_name:
             raise HTTPException(status_code=422, detail={"error": "invalid_request", "message": "tool is required"})
         arguments = payload.get("arguments")
-        args_obj: JsonObject = _as_json_object(arguments) if isinstance(arguments, Mapping) else {"input": safe_json(arguments)}
+        args_obj: JsonObject = (
+            _as_json_object(arguments) if isinstance(arguments, Mapping) else {"input": safe_json(arguments)}
+        )
         approval_id = tstore.create_approval(
             payload.get("trace_id") if isinstance(payload.get("trace_id"), str) else None,
             str(payload.get("agent") or tool_name),
@@ -1841,7 +2183,9 @@ def create_app(
         return tstore.get_approval(approval_id) or {"approval_id": approval_id}
 
     @app.get("/api/approvals/{approval_id}")
-    def get_approval(approval_id: str, tenant: TenantContext = Depends(require_scope("policies:read"))) -> Mapping[str, object]:
+    def get_approval(
+        approval_id: str, tenant: TenantContext = Depends(require_scope("policies:read"))
+    ) -> Mapping[str, object]:
         approval = _approvals_store(tenant).get_approval(approval_id)
         if approval is None:
             raise not_found("approval", approval_id)
@@ -1856,7 +2200,12 @@ def create_app(
         if model is None:
             return {"rules": list_pricing_rules()}
         rule = pricing_for(provider, model)
-        return {"provider": provider, "model": model, "found": rule is not None, "rule": rule.to_json() if rule else None}
+        return {
+            "provider": provider,
+            "model": model,
+            "found": rule is not None,
+            "rule": rule.to_json() if rule else None,
+        }
 
     @app.get("/api/traces/{trace_id}/export")
     def export_trace(
@@ -1870,7 +2219,9 @@ def create_app(
         return t_trace.export_trace(trace_id)
 
     @app.get("/api/traces/{trace_id}/export/otel-json")
-    def export_trace_otel_json(trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def export_trace_otel_json(
+        trace_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.export_trace_otel_json(trace_id)
 
@@ -1886,17 +2237,23 @@ def create_app(
         return t_trace.import_trace(_as_json_object(trace_payload))
 
     @app.get("/api/workflows/active")
-    def active_workflows(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def active_workflows(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         tstore, _, _, _ = _scoped(tenant)
         return [trace.to_json() for trace in tstore.list_traces(100) if trace.status == "running"]
 
     @app.get("/api/workflows")
-    def workflows(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def workflows(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.workflows()
 
     @app.get("/api/workflows/{workflow_id}")
-    def workflow(workflow_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def workflow(
+        workflow_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
         item = t_trace.workflow(workflow_id)
         if item is None:
@@ -1904,17 +2261,27 @@ def create_app(
         return item
 
     @app.get("/api/workflows/{workflow_id}/runs")
-    def workflow_runs(workflow_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def workflow_runs(
+        workflow_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
+        if t_trace.workflow(workflow_id) is None:
+            raise HTTPException(status_code=404, detail={"error": "workflow_not_found"})
         return t_trace.workflow_runs(workflow_id)
 
     @app.get("/api/workflows/{workflow_id}/graph")
-    def workflow_graph(workflow_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def workflow_graph(
+        workflow_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
+        if t_trace.workflow(workflow_id) is None:
+            raise HTTPException(status_code=404, detail={"error": "workflow_not_found"})
         return t_trace.workflow_graph(workflow_id)
 
     @app.get("/api/agents/status")
-    def agent_status(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def agent_status(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Mapping[str, object]:
         tstore, _, _, _ = _scoped(tenant)
         status: dict[str, JsonObject] = {}
         for event in tstore.list_all_events():
@@ -1931,7 +2298,9 @@ def create_app(
         return {"agents": list(status.values())}
 
     @app.get("/api/agents")
-    def agents(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def agents(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.agents()
 
@@ -1944,27 +2313,41 @@ def create_app(
         return item
 
     @app.get("/api/agents/{agent_id}/runs")
-    def agent_runs(agent_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def agent_runs(
+        agent_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
+        if t_trace.agent(agent_id) is None:
+            raise HTTPException(status_code=404, detail={"error": "agent_not_found"})
         return t_trace.agent_runs(agent_id)
 
     @app.get("/api/agents/{agent_id}/messages")
-    def agent_messages(agent_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def agent_messages(
+        agent_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
+        if t_trace.agent(agent_id) is None:
+            raise HTTPException(status_code=404, detail={"error": "agent_not_found"})
         return t_trace.agent_messages(agent_id)
 
     @app.get("/api/models")
-    def models(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def models(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.models()
 
     @app.get("/api/providers")
-    def providers(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def providers(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.provider_health()
 
     @app.get("/api/providers/health")
-    def providers_health(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def providers_health(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.provider_health()
 
@@ -1992,37 +2375,51 @@ def create_app(
         )
 
     @app.get("/api/costs/summary")
-    def costs_summary(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def costs_summary(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.cost_summary()
 
     @app.get("/api/costs/by-workflow")
-    def costs_by_workflow(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def costs_by_workflow(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.cost_by_dimension("workflow")
 
     @app.get("/api/costs/by-agent")
-    def costs_by_agent(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def costs_by_agent(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.cost_by_dimension("agent")
 
     @app.get("/api/costs/by-model")
-    def costs_by_model(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def costs_by_model(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.cost_by_dimension("model")
 
     @app.get("/api/costs/by-provider")
-    def costs_by_provider(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def costs_by_provider(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.cost_by_dimension("provider")
 
     @app.get("/api/costs/by-failed-run")
-    def costs_by_failed_run(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def costs_by_failed_run(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.cost_by_failed_run()
 
     @app.get("/api/costs/forecast")
-    def costs_forecast(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def costs_forecast(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
         summary = t_trace.cost_summary()
         return {
@@ -2032,7 +2429,9 @@ def create_app(
         }
 
     @app.get("/api/tools")
-    def tools(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def tools(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         calls = t_trace.tool_calls(limit=1000)
         seen: dict[str, tuple[int, int, JsonValue]] = {}
@@ -2072,7 +2471,9 @@ def create_app(
         )
 
     @app.get("/api/tool-calls/{tool_call_id}")
-    def tool_call(tool_call_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def tool_call(
+        tool_call_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
         item = t_trace.tool_call(tool_call_id)
         if item is None:
@@ -2141,7 +2542,9 @@ def create_app(
         )
 
     @app.get("/api/rag/retrievals/{retrieval_id}")
-    def rag_retrieval(retrieval_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def rag_retrieval(
+        retrieval_id: str, tenant: TenantContext = Depends(require_scope("traces:read"))
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
         item = t_trace.rag_retrieval(retrieval_id)
         if item is None:
@@ -2149,7 +2552,9 @@ def create_app(
         return item
 
     @app.get("/api/prompts")
-    def prompts(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def prompts(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.prompts()
 
@@ -2202,6 +2607,9 @@ def create_app(
         tenant: TenantContext = Depends(require_scope("policies:write")),
     ) -> Mapping[str, object]:
         _, _, _, t_approval = _scoped(tenant)
+        tstore = _approvals_store(tenant)
+        if tstore.get_approval(approval_id) is None:
+            raise not_found("approval", approval_id)
         return t_approval.resolve(approval_id, request.approved, request.reason)
 
     @app.post("/api/approvals/{approval_id}/approve")
@@ -2211,6 +2619,9 @@ def create_app(
         tenant: TenantContext = Depends(require_scope("policies:write")),
     ) -> Mapping[str, object]:
         _, _, _, t_approval = _scoped(tenant)
+        tstore = _approvals_store(tenant)
+        if tstore.get_approval(approval_id) is None:
+            raise not_found("approval", approval_id)
         return t_approval.resolve(approval_id, True, reason)
 
     @app.post("/api/approvals/{approval_id}/reject")
@@ -2220,10 +2631,15 @@ def create_app(
         tenant: TenantContext = Depends(require_scope("policies:write")),
     ) -> Mapping[str, object]:
         _, _, _, t_approval = _scoped(tenant)
+        tstore = _approvals_store(tenant)
+        if tstore.get_approval(approval_id) is None:
+            raise not_found("approval", approval_id)
         return t_approval.resolve(approval_id, False, reason)
 
     @app.get("/api/costs")
-    def costs(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Mapping[str, object]:
+    def costs(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.costs()
 
@@ -2249,6 +2665,7 @@ def create_app(
         _, t_trace, _, _ = _scoped(tenant)
         mode = str((payload or {}).get("mode", "deterministic"))
         _validate_replay_mode(mode, bool((payload or {}).get("allow_side_effects", False)), cloud_mode=is_cloud_mode())
+        _require_trace_in_workspace(t_trace, trace_id)
         return t_trace.create_replay(trace_id, None, mode)
 
     @app.post("/api/replay/{trace_id}/from-span/{span_id}")
@@ -2261,10 +2678,13 @@ def create_app(
         _, t_trace, _, _ = _scoped(tenant)
         mode = str((payload or {}).get("mode", "deterministic-from-span"))
         _validate_replay_mode(mode, bool((payload or {}).get("allow_side_effects", False)), cloud_mode=is_cloud_mode())
+        _require_trace_in_workspace(t_trace, trace_id)
         return t_trace.create_replay(trace_id, span_id, mode)
 
     @app.get("/api/replay/{replay_id}")
-    def replay_result(replay_id: str, tenant: TenantContext = Depends(require_scope("replay:read"))) -> Mapping[str, object]:
+    def replay_result(
+        replay_id: str, tenant: TenantContext = Depends(require_scope("replay:read"))
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
         item = t_trace.replay_run(replay_id)
         if item is None:
@@ -2272,12 +2692,16 @@ def create_app(
         return item
 
     @app.get("/api/evaluations")
-    def evaluations(tenant: TenantContext = Depends(require_scope("evaluations:read"))) -> Sequence[Mapping[str, object]]:
+    def evaluations(
+        tenant: TenantContext = Depends(require_scope("evaluations:read")),
+    ) -> Sequence[Mapping[str, object]]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.evaluations()
 
     @app.get("/api/evaluations/summary")
-    def evaluations_summary(tenant: TenantContext = Depends(require_scope("evaluations:read"))) -> Mapping[str, object]:
+    def evaluations_summary(
+        tenant: TenantContext = Depends(require_scope("evaluations:read")),
+    ) -> Mapping[str, object]:
         _, t_trace, _, _ = _scoped(tenant)
         return t_trace.evaluation_summary()
 
@@ -2308,7 +2732,9 @@ def create_app(
         )
 
     @app.get("/api/jobs")
-    def jobs(tenant: TenantContext = Depends(require_scope("traces:read"))) -> Sequence[Mapping[str, object]]:
+    def jobs(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> Sequence[Mapping[str, object]]:
         return job_service.list()
 
     @app.post("/api/jobs/compact")
@@ -2320,18 +2746,34 @@ def create_app(
 
         def run_compact() -> None:
             job_service.mark(job_id, "running")
-            job_service.mark(job_id, "succeeded", {"message": "SQLite handles local compaction through VACUUM in user scripts."})
+            job_service.mark(
+                job_id,
+                "succeeded",
+                {"message": "SQLite handles local compaction through VACUUM in user scripts."},
+            )
 
         background_tasks.add_task(run_compact)
         return {"job_id": job_id, "status": "queued"}
 
     @app.get("/api/events/stream")
-    async def stream_events(tenant: TenantContext = Depends(require_scope("traces:read"))) -> StreamingResponse:
-        sse_cap = max(env_int("FAULTLINE_MAX_SSE_CONNECTIONS", "AGENTMESH_MAX_SSE_CONNECTIONS", settings.max_sse_connections), 1)
+    async def stream_events(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> StreamingResponse:
+        sse_cap = max(
+            env_int(
+                "FAULTLINE_MAX_SSE_CONNECTIONS",
+                "AGENTMESH_MAX_SSE_CONNECTIONS",
+                settings.max_sse_connections,
+            ),
+            1,
+        )
         if app.state.active_sse >= sse_cap:
             raise HTTPException(
                 status_code=503,
-                detail={"error": "too_many_connections", "message": "Too many active event stream connections"},
+                detail={
+                    "error": "too_many_connections",
+                    "message": "Too many active event stream connections",
+                },
             )
         stream_store = _resolve_workspace_store(tenant)
         app.state.active_sse += 1
@@ -2363,7 +2805,9 @@ def create_app(
             raise
 
     @app.get("/api/events/live")
-    async def live_events(tenant: TenantContext = Depends(require_scope("traces:read"))) -> StreamingResponse:
+    async def live_events(
+        tenant: TenantContext = Depends(require_scope("traces:read")),
+    ) -> StreamingResponse:
         return await stream_events(tenant=tenant)
 
     @app.websocket("/ws/events")
@@ -2393,7 +2837,14 @@ def create_app(
                 if origin not in allowed_origins:
                     await websocket.close(code=1008)
                     return
-        ws_cap = max(env_int("FAULTLINE_MAX_WS_CONNECTIONS", "AGENTMESH_MAX_WS_CONNECTIONS", settings.max_ws_connections), 1)
+        ws_cap = max(
+            env_int(
+                "FAULTLINE_MAX_WS_CONNECTIONS",
+                "AGENTMESH_MAX_WS_CONNECTIONS",
+                settings.max_ws_connections,
+            ),
+            1,
+        )
         if app.state.active_ws >= ws_cap:
             await websocket.close(code=1013)
             return
@@ -2461,7 +2912,7 @@ def _filter_records(
         filtered = [record for record in filtered if _record_time(record) >= started_after]
     if started_before:
         filtered = [record for record in filtered if _record_time(record) <= started_before]
-    return filtered[offset: offset + limit]
+    return filtered[offset : offset + limit]
 
 
 def _record_time(record: Mapping[str, object]) -> str:
@@ -2481,7 +2932,9 @@ def _validate_replay_mode(mode: str, allow_side_effects: bool, *, cloud_mode: bo
             status_code=403,
             detail={
                 "error": "live_replay_disabled_in_cloud",
-                "message": "Server-side live execution replay is disabled in cloud mode; use deterministic recorded playback.",
+                "message": (
+                    "Server-side live execution replay is disabled in cloud mode; use deterministic recorded playback."
+                ),
             },
         )
     if mode == "live" and not allow_side_effects:
@@ -2491,6 +2944,9 @@ def _validate_replay_mode(mode: str, allow_side_effects: bool, *, cloud_mode: bo
             status_code=422,
             detail={
                 "error": "live_replay_requires_explicit_side_effects",
-                "message": "Live replay is non-deterministic and may call external providers. Set allow_side_effects=true to proceed.",
+                "message": (
+                    "Live replay is non-deterministic and may call external providers. Set allow_side_effects=true to "
+                    "proceed."
+                ),
             },
         )

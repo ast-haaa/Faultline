@@ -35,7 +35,9 @@ def trace_insights(store: ServiceStore, trace_id: str) -> JsonObject:
     if trace is None:
         return {"trace_id": trace_id, "found": False, "findings": []}
     spans: list[JsonObject] = store.list_spans(trace_id) if isinstance(store, SupportsObservableTraces) else []
-    model_calls: list[JsonObject] = store.list_model_calls(trace_id, 5000) if isinstance(store, SupportsModelCalls) else []
+    model_calls: list[JsonObject] = (
+        store.list_model_calls(trace_id, 5000) if isinstance(store, SupportsModelCalls) else []
+    )
     tool_calls: list[JsonObject] = store.list_tool_calls(trace_id, 5000) if isinstance(store, SupportsToolCalls) else []
     model_calls = sorted(model_calls, key=lambda call: str(call.get("started_at") or ""))
 
@@ -71,7 +73,9 @@ def trace_insights(store: ServiceStore, trace_id: str) -> JsonObject:
                 {
                     "kind": "cost_hotspot",
                     "severity": "info",
-                    "message": f"One model call ({costliest[0].get('model')}) accounts for {share:.0%} of this trace's cost.",
+                    "message": (
+                        f"One model call ({costliest[0].get('model')}) accounts for {share:.0%} of this trace's cost."
+                    ),
                     "span_id": costliest[0].get("span_id"),
                 }
             )
@@ -171,7 +175,9 @@ def _tool_loops(tool_calls: list[JsonObject]) -> list[JsonObject]:
     findings: list[JsonObject] = []
     # Calls with unknown arguments (content capture disabled) cannot be judged identical.
     identical = Counter(
-        (str(call.get("tool_name")), dumps_json(call.get("input"))) for call in tool_calls if call.get("input") is not None
+        (str(call.get("tool_name")), dumps_json(call.get("input")))
+        for call in tool_calls
+        if call.get("input") is not None
     )
     for (tool_name, _arguments), count in identical.most_common():
         if count < LOOP_THRESHOLD:
@@ -180,7 +186,9 @@ def _tool_loops(tool_calls: list[JsonObject]) -> list[JsonObject]:
             {
                 "kind": "tool_loop",
                 "severity": "warning",
-                "message": f"Tool '{tool_name}' was called {count} times with identical arguments; the agent may be looping.",
+                "message": (
+                    f"Tool '{tool_name}' was called {count} times with identical arguments; the agent may be looping."
+                ),
                 "tool_name": tool_name,
                 "count": count,
             }
@@ -201,7 +209,10 @@ def _repeated_prompts(model_calls: list[JsonObject]) -> list[JsonObject]:
         {
             "kind": "repeated_llm_call",
             "severity": "warning",
-            "message": f"An identical prompt was sent {max(repeated)} times. Consider caching the result or checking for a retry/loop bug.",
+            "message": (
+                f"An identical prompt was sent {max(repeated)} times. Consider caching the result or checking for a "
+                "retry/loop bug."
+            ),
             "count": max(repeated),
         }
     ]
@@ -219,7 +230,8 @@ def _context_growth(model_calls: list[JsonObject]) -> list[JsonObject]:
             "kind": "context_growth",
             "severity": "warning",
             "message": (
-                f"Input context grew {factor:.1f}x across {len(sizes)} model calls ({sizes[0]:,} -> {sizes[-1]:,} tokens). "
+                f"Input context grew {factor:.1f}x across {len(sizes)} model calls ({sizes[0]:,} -> {sizes[-1]:,} "
+                "tokens). "
                 "Consider summarizing history, trimming tool results, or context compaction."
             ),
             "first_prompt_tokens": sizes[0],
@@ -244,7 +256,10 @@ def _cache_usage(model_calls: list[JsonObject]) -> list[JsonObject]:
             {
                 "kind": "no_cache_hits",
                 "severity": "info",
-                "message": f"{int(prompt_tokens):,} input tokens across {len(cacheable)} calls with zero prompt-cache reads. Stable system prompts and tool definitions are good caching candidates.",
+                "message": (
+                    f"{int(prompt_tokens):,} input tokens across {len(cacheable)} calls with zero prompt-cache reads. "
+                    "Stable system prompts and tool definitions are good caching candidates."
+                ),
             }
         ]
     return [
@@ -273,7 +288,10 @@ def _pricing_gaps(model_calls: list[JsonObject]) -> list[JsonObject]:
         {
             "kind": "unpriced_models",
             "severity": "info",
-            "message": f"No pricing for {', '.join(unknown[:5])}; costs are under-reported. Run `faultline pricing sync` or set FAULTLINE_PRICING_JSON.",
+            "message": (
+                f"No pricing for {', '.join(unknown[:5])}; costs are under-reported. Run `faultline pricing sync` or "
+                "set FAULTLINE_PRICING_JSON."
+            ),
             "models": unknown_json,
         }
     ]

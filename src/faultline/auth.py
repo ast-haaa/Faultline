@@ -5,9 +5,18 @@ import hashlib
 import hmac
 import re
 import secrets
+import sys
 from datetime import datetime, timedelta
-from typing import Any, TypedDict
+from typing import Any
 from urllib.parse import urlencode
+
+if sys.version_info >= (3, 12):
+    from typing import TypedDict
+else:
+    try:
+        from typing_extensions import TypedDict
+    except ImportError:  # pragma: no cover - FastAPI/Pydantic pull typing-extensions
+        from typing import TypedDict
 
 import httpx
 
@@ -81,7 +90,7 @@ class OAuthExchangeError(RuntimeError):
 
 def hash_secret_token(raw_token: str, secret: str, *, domain: str = "session") -> str:
     """Compute keyed HMAC-SHA256 hex digest for session tokens and OAuth states."""
-    payload = f"faultline:{domain}:v1:{raw_token}".encode("utf-8")
+    payload = f"faultline:{domain}:v1:{raw_token}".encode()
     return hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
 
 
@@ -103,7 +112,7 @@ def seal_ephemeral_secret(plaintext: str, secret: str) -> str:
         block = hmac.new(enc_key, nonce + counter.to_bytes(4, "big"), hashlib.sha256).digest()
         stream.extend(block)
         counter += 1
-    ciphertext = bytes(a ^ b for a, b in zip(raw, stream[: len(raw)]))
+    ciphertext = bytes(a ^ b for a, b in zip(raw, stream[: len(raw)], strict=False))
     tag = hmac.new(mac_key, nonce + ciphertext, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(nonce + tag + ciphertext).decode("ascii")
 
@@ -128,7 +137,7 @@ def unseal_ephemeral_secret(sealed: str, secret: str) -> str | None:
         block = hmac.new(enc_key, nonce + counter.to_bytes(4, "big"), hashlib.sha256).digest()
         stream.extend(block)
         counter += 1
-    plaintext = bytes(a ^ b for a, b in zip(ciphertext, stream[: len(ciphertext)]))
+    plaintext = bytes(a ^ b for a, b in zip(ciphertext, stream[: len(ciphertext)], strict=False))
     try:
         return plaintext.decode("utf-8")
     except UnicodeDecodeError:
@@ -300,7 +309,9 @@ def exchange_github_code(
         token_data = token_resp.json()
         access_token = str(token_data.get("access_token") or "").strip()
         if not access_token:
-            raise OAuthExchangeError(str(token_data.get("error_description") or "GitHub did not return an access token."))
+            raise OAuthExchangeError(
+                str(token_data.get("error_description") or "GitHub did not return an access token.")
+            )
 
         api_headers = {
             "Authorization": f"Bearer {access_token}",
@@ -426,6 +437,11 @@ def provision_github_user_and_workspace(
             """,
             (workspace_id, user_id, now_iso),
         )
+        set_workspace_context = getattr(conn, "set_workspace_context", None)
+        if callable(set_workspace_context):
+            # Restricted PostgreSQL runtime roles must scope the newly created
+            # workspace before inserting its RLS-protected budget_settings row.
+            set_workspace_context(workspace_id)
         conn.execute(
             """
             insert into budget_settings (
@@ -632,7 +648,8 @@ def switch_session_workspace(
     if membership is None:
         return None
     conn.execute(
-        "update auth_sessions set workspace_id = ?, last_seen_at = ? where session_id = ? and user_id = ? and revoked_at is null",
+        "update auth_sessions set workspace_id = ?, last_seen_at = ? where session_id = ? and user_id = ? and "
+        "revoked_at is null",
         (target_workspace_id, utc_now(), session_id, user_id),
     )
     return {

@@ -78,7 +78,11 @@ def _anthropic_transport():
             return httpx2.Response(200, text=_sse(ANTHROPIC_STREAM), headers={"content-type": "text/event-stream"})
         if body.get("model") == "claude-broken":
             return httpx2.Response(
-                529, json={"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}
+                529,
+                json={
+                    "type": "error",
+                    "error": {"type": "overloaded_error", "message": "Overloaded"},
+                },
             )
         return httpx2.Response(200, json=ANTHROPIC_MESSAGE)
 
@@ -89,7 +93,9 @@ def test_anthropic_create_stream_and_helper_are_traced(memory):
     anthropic = pytest.importorskip("anthropic")
     faultline.instrument_anthropic()
     client = anthropic.Anthropic(
-        api_key="test", max_retries=0, http_client=httpx2.Client(transport=httpx2.MockTransport(_anthropic_transport()))
+        api_key="test",
+        max_retries=0,
+        http_client=httpx2.Client(transport=httpx2.MockTransport(_anthropic_transport())),
     )
 
     with faultline.trace("anthropic-app"):
@@ -102,7 +108,10 @@ def test_anthropic_create_stream_and_helper_are_traced(memory):
         streamed = "".join(
             event.delta.text
             for event in client.messages.create(
-                model="claude-sonnet-5", max_tokens=100, messages=[{"role": "user", "content": "hi"}], stream=True
+                model="claude-sonnet-5",
+                max_tokens=100,
+                messages=[{"role": "user", "content": "hi"}],
+                stream=True,
             )
             if event.type == "content_block_delta"
         )
@@ -156,7 +165,10 @@ def test_anthropic_async_client_instance_instrumentation(memory):
             model="claude-sonnet-5", max_tokens=10, messages=[{"role": "user", "content": "hi"}]
         )
         stream = await client.messages.create(
-            model="claude-sonnet-5", max_tokens=10, messages=[{"role": "user", "content": "hi"}], stream=True
+            model="claude-sonnet-5",
+            max_tokens=10,
+            messages=[{"role": "user", "content": "hi"}],
+            stream=True,
         )
         async for _event in stream:
             pass
@@ -187,9 +199,17 @@ CHAT_COMPLETION = {
 
 
 def _chat_chunks():
-    base = {"id": "chatcmpl-2", "object": "chat.completion.chunk", "created": 1, "model": "gpt-4o-mini"}
+    base = {
+        "id": "chatcmpl-2",
+        "object": "chat.completion.chunk",
+        "created": 1,
+        "model": "gpt-4o-mini",
+    }
     chunks = [
-        {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Hi"}, "finish_reason": None}]},
+        {
+            **base,
+            "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Hi"}, "finish_reason": None}],
+        },
         {
             **base,
             "choices": [
@@ -219,7 +239,11 @@ def _chat_chunks():
                 }
             ],
         },
-        {**base, "choices": [], "usage": {"prompt_tokens": 40, "completion_tokens": 8, "total_tokens": 48}},
+        {
+            **base,
+            "choices": [],
+            "usage": {"prompt_tokens": 40, "completion_tokens": 8, "total_tokens": 48},
+        },
     ]
     return "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n"
 

@@ -5,7 +5,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from faultline.errors import FaultlineError, ErrorKind, PermissionDenied
+from faultline.errors import ErrorKind, FaultlineError, PermissionDenied
 from faultline.types import JsonObject
 
 
@@ -40,7 +40,9 @@ async def run_sandboxed_command(command: list[str], policy: SandboxPolicy) -> Js
     except TimeoutError as exc:
         process.kill()
         await process.wait()
-        raise FaultlineError("Sandbox command timed out", ErrorKind.TIMEOUT, {"command": command}, retryable=True) from exc
+        raise FaultlineError(
+            "Sandbox command timed out", ErrorKind.TIMEOUT, {"command": command}, retryable=True
+        ) from exc
     return {
         "command": command,
         "returncode": process.returncode,
@@ -51,5 +53,8 @@ async def run_sandboxed_command(command: list[str], policy: SandboxPolicy) -> Js
 
 def _looks_secret(key: str) -> bool:
     lowered = key.lower()
-    return lowered in {"token", "password", "secret", "authorization"} or lowered.endswith("_key") or lowered.endswith("_secret")
-
+    return (
+        lowered in {"token", "password", "secret", "authorization"}
+        or lowered.endswith("_key")
+        or lowered.endswith("_secret")
+    )

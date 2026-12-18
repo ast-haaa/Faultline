@@ -36,7 +36,11 @@ def test_mcp_handshake_and_tool_listing(seeded_store):
     init = _rpc(
         server,
         "initialize",
-        {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}},
+        {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
     )
     assert init["result"]["protocolVersion"] == "2025-06-18"
     assert init["result"]["serverInfo"]["name"] == "faultline"
@@ -94,7 +98,12 @@ def test_mcp_tools_answer_debugging_questions(seeded_store):
     result, _ = _tool(
         server,
         "add_score",
-        {"trace_id": TRACE_ID, "name": "reviewer_verdict", "value": "tool timeout", "comment": "retry search"},
+        {
+            "trace_id": TRACE_ID,
+            "name": "reviewer_verdict",
+            "value": "tool timeout",
+            "comment": "retry search",
+        },
     )
     assert result["isError"] is False
     assert seeded_store.list_scores(trace_id=TRACE_ID, name="reviewer_verdict")[0]["label"] == "tool timeout"
@@ -107,8 +116,19 @@ def test_mcp_tools_answer_debugging_questions(seeded_store):
     seeded_store.add_dataset_items("qa", [item])
     for experiment_id, output, score in (("exp_a", "12%", 1.0), ("exp_b", "no idea", 0.0)):
         seeded_store.save_experiment(
-            {"experiment_id": experiment_id, "name": experiment_id, "dataset": "qa", "status": "completed",
-             "results": [{**item, "output": output, "scores": [{"name": "exact_match", "score": score, "passed": bool(score)}]}]}
+            {
+                "experiment_id": experiment_id,
+                "name": experiment_id,
+                "dataset": "qa",
+                "status": "completed",
+                "results": [
+                    {
+                        **item,
+                        "output": output,
+                        "scores": [{"name": "exact_match", "score": score, "passed": bool(score)}],
+                    }
+                ],
+            }
         )
     _, experiments = _tool(server, "list_experiments", {"dataset": "qa"})
     assert [row["name"] for row in experiments] and experiments[0]["summary"]["items"] == 1
@@ -124,9 +144,19 @@ def test_mcp_tools_answer_debugging_questions(seeded_store):
 def test_mcp_stdio_transport(seeded_store):
     server = FaultlineMCPServer(seeded_store)
     requests = [
-        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-11-25"},
+        },
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
-        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list_traces", "arguments": {}}},
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "list_traces", "arguments": {}},
+        },
     ]
     stdin = io.BytesIO(("\n".join(json.dumps(item) for item in requests) + "\nnot-json\n").encode())
     stdout = io.BytesIO()
@@ -144,7 +174,12 @@ def test_pricing_normalization_and_cache_math():
     assert pricing.normalize_model_name("claude-opus-4.5") == "claude-opus-4-5"
 
     opus = pricing.estimate_model_cost(
-        "anthropic", "claude-opus-5", 1_000_000, 1_000_000, cached_tokens=400_000, cache_write_tokens=100_000
+        "anthropic",
+        "claude-opus-5",
+        1_000_000,
+        1_000_000,
+        cached_tokens=400_000,
+        cache_write_tokens=100_000,
     )
     assert opus.cost_usd == pytest.approx(500_000 * 5 / 1e6 + 400_000 * 0.5 / 1e6 + 100_000 * 6.25 / 1e6 + 25.0)
     fable = pricing.estimate_model_cost("anthropic", "claude-fable-5-1", 1_000_000, 0, cached_tokens=1_000_000)
@@ -160,7 +195,15 @@ def test_pricing_overrides_and_litellm_sync_format(tmp_path, monkeypatch):
     monkeypatch.setenv(
         "AGENTMESH_PRICING_JSON",
         json.dumps(
-            [{"provider": "openai", "model": "gpt-4o", "input_per_mtok": 1, "output_per_mtok": 1, "status": "exact"}]
+            [
+                {
+                    "provider": "openai",
+                    "model": "gpt-4o",
+                    "input_per_mtok": 1,
+                    "output_per_mtok": 1,
+                    "status": "exact",
+                }
+            ]
         ),
     )
     assert pricing.estimate_model_cost("openai", "gpt-4o", 1_000_000, 1_000_000).cost_usd == pytest.approx(2.0)
@@ -168,7 +211,14 @@ def test_pricing_overrides_and_litellm_sync_format(tmp_path, monkeypatch):
     monkeypatch.setenv(
         "AGENTMESH_PRICING_JSON",
         json.dumps(
-            [{"provider": "mistral", "model": "mistral-large*", "prompt_per_1k": 0.002, "completion_per_1k": 0.006}]
+            [
+                {
+                    "provider": "mistral",
+                    "model": "mistral-large*",
+                    "prompt_per_1k": 0.002,
+                    "completion_per_1k": 0.006,
+                }
+            ]
         ),
     )
     assert pricing.estimate_model_cost("mistral", "mistral-large-2411", 1000, 1000).cost_usd == pytest.approx(0.008)

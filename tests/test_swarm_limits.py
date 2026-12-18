@@ -37,18 +37,41 @@ def seed_fleet(store, agents=6, now=None, service="crawler-fleet"):
         return str(int((moment - timedelta(seconds=30 - offset)).timestamp() * 1_000_000_000))
 
     spans = [
-        {**otel_span(trace_id, "c0" * 8, "web crawl"), "startTimeUnixNano": at(0), "endTimeUnixNano": None},
-        {**agent(trace_id, "c1" * 8, "coordinator", parent="c0" * 8), "startTimeUnixNano": at(0), "endTimeUnixNano": None},
+        {
+            **otel_span(trace_id, "c0" * 8, "web crawl"),
+            "startTimeUnixNano": at(0),
+            "endTimeUnixNano": None,
+        },
+        {
+            **agent(trace_id, "c1" * 8, "coordinator", parent="c0" * 8),
+            "startTimeUnixNano": at(0),
+            "endTimeUnixNano": None,
+        },
     ]
     for index in range(agents):
         span_id = f"{index + 16:02x}aa" * 4
-        crawler = {**agent(trace_id, span_id, "crawler", parent="c1" * 8), "startTimeUnixNano": at(1 + index)}
+        crawler = {
+            **agent(trace_id, span_id, "crawler", parent="c1" * 8),
+            "startTimeUnixNano": at(1 + index),
+        }
         crawler["endTimeUnixNano"] = None if index >= agents - 2 else at(2 + index)
         if index >= agents - 2:
             crawler["status"] = {"code": 0}
         spans.append(crawler)
-        spans.append({**llm(trace_id, f"{index + 16:02x}bb" * 4, span_id, 0.25), "startTimeUnixNano": at(1 + index), "endTimeUnixNano": at(2 + index)})
-        spans.append({**tool(trace_id, f"{index + 16:02x}cc" * 4, span_id), "startTimeUnixNano": at(1 + index), "endTimeUnixNano": at(2 + index)})
+        spans.append(
+            {
+                **llm(trace_id, f"{index + 16:02x}bb" * 4, span_id, 0.25),
+                "startTimeUnixNano": at(1 + index),
+                "endTimeUnixNano": at(2 + index),
+            }
+        )
+        spans.append(
+            {
+                **tool(trace_id, f"{index + 16:02x}cc" * 4, span_id),
+                "startTimeUnixNano": at(1 + index),
+                "endTimeUnixNano": at(2 + index),
+            }
+        )
     for span in spans:
         if span.get("endTimeUnixNano") is None:
             span.pop("endTimeUnixNano")
@@ -80,26 +103,36 @@ def test_breaches_are_reported_halt_once_and_stop_agents(db_url):
     assert sum(item["halted"] for item in reported) == 1  # one halt for the swarm, not one per limit
 
     halts = store.list_halts()
-    assert [(halt["scope"], halt["value"], halt["created_by"]) for halt in halts] == [("swarm", SWARM_ID, "policy:swarm-safety")]
+    assert [(halt["scope"], halt["value"], halt["created_by"]) for halt in halts] == [
+        ("swarm", SWARM_ID, "policy:swarm-safety")
+    ]
     decisions = store.list_policy_decisions()
     assert {item["rule"] for item in decisions} == set(rules)
     assert all(item["kind"] == "swarm" and item["enforced"] for item in decisions)
 
     # Running again neither halts twice nor duplicates decisions.
     again = store.check_swarm_limits()
-    assert [item["halted"] for item in again] == [False, False] and [item["already_halted"] for item in again] == [True, True]
+    assert [item["halted"] for item in again] == [False, False] and [item["already_halted"] for item in again] == [
+        True,
+        True,
+    ]
     assert len(store.list_halts()) == 1 and len(store.list_policy_decisions()) == 2
 
     # An agent that rejoins the swarm is stopped, wherever it runs.
     faultline.init(db_path=str(db_url), service_name="crawler-fleet", flush_interval=0.05)
     try:
+
         @faultline.observe(kind="agent")
         def crawler() -> str:
             return "page"
 
         faultline.get_client().guardrails.refresh_seconds = 0
         # A swarm halt stops the worker's trace before any agent in it starts.
-        with pytest.raises(AgentHalted, match="past its limit of 4"), faultline.swarm(swarm_id=SWARM_ID), faultline.trace("another worker"):
+        with (
+            pytest.raises(AgentHalted, match="past its limit of 4"),
+            faultline.swarm(swarm_id=SWARM_ID),
+            faultline.trace("another worker"),
+        ):
             crawler()
     finally:
         faultline.shutdown()
@@ -136,7 +169,12 @@ def test_limits_apply_only_to_matching_swarms(tmp_path):
     assert store.check_swarm_limits() == []
     assert store.list_halts() == []
 
-    policy = Policy.from_spec({"name": "p", "swarm": {"max_agents": 1, "match": {"service": "crawler-*", "environment": "prod*"}}})
+    policy = Policy.from_spec(
+        {
+            "name": "p",
+            "swarm": {"max_agents": 1, "match": {"service": "crawler-*", "environment": "prod*"}},
+        }
+    )
     assert applies_to(policy, {"swarm_id": "s", "service_name": "crawler-fleet", "environment": "production"})
     assert not applies_to(policy, {"swarm_id": "s", "service_name": "other", "environment": "production"})
     assert not applies_to(policy, {"swarm_id": "s", "service_name": "crawler-fleet", "environment": None})
@@ -148,7 +186,9 @@ def test_idle_swarms_are_left_alone(tmp_path):
     store.create_policy({"text": LIMITS})
     old = datetime.now(UTC) - timedelta(days=2)
     seed_fleet(store, agents=6, now=old)
-    store._write(lambda conn: conn.execute("update workflow_runs set status = 'succeeded' where trace_id = ?", ("c" * 32,)))
+    store._write(
+        lambda conn: conn.execute("update workflow_runs set status = 'succeeded' where trace_id = ?", ("c" * 32,))
+    )
     assert store.check_swarm_limits() == []
     store.close()
 
@@ -157,10 +197,21 @@ def test_swarm_limit_thresholds():
     policy = Policy.from_spec({"name": "p", "swarm": {"max_agents": 3, "max_cost_usd": 5, "max_duration_minutes": 10}})
     swarm = {"swarm_id": "s", "name": "s"}
     # Counts must be exceeded; spend and time are reached.
-    assert [item["rule"] for item in breaches([policy], swarm, {"agents": 3, "cost_usd": 4.99, "duration_minutes": 9})] == []
-    broken = {item["limit"] for item in breaches([policy], swarm, {"agents": 4, "cost_usd": 5.0, "duration_minutes": 10})}
+    assert [
+        item["rule"] for item in breaches([policy], swarm, {"agents": 3, "cost_usd": 4.99, "duration_minutes": 9})
+    ] == []
+    broken = {
+        item["limit"] for item in breaches([policy], swarm, {"agents": 4, "cost_usd": 5.0, "duration_minutes": 10})
+    }
     assert broken == {"max_agents", "max_cost_usd", "max_duration_minutes"}
-    assert breaches([Policy.from_spec({"name": "rules-only", "limits": {"max_steps": 1}})], swarm, {"agents": 99}) == []
+    assert (
+        breaches(
+            [Policy.from_spec({"name": "rules-only", "limits": {"max_steps": 1}})],
+            swarm,
+            {"agents": 99},
+        )
+        == []
+    )
 
 
 def test_swarm_limits_validation():
@@ -194,7 +245,10 @@ def test_swarm_limits_api_and_cli(db_url, tmp_path):
     assert limits["max_agents"]["breached"] and limits["max_agents"]["max"] == 4
     assert not limits["max_spawn_rate_per_minute"]["breached"]
     assert limits["max_cost_usd"]["label"] == "Spend across the swarm, in USD"
-    assert [item["limit"] for item in detail["limits"]][:2] == ["max_agents", "max_cost_usd"]  # breached first
+    assert [item["limit"] for item in detail["limits"]][:2] == [
+        "max_agents",
+        "max_cost_usd",
+    ]  # breached first
 
     released = client.post(f"/api/halts/{detail['halt']['halt_id']}/release")
     assert released.status_code == 200
@@ -203,11 +257,26 @@ def test_swarm_limits_api_and_cli(db_url, tmp_path):
 
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
     result = subprocess.run(
-        [sys.executable, "-m", "faultline.cli", "--db", str(db_url), "swarms", "check", "--no-enforce"],
-        capture_output=True, text=True, env=env, check=False,
+        [
+            sys.executable,
+            "-m",
+            "faultline.cli",
+            "--db",
+            str(db_url),
+            "swarms",
+            "check",
+            "--no-enforce",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert {item["rule"] for item in json.loads(result.stdout)} == {"swarm_limit:max_agents", "swarm_limit:max_cost_usd"}
+    assert {item["rule"] for item in json.loads(result.stdout)} == {
+        "swarm_limit:max_agents",
+        "swarm_limit:max_cost_usd",
+    }
 
 
 def test_no_swarm_policies_means_no_work(tmp_path):

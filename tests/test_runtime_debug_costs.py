@@ -101,7 +101,8 @@ def test_overview_timeseries_returns_latest_buckets_and_distinct_failed_runs(tmp
             store._conn.execute(
                 """
                 insert into workflow_runs
-                (workspace_id, run_id, trace_id, workflow_id, workflow_name, status, started_at, ended_at, duration_ms, environment, is_demo, metadata_json)
+                (workspace_id, run_id, trace_id, workflow_id, workflow_name, status, started_at, ended_at,
+                    duration_ms, environment, is_demo, metadata_json)
                 values ('default', ?, ?, 'wf_ts', 'ts-wf', ?, ?, ?, 100.0, 'test', 0, '{}')
                 """,
                 (trace_id, trace_id, status, started, started),
@@ -112,8 +113,10 @@ def test_overview_timeseries_returns_latest_buckets_and_distinct_failed_runs(tmp
                         """
                         insert into cost_records
                         (workspace_id, cost_record_id, trace_id, workflow_name, agent_name, provider, model, status,
-                         prompt_tokens, completion_tokens, total_tokens, estimated_cost, cost_status, latency_ms, timestamp, metadata_json)
-                        values ('default', ?, ?, 'ts-wf', 'agent', 'openai', 'gpt-4o-mini', 'failed', 10, 5, 15, 0.25, 'estimated', 50.0, ?, '{}')
+                         prompt_tokens, completion_tokens, total_tokens, estimated_cost, cost_status,
+                             latency_ms, timestamp, metadata_json)
+                        values ('default', ?, ?, 'ts-wf', 'agent', 'openai', 'gpt-4o-mini', 'failed', 10, 5, 15,
+                            0.25, 'estimated', 50.0, ?, '{}')
                         """,
                         (f"cr_{i}_{call_idx}", trace_id, started),
                     )
@@ -142,7 +145,13 @@ def test_cost_summary_separates_today_week_and_month_windows(tmp_path):
     expected_month = 1.0
     expected_week = 1.0
     if now.day >= 2:
-        entries.append(("cr_yest", (now - timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0).isoformat(), 2.0))
+        entries.append(
+            (
+                "cr_yest",
+                (now - timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0).isoformat(),
+                2.0,
+            )
+        )
         expected_week += 2.0
         expected_month += 2.0
 
@@ -152,8 +161,10 @@ def test_cost_summary_separates_today_week_and_month_windows(tmp_path):
                 """
                 insert into cost_records
                 (workspace_id, cost_record_id, trace_id, workflow_name, agent_name, provider, model, status,
-                 prompt_tokens, completion_tokens, total_tokens, estimated_cost, cost_status, latency_ms, timestamp, metadata_json)
-                values ('default', ?, 'trace_cost', 'cost-wf', 'agent', 'openai', 'gpt-4o-mini', 'succeeded', 10, 10, 20, ?, 'estimated', 20.0, ?, '{}')
+                 prompt_tokens, completion_tokens, total_tokens, estimated_cost, cost_status, latency_ms,
+                     timestamp, metadata_json)
+                values ('default', ?, 'trace_cost', 'cost-wf', 'agent', 'openai', 'gpt-4o-mini', 'succeeded',
+                    10, 10, 20, ?, 'estimated', 20.0, ?, '{}')
                 """,
                 (cid, cost, ts),
             )
@@ -165,7 +176,9 @@ def test_cost_summary_separates_today_week_and_month_windows(tmp_path):
     assert summary["total_spend_week"] == pytest.approx(expected_week)
     assert summary["total_spend_month"] == pytest.approx(expected_month)
     assert summary["total_cost"] == pytest.approx(sum(c for _, _, c in entries))
-    assert summary["projected_monthly_spend"] == pytest.approx(round((expected_month / max(now.day, 1)) * days_in_month, 6))
+    assert summary["projected_monthly_spend"] == pytest.approx(
+        round((expected_month / max(now.day, 1)) * days_in_month, 6)
+    )
 
 
 def test_list_observable_traces_q_searches_error_messages_and_types(tmp_path):
@@ -197,4 +210,3 @@ def test_list_observable_traces_q_searches_error_messages_and_types(tmp_path):
     by_type = store.list_observable_traces(filters={"q": "RateLimitError"})
     assert [row["trace_id"] for row in by_msg] == ["trace_err_1"]
     assert [row["trace_id"] for row in by_type] == ["trace_err_1"]
-

@@ -26,7 +26,13 @@ def _recorder(context: Any, actor: str, parent_span_id: str | None) -> Any:
     def record(decision: Decision) -> None:
         recorder = getattr(context, "recorder", None)
         if recorder is not None:
-            recorder.event(context.trace_id, "policy.decision", actor, decision.to_json(), parent_span_id=parent_span_id)
+            recorder.event(
+                context.trace_id,
+                "policy.decision",
+                actor,
+                decision.to_json(),
+                parent_span_id=parent_span_id,
+            )
 
     return record
 

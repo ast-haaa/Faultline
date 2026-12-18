@@ -4,13 +4,13 @@ import asyncio
 import time
 from dataclasses import dataclass, field
 
+from faultline.errors import classify_error
 from faultline.messages import AgentMessage
 from faultline.pricing import estimate_model_cost
 from faultline.providers import ModelProvider, ModelRequest, ModelResponse
 from faultline.task import ToolCallRequest
 from faultline.tools import PermissionLevel, ToolContext, ToolRegistry
 from faultline.types import JsonObject, JsonValue, safe_json
-from faultline.errors import classify_error
 
 
 @dataclass(slots=True)
@@ -65,7 +65,12 @@ class Agent:
             parent_span_id=getattr(context, "active_task_span_id", None),
         )
         if guardrails is not None:
-            guardrails.register_span(context.trace_id, span_id, getattr(context, "active_task_span_id", None), is_agent=True)
+            guardrails.register_span(
+                context.trace_id,
+                span_id,
+                getattr(context, "active_task_span_id", None),
+                is_agent=True,
+            )
         previous_agent_span = getattr(context, "active_agent_span_id", None)
         context.active_agent_span_id = span_id
         try:
@@ -106,7 +111,12 @@ class Agent:
             name=f"chat {effective_model or self.model_provider.name}",
             agent=self.name,
             parent_span_id=span_id,
-            arguments={"model": effective_model, "system": request.system, "prompt": request.prompt, "max_tokens": request.max_tokens},
+            arguments={
+                "model": effective_model,
+                "system": request.system,
+                "prompt": request.prompt,
+                "max_tokens": request.max_tokens,
+            },
             model=effective_model,
             provider=self.model_provider.name,
         )
@@ -152,7 +162,9 @@ class Agent:
                 },
                 parent_span_id=span_id,
             )
-            raise classified
+            if classified is exc:
+                raise
+            raise classified from exc
         latency_ms = (time.perf_counter() - started) * 1000
         cached_tokens = _int(response.raw.get("cached_tokens", 0))
         cache_write_tokens = _int(response.raw.get("cache_write_tokens", 0))
@@ -167,7 +179,9 @@ class Agent:
             cache_write_tokens,
         )
         cost_usd = response.cost_usd if response.cost_usd > 0 else cost_estimate.cost_usd
-        cost_status = str(response.raw.get("cost_status") or ("exact" if response.cost_usd > 0 else cost_estimate.status))
+        cost_status = str(
+            response.raw.get("cost_status") or ("exact" if response.cost_usd > 0 else cost_estimate.status)
+        )
         if guardrails is not None:
             guardrails.add_usage(context.trace_id, response.prompt_tokens + response.completion_tokens, cost_usd)
         context.budget.reserve(response.prompt_tokens, response.completion_tokens, cost_usd)
@@ -201,7 +215,12 @@ class Agent:
             },
             parent_span_id=span_id,
         )
-        result = AgentResult(agent=self.name, output=response.text, model_response=response, tool_results=tool_results)
+        result = AgentResult(
+            agent=self.name,
+            output=response.text,
+            model_response=response,
+            tool_results=tool_results,
+        )
         context.recorder.event(
             context.trace_id,
             "agent.finished",

@@ -70,4 +70,3 @@ class MetricsRegistry:
 
 
 DEFAULT_METRICS = MetricsRegistry()
-

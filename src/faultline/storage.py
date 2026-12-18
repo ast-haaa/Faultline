@@ -18,7 +18,15 @@ from faultline.tenant import (
     current_workspace_id,
     workspace_scope,
 )
-from faultline.types import JsonObject, JsonValue, dumps_json, loads_json, redact_text, safe_json, utc_now
+from faultline.types import (
+    JsonObject,
+    JsonValue,
+    dumps_json,
+    loads_json,
+    redact_text,
+    safe_json,
+    utc_now,
+)
 
 if TYPE_CHECKING:
     from faultline.api_keys import AuthenticatedApiKey, CreatedApiKey, PublicApiKey
@@ -104,8 +112,9 @@ class SQLiteStore:
         return _TenantStoreProxy(self, workspace_id, tenant=tenant)
 
     def _run_in_workspace(self, workspace_id: str, fn: Callable[[], _R]) -> _R:
-        with workspace_scope(workspace_id):
-            return fn()
+        with self._lock:
+            with workspace_scope(workspace_id):
+                return fn()
 
     @contextmanager
     def system_auth_context(self) -> Iterator[None]:
@@ -172,7 +181,8 @@ class SQLiteStore:
               updated_at text not null
             )
             """,
-            "create index if not exists idx_memories_ws_lookup on memories(workspace_id, agent, namespace, key, version)",
+            "create index if not exists idx_memories_ws_lookup on memories(workspace_id, agent, namespace, key, "
+            "version)",
             """
             create table if not exists audit_logs (
               id integer primary key autoincrement,
@@ -226,7 +236,8 @@ class SQLiteStore:
               primary key (workspace_id, prompt_id)
             )
             """,
-            "create index if not exists idx_prompt_versions_ws_trace on prompt_versions(workspace_id, trace_id, created_at)",
+            "create index if not exists idx_prompt_versions_ws_trace on prompt_versions(workspace_id, trace_id, "
+            "created_at)",
             """
             create table if not exists approvals (
               workspace_id text not null default 'default',
@@ -255,12 +266,16 @@ class SQLiteStore:
             )
             """,
         ]
+        table_statements = [s for s in statements if not s.strip().lower().startswith("create index")]
+        index_statements = [s for s in statements if s.strip().lower().startswith("create index")]
         try:
             with self._lock:
-                for statement in statements:
+                for statement in table_statements:
                     self._conn.execute(statement)
                 install_schema(self._conn, dialect=dialect)
                 apply_migrations(self._conn, dialect=dialect)
+                for statement in index_statements:
+                    self._conn.execute(statement)
                 self._conn.commit()
         except sqlite3.OperationalError as exc:
             self._conn.rollback()
@@ -312,8 +327,9 @@ class SQLiteStore:
         return {str(row["name"]) for row in rows} == required
 
     def list_known_workspaces(self) -> list[str]:
-        with self._lock:
-            rows = self._conn.execute("select workspace_id from workspaces order by created_at asc").fetchall()
+        rows = self._read(
+            lambda conn: conn.execute("select workspace_id from workspaces order by created_at asc").fetchall()
+        )
         found = [str(row["workspace_id"]) for row in rows]
         return found or [DEFAULT_WORKSPACE_ID]
 
@@ -379,41 +395,24 @@ class SQLiteStore:
 
     # -- Auth, workspaces, and API keys (cloud & multi-tenant foundation) ------------------
 
-    def create_oauth_state(self, *, secret: str, redirect_to: str = "/dashboard", ttl_seconds: int = 600) -> tuple[str, str]:
+    def create_oauth_state(
+        self, *, secret: str, redirect_to: str = "/dashboard", ttl_seconds: int = 600
+    ) -> tuple[str, str]:
         from faultline import auth
 
-        with self._lock:
-            try:
-                result = auth.create_oauth_state(self._conn, secret=secret, redirect_to=redirect_to, ttl_seconds=ttl_seconds)
-                self._conn.commit()
-                return result
-            except Exception:
-                self._conn.rollback()
-                raise
+        return self._write(
+            lambda conn: auth.create_oauth_state(conn, secret=secret, redirect_to=redirect_to, ttl_seconds=ttl_seconds)
+        )
 
     def consume_oauth_state(self, *, raw_state: str, secret: str) -> ConsumedOAuthState | None:
         from faultline import auth
 
-        with self._lock:
-            try:
-                result = auth.consume_oauth_state(self._conn, raw_state=raw_state, secret=secret)
-                self._conn.commit()
-                return result
-            except Exception:
-                self._conn.rollback()
-                raise
+        return self._write(lambda conn: auth.consume_oauth_state(conn, raw_state=raw_state, secret=secret))
 
     def provision_github_login(self, identity: GitHubIdentity | JsonObject) -> ProvisionedGitHubLogin:
         from faultline import auth
 
-        with self._lock:
-            try:
-                result = auth.provision_github_user_and_workspace(self._conn, identity)
-                self._conn.commit()
-                return result
-            except Exception:
-                self._conn.rollback()
-                raise
+        return self._write(lambda conn: auth.provision_github_user_and_workspace(conn, identity))
 
     def create_auth_session(
         self,
@@ -427,73 +426,63 @@ class SQLiteStore:
     ) -> CreatedAuthSession:
         from faultline import auth
 
-        with self._lock:
-            try:
-                result = auth.create_auth_session(
-                    self._conn,
-                    user_id=user_id,
-                    workspace_id=workspace_id,
-                    secret=secret,
-                    ttl_hours=ttl_hours,
-                    user_agent=user_agent,
-                    ip_address=ip_address,
-                )
-                self._conn.commit()
-                return result
-            except Exception:
-                self._conn.rollback()
-                raise
+        return self._write(
+            lambda conn: auth.create_auth_session(
+                conn,
+                user_id=user_id,
+                workspace_id=workspace_id,
+                secret=secret,
+                ttl_hours=ttl_hours,
+                user_agent=user_agent,
+                ip_address=ip_address,
+            )
+        )
 
     def verify_auth_session(self, *, raw_token: str, secret: str, touch: bool = False) -> TenantContext | None:
         from faultline import auth
 
-        with self._lock:
-            with self.system_auth_context():
-                try:
-                    result = auth.verify_auth_session(self._conn, raw_token=raw_token, secret=secret, touch=touch)
-                    if touch:
-                        self._conn.commit()
-                    return result
-                except Exception:
-                    if touch:
-                        self._conn.rollback()
-                    raise
+        with self.system_auth_context():
+            try:
+                result = auth.verify_auth_session(self._conn, raw_token=raw_token, secret=secret, touch=touch)
+                if touch:
+                    self._conn.commit()
+                return result
+            except Exception:
+                if touch:
+                    self._conn.rollback()
+                raise
 
     def revoke_auth_session(
-        self, *, session_id: str | None = None, raw_token: str | None = None, secret: str | None = None
+        self,
+        *,
+        session_id: str | None = None,
+        raw_token: str | None = None,
+        secret: str | None = None,
     ) -> bool:
         from faultline import auth
 
-        with self._lock:
-            try:
-                ok = auth.revoke_auth_session(self._conn, session_id=session_id, raw_token=raw_token, secret=secret)
-                self._conn.commit()
-                return ok
-            except Exception:
-                self._conn.rollback()
-                raise
+        return self._write(
+            lambda conn: auth.revoke_auth_session(conn, session_id=session_id, raw_token=raw_token, secret=secret)
+        )
 
     def list_user_workspaces(self, user_id: str) -> list[WorkspaceRecord]:
         from faultline import auth
 
-        with self._lock:
-            return auth.list_user_workspaces(self._conn, user_id)
+        return self._read(lambda conn: auth.list_user_workspaces(conn, user_id))
 
     def switch_session_workspace(
         self, *, session_id: str, user_id: str, target_workspace_id: str
     ) -> WorkspaceMembershipSummary | None:
         from faultline import auth
 
-        with self._lock:
-            try:
-                result = auth.switch_session_workspace(
-                    self._conn, session_id=session_id, user_id=user_id, target_workspace_id=target_workspace_id
-                )
-                self._conn.commit()
-                return result
-            except Exception:
-                self._conn.rollback()
-                raise
+        return self._write(
+            lambda conn: auth.switch_session_workspace(
+                conn,
+                session_id=session_id,
+                user_id=user_id,
+                target_workspace_id=target_workspace_id,
+            )
+        )
 
     def create_workspace_api_key(
         self,
@@ -507,21 +496,20 @@ class SQLiteStore:
     ) -> CreatedApiKey:
         from faultline import api_keys
 
-        with self._lock:
-            return self._run_in_workspace(
-                workspace_id,
-                lambda: self._commit_after(
-                    api_keys.create_workspace_api_key(
-                        self._conn,
-                        workspace_id=workspace_id,
-                        created_by_user_id=created_by_user_id,
-                        name=name,
-                        scopes=scopes,
-                        expires_in_days=expires_in_days,
-                        pepper=pepper,
-                    )
-                ),
-            )
+        return self._run_in_workspace(
+            workspace_id,
+            lambda: self._commit_after(
+                api_keys.create_workspace_api_key(
+                    self._conn,
+                    workspace_id=workspace_id,
+                    created_by_user_id=created_by_user_id,
+                    name=name,
+                    scopes=scopes,
+                    expires_in_days=expires_in_days,
+                    pepper=pepper,
+                )
+            ),
+        )
 
     def _commit_after(self, value: _R) -> _R:
         self._conn.commit()
@@ -530,57 +518,56 @@ class SQLiteStore:
     def list_workspace_api_keys(self, workspace_id: str) -> list[PublicApiKey]:
         from faultline import api_keys
 
-        with self._lock:
-            return self._run_in_workspace(
-                workspace_id,
-                lambda: api_keys.list_workspace_api_keys(self._conn, workspace_id),
-            )
+        return self._run_in_workspace(
+            workspace_id,
+            lambda: api_keys.list_workspace_api_keys(self._conn, workspace_id),
+        )
 
     def revoke_workspace_api_key(self, *, workspace_id: str, key_id: str) -> PublicApiKey | None:
         from faultline import api_keys
 
-        with self._lock:
-            return self._run_in_workspace(
-                workspace_id,
-                lambda: self._commit_after(
-                    api_keys.revoke_workspace_api_key(self._conn, workspace_id=workspace_id, key_id=key_id)
-                ),
-            )
+        return self._run_in_workspace(
+            workspace_id,
+            lambda: self._commit_after(
+                api_keys.revoke_workspace_api_key(self._conn, workspace_id=workspace_id, key_id=key_id)
+            ),
+        )
 
     def authenticate_api_key(
         self, raw_key: str, *, pepper: str | None = None, touch_last_used: bool = True
     ) -> AuthenticatedApiKey | None:
         from faultline import api_keys
 
-        with self._lock:
-            with self.system_auth_context():
-                try:
-                    result = api_keys.authenticate_api_key(
-                        self._conn, raw_key, pepper=pepper, touch_last_used=touch_last_used
-                    )
-                    if touch_last_used and result is not None:
-                        self._conn.commit()
-                    return result
-                except Exception:
-                    if touch_last_used:
-                        self._conn.rollback()
-                    raise
+        with self.system_auth_context():
+            result = api_keys.authenticate_api_key(self._conn, raw_key, pepper=pepper, touch_last_used=False)
+        if result is not None and touch_last_used:
+            key_id = str(result["key_id"])
+            workspace_id = str(result["workspace_id"])
+            self._run_in_workspace(
+                workspace_id,
+                lambda: self._write(api_keys.touch_api_key_last_used, key_id=key_id),
+            )
+        return result
 
     def create_workflow(self, trace_id: str, name: str, input_value: JsonValue) -> None:
         from faultline.observability import materialize_workflow_created
 
         ws = current_workspace_id()
-        with self._lock:
-            self._conn.execute(
+        started_at = utc_now()
+        encoded_input = dumps_json(input_value)
+
+        def write(conn: sqlite3.Connection) -> None:
+            conn.execute(
                 """
                 insert or replace into workflows
                 (workspace_id, trace_id, name, status, started_at, ended_at, input_json, output_json, error_json)
                 values (?, ?, ?, ?, ?, null, ?, null, null)
                 """,
-                (ws, trace_id, name, "running", utc_now(), dumps_json(input_value)),
+                (ws, trace_id, name, "running", started_at, encoded_input),
             )
-            materialize_workflow_created(self._conn, trace_id, name, input_value)
-            self._conn.commit()
+            materialize_workflow_created(conn, trace_id, name, input_value)
+
+        self._write(write)
 
     def finish_workflow(
         self,
@@ -592,30 +579,34 @@ class SQLiteStore:
         from faultline.observability import materialize_workflow_finished, write_row
 
         ws = current_workspace_id()
-        with self._lock:
-            row = self._conn.execute(
+        ended_at = utc_now()
+
+        def write(conn: sqlite3.Connection) -> None:
+            row = conn.execute(
                 "select * from workflows where workspace_id = ? and trace_id = ?",
                 (ws, trace_id),
             ).fetchone()
             if row is not None:
                 write_row(
-                    self._conn,
+                    conn,
                     "workflows",
                     row,
                     status=status,
-                    ended_at=utc_now(),
+                    ended_at=ended_at,
                     output_json=dumps_json(output_value),
                     error_json=dumps_json(error_value),
                 )
-            materialize_workflow_finished(self._conn, trace_id, status, output_value, error_value)
-            self._conn.commit()
+            materialize_workflow_finished(conn, trace_id, status, output_value, error_value)
+
+        self._write(write)
 
     def record_event(self, event: EventRecord) -> None:
         from faultline.observability import materialize_event
 
         ws = current_workspace_id()
-        with self._lock:
-            self._conn.execute(
+
+        def write(conn: sqlite3.Connection) -> None:
+            conn.execute(
                 """
                 insert into events
                 (workspace_id, event_id, trace_id, span_id, parent_span_id, timestamp, event_type, actor, payload_json)
@@ -633,13 +624,14 @@ class SQLiteStore:
                     dumps_json(event.payload),
                 ),
             )
-            materialize_event(self._conn, event)
-            self._conn.commit()
+            materialize_event(conn, event)
+
+        self._write(write)
 
     def list_traces(self, limit: int = 50) -> list[TraceSummary]:
         ws = current_workspace_id()
-        with self._lock:
-            rows = self._conn.execute(
+        rows = self._read(
+            lambda conn: conn.execute(
                 """
                 select trace_id, name, status, started_at, ended_at, error_json
                 from workflows
@@ -649,6 +641,7 @@ class SQLiteStore:
                 """,
                 (ws, limit),
             ).fetchall()
+        )
         return [
             TraceSummary(
                 trace_id=row["trace_id"],
@@ -663,8 +656,8 @@ class SQLiteStore:
 
     def get_trace(self, trace_id: str) -> JsonObject | None:
         ws = current_workspace_id()
-        with self._lock:
-            row = self._conn.execute(
+        row = self._read(
+            lambda conn: conn.execute(
                 """
                 select trace_id, name, status, started_at, ended_at, input_json, output_json, error_json
                 from workflows
@@ -672,6 +665,7 @@ class SQLiteStore:
                 """,
                 (ws, trace_id),
             ).fetchone()
+        )
         if row is None:
             return None
         return {
@@ -687,8 +681,8 @@ class SQLiteStore:
 
     def list_events(self, trace_id: str) -> list[JsonObject]:
         ws = current_workspace_id()
-        with self._lock:
-            rows = self._conn.execute(
+        rows = self._read(
+            lambda conn: conn.execute(
                 """
                 select event_id, trace_id, span_id, parent_span_id, timestamp, event_type, actor, payload_json
                 from events
@@ -697,6 +691,7 @@ class SQLiteStore:
                 """,
                 (ws, trace_id),
             ).fetchall()
+        )
         events: list[JsonObject] = []
         for row in rows:
             events.append(
@@ -726,7 +721,8 @@ class SQLiteStore:
         if limit is not None:
             sql = """
                 select * from (
-                    select rowid as _rowid, event_id, trace_id, span_id, parent_span_id, timestamp, event_type, actor, payload_json
+                    select rowid as _rowid, event_id, trace_id, span_id, parent_span_id, timestamp, event_type,
+                        actor, payload_json
                     from events
                     where workspace_id = ?
                     order by timestamp desc, rowid desc
@@ -734,8 +730,7 @@ class SQLiteStore:
                 ) as sub order by timestamp asc, _rowid asc
             """
             params = (ws, limit)
-        with self._lock:
-            rows = self._conn.execute(sql, params).fetchall()
+        rows = self._read(lambda conn: conn.execute(sql, params).fetchall())
         return [
             {
                 "event_id": row["event_id"],
@@ -753,8 +748,10 @@ class SQLiteStore:
     def save_memory(self, agent: str, namespace: str, key: str, value: JsonValue, trace_id: str | None = None) -> int:
         now = utc_now()
         ws = current_workspace_id()
-        with self._lock:
-            row = self._conn.execute(
+        encoded = dumps_json(value)
+
+        def write(conn: sqlite3.Connection) -> int:
+            row = conn.execute(
                 """
                 select max(version) as version
                 from memories
@@ -763,16 +760,17 @@ class SQLiteStore:
                 (ws, agent, namespace, key),
             ).fetchone()
             version = int(row["version"] or 0) + 1
-            self._conn.execute(
+            conn.execute(
                 """
                 insert into memories
                 (workspace_id, agent, namespace, key, value_json, version, trace_id, created_at, updated_at)
                 values (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (ws, agent, namespace, key, dumps_json(value), version, trace_id, now, now),
+                (ws, agent, namespace, key, encoded, version, trace_id, now, now),
             )
-            self._conn.commit()
             return version
+
+        return self._write(write)
 
     def get_memory(self, agent: str, namespace: str, key: str, version: int | None = None) -> JsonValue:
         ws = current_workspace_id()
@@ -788,8 +786,7 @@ class SQLiteStore:
         else:
             sql += " and version = ? limit 1"
             params = (ws, agent, namespace, key, version)
-        with self._lock:
-            row = self._conn.execute(sql, params).fetchone()
+        row = self._read(lambda conn: conn.execute(sql, params).fetchone())
         return loads_json(row["value_json"]) if row else None
 
     def list_memories(
@@ -808,8 +805,8 @@ class SQLiteStore:
             conditions.append("namespace = ?")
             params.append(namespace)
         where = f" where {' and '.join(conditions)}"
-        with self._lock:
-            rows = self._conn.execute(
+        rows = self._read(
+            lambda conn: conn.execute(
                 f"""
                 select agent, namespace, key, value_json, version, trace_id, created_at, updated_at
                 from memories
@@ -819,6 +816,7 @@ class SQLiteStore:
                 """,
                 (*params, limit),
             ).fetchall()
+        )
         return [
             {
                 "agent": row["agent"],
@@ -835,8 +833,8 @@ class SQLiteStore:
 
     def list_memory_versions(self, agent: str, namespace: str, key: str) -> list[JsonObject]:
         ws = current_workspace_id()
-        with self._lock:
-            rows = self._conn.execute(
+        rows = self._read(
+            lambda conn: conn.execute(
                 """
                 select version, trace_id, created_at, updated_at, value_json
                 from memories
@@ -845,6 +843,7 @@ class SQLiteStore:
                 """,
                 (ws, agent, namespace, key),
             ).fetchall()
+        )
         return [
             {
                 "version": row["version"],
@@ -858,15 +857,17 @@ class SQLiteStore:
 
     def audit(self, trace_id: str | None, actor: str, action: str, resource: str, payload: JsonObject) -> None:
         ws = current_workspace_id()
-        with self._lock:
-            self._conn.execute(
+        encoded = dumps_json(payload)
+        now = utc_now()
+        self._write(
+            lambda conn: conn.execute(
                 """
                 insert into audit_logs (workspace_id, trace_id, actor, action, resource, payload_json, timestamp)
                 values (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (ws, trace_id, actor, action, resource, dumps_json(payload), utc_now()),
+                (ws, trace_id, actor, action, resource, encoded, now),
             )
-            self._conn.commit()
+        )
 
     def save_prompt_version(
         self,
@@ -887,11 +888,15 @@ class SQLiteStore:
         rendered_system = str(safe_system) if safe_system is not None else None
         rendered_user = str(safe_user)
         prompt_hash = stable_hash(f"{rendered_system or ''}\n{rendered_user}")
-        with self._lock:
-            self._conn.execute(
+        encoded_metadata = dumps_json(metadata or {})
+        created_at = utc_now()
+
+        def write(conn: sqlite3.Connection) -> None:
+            conn.execute(
                 """
                 insert into prompt_versions
-                (workspace_id, prompt_id, trace_id, agent, task_id, prompt_hash, system_prompt, user_prompt, metadata_json, created_at)
+                (workspace_id, prompt_id, trace_id, agent, task_id, prompt_hash, system_prompt, user_prompt,
+                    metadata_json, created_at)
                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -903,32 +908,47 @@ class SQLiteStore:
                     prompt_hash,
                     rendered_system,
                     rendered_user,
-                    dumps_json(metadata or {}),
-                    utc_now(),
+                    encoded_metadata,
+                    created_at,
                 ),
             )
             if redacted:
-                self._conn.execute(
+                conn.execute(
                     """
                     insert into audit_logs (workspace_id, trace_id, actor, action, resource, payload_json, timestamp)
                     values (?, ?, ?, 'secret.redacted', 'prompt.version', ?, ?)
                     """,
-                    (ws, trace_id, agent, dumps_json({"prompt_id": prompt_id, "redacted": True}), utc_now()),
+                    (
+                        ws,
+                        trace_id,
+                        agent,
+                        dumps_json({"prompt_id": prompt_id, "redacted": True}),
+                        utc_now(),
+                    ),
                 )
-            self._conn.execute(
+            conn.execute(
                 """
                 insert into audit_logs (workspace_id, trace_id, actor, action, resource, payload_json, timestamp)
                 values (?, ?, ?, 'prompt.changed', ?, ?, ?)
                 """,
-                (ws, trace_id, agent, prompt_id, dumps_json({"task_id": task_id, "prompt_hash": prompt_hash}), utc_now()),
+                (
+                    ws,
+                    trace_id,
+                    agent,
+                    prompt_id,
+                    dumps_json({"task_id": task_id, "prompt_hash": prompt_hash}),
+                    utc_now(),
+                ),
             )
-            self._conn.commit()
+
+        self._write(write)
         return prompt_id
 
     def list_prompt_versions(self, trace_id: str | None = None, limit: int = 100) -> list[JsonObject]:
         ws = current_workspace_id()
         sql = """
-            select prompt_id, trace_id, agent, task_id, prompt_hash, system_prompt, user_prompt, metadata_json, created_at
+            select prompt_id, trace_id, agent, task_id, prompt_hash, system_prompt, user_prompt, metadata_json,
+                created_at
             from prompt_versions
             where workspace_id = ?
         """
@@ -938,8 +958,7 @@ class SQLiteStore:
             params = (ws, trace_id)
         sql += " order by created_at desc limit ?"
         params = (*params, limit)
-        with self._lock:
-            rows = self._conn.execute(sql, params).fetchall()
+        rows = self._read(lambda conn: conn.execute(sql, params).fetchall())
         return [
             {
                 "prompt_id": row["prompt_id"],
@@ -960,32 +979,36 @@ class SQLiteStore:
 
         ws = current_workspace_id()
         approval_id = new_id("approval")
-        with self._lock:
-            self._conn.execute(
+        arguments_json = dumps_json(arguments)
+        created_at = utc_now()
+        self._write(
+            lambda conn: conn.execute(
                 """
                 insert into approvals
-                (workspace_id, approval_id, trace_id, agent, tool, arguments_json, status, reason, created_at, resolved_at)
+                (workspace_id, approval_id, trace_id, agent, tool, arguments_json, status, reason, created_at,
+                    resolved_at)
                 values (?, ?, ?, ?, ?, ?, 'pending', null, ?, null)
                 """,
-                (ws, approval_id, trace_id, agent, tool, dumps_json(arguments), utc_now()),
+                (ws, approval_id, trace_id, agent, tool, arguments_json, created_at),
             )
-            self._conn.commit()
+        )
         return approval_id
 
     def resolve_approval(self, approval_id: str, approved: bool, reason: str | None = None) -> None:
         ws = current_workspace_id()
         status = "approved" if approved else "rejected"
         safe_reason = redact_text(reason)
-        with self._lock:
-            self._conn.execute(
+        resolved_at = utc_now()
+        self._write(
+            lambda conn: conn.execute(
                 """
                 update approvals
                 set status = ?, reason = ?, resolved_at = ?
                 where workspace_id = ? and approval_id = ?
                 """,
-                (status, safe_reason, utc_now(), ws, approval_id),
+                (status, safe_reason, resolved_at, ws, approval_id),
             )
-            self._conn.commit()
+        )
 
     def list_approvals(self, status: str | None = None, limit: int = 100) -> list[JsonObject]:
         ws = current_workspace_id()
@@ -1000,8 +1023,7 @@ class SQLiteStore:
             params = (ws, status)
         sql += " order by created_at desc limit ?"
         params = (*params, limit)
-        with self._lock:
-            rows = self._conn.execute(sql, params).fetchall()
+        rows = self._read(lambda conn: conn.execute(sql, params).fetchall())
         return [
             {
                 "approval_id": row["approval_id"],
@@ -1019,8 +1041,8 @@ class SQLiteStore:
 
     def get_task_result(self, idempotency_key: str) -> JsonValue:
         ws = current_workspace_id()
-        with self._lock:
-            row = self._conn.execute(
+        row = self._read(
+            lambda conn: conn.execute(
                 """
                 select value_json
                 from task_results
@@ -1028,20 +1050,23 @@ class SQLiteStore:
                 """,
                 (ws, idempotency_key),
             ).fetchone()
+        )
         return loads_json(row["value_json"]) if row else None
 
     def save_task_result(self, idempotency_key: str, trace_id: str, task_id: str, value: JsonValue) -> None:
         ws = current_workspace_id()
-        with self._lock:
-            self._conn.execute(
+        encoded = dumps_json(value)
+        created_at = utc_now()
+        self._write(
+            lambda conn: conn.execute(
                 """
                 insert or replace into task_results
                 (workspace_id, idempotency_key, trace_id, task_id, value_json, created_at)
                 values (?, ?, ?, ?, ?, ?)
                 """,
-                (ws, idempotency_key, trace_id, task_id, dumps_json(value), utc_now()),
+                (ws, idempotency_key, trace_id, task_id, encoded, created_at),
             )
-            self._conn.commit()
+        )
 
     def list_audit_logs(self, trace_id: str | None = None, limit: int = 100) -> list[JsonObject]:
         ws = current_workspace_id()
@@ -1056,8 +1081,7 @@ class SQLiteStore:
             params = (ws, trace_id)
         sql += " order by timestamp desc limit ?"
         params = (*params, limit)
-        with self._lock:
-            rows = self._conn.execute(sql, params).fetchall()
+        rows = self._read(lambda conn: conn.execute(sql, params).fetchall())
         return [
             {
                 "trace_id": row["trace_id"],
@@ -1080,21 +1104,24 @@ class SQLiteStore:
     ) -> None:
         ws = current_workspace_id()
         safe_content = redact_text(content) or ""
-        with self._lock:
-            self._conn.execute(
+        metadata_json = dumps_json(metadata)
+        embedding_json = dumps_json(embedding)
+        created_at = utc_now()
+        self._write(
+            lambda conn: conn.execute(
                 """
                 insert or replace into documents
                 (workspace_id, id, source, content, metadata_json, embedding_json, created_at)
                 values (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (ws, document_id, source, safe_content, dumps_json(metadata), dumps_json(embedding), utc_now()),
+                (ws, document_id, source, safe_content, metadata_json, embedding_json, created_at),
             )
-            self._conn.commit()
+        )
 
     def list_documents(self) -> list[JsonObject]:
         ws = current_workspace_id()
-        with self._lock:
-            rows = self._conn.execute(
+        rows = self._read(
+            lambda conn: conn.execute(
                 """
                 select id, source, content, metadata_json, embedding_json, created_at
                 from documents
@@ -1103,6 +1130,7 @@ class SQLiteStore:
                 """,
                 (ws,),
             ).fetchall()
+        )
         documents: list[JsonObject] = []
         for row in rows:
             documents.append(
@@ -1129,22 +1157,24 @@ class SQLiteStore:
 
         ws = current_workspace_id()
         resolved_id = checkpoint_id or new_id("ckpt")
-        with self._lock:
-            self._conn.execute(
+        state_json = dumps_json(state)
+        created_at = utc_now()
+        self._write(
+            lambda conn: conn.execute(
                 """
                 insert or replace into checkpoints
                 (workspace_id, checkpoint_id, trace_id, step_id, checkpoint_type, state_json, created_at)
                 values (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (ws, resolved_id, trace_id, step_id, checkpoint_type, dumps_json(state), utc_now()),
+                (ws, resolved_id, trace_id, step_id, checkpoint_type, state_json, created_at),
             )
-            self._conn.commit()
+        )
         return resolved_id
 
     def list_checkpoints(self, trace_id: str) -> list[JsonObject]:
         ws = current_workspace_id()
-        with self._lock:
-            rows = self._conn.execute(
+        rows = self._read(
+            lambda conn: conn.execute(
                 """
                 select checkpoint_id, trace_id, step_id, checkpoint_type, state_json, created_at
                 from checkpoints
@@ -1153,12 +1183,13 @@ class SQLiteStore:
                 """,
                 (ws, trace_id),
             ).fetchall()
+        )
         return [_checkpoint_row_to_json(row) for row in rows]
 
     def get_checkpoint(self, checkpoint_id: str) -> JsonObject | None:
         ws = current_workspace_id()
-        with self._lock:
-            row = self._conn.execute(
+        row = self._read(
+            lambda conn: conn.execute(
                 """
                 select checkpoint_id, trace_id, step_id, checkpoint_type, state_json, created_at
                 from checkpoints
@@ -1166,6 +1197,7 @@ class SQLiteStore:
                 """,
                 (ws, checkpoint_id),
             ).fetchone()
+        )
         if row is None:
             return None
         return _checkpoint_row_to_json(row)
@@ -1178,56 +1210,47 @@ class SQLiteStore:
     ) -> list[JsonObject]:
         from faultline.observability import list_traces
 
-        with self._lock:
-            return list_traces(self._conn, limit, filters, offset)
+        return self._read(list_traces, limit, filters, offset)
 
     def get_observable_trace(self, trace_id: str) -> JsonObject | None:
         from faultline.observability import get_trace
 
-        with self._lock:
-            return get_trace(self._conn, trace_id)
+        return self._read(get_trace, trace_id)
 
     def list_spans(self, trace_id: str) -> list[JsonObject]:
         from faultline.observability import list_spans
 
-        with self._lock:
-            return list_spans(self._conn, trace_id)
+        return self._read(list_spans, trace_id)
 
     def list_model_calls(self, trace_id: str | None = None, limit: int = 200) -> list[JsonObject]:
         from faultline.observability import list_model_calls
 
-        with self._lock:
-            return list_model_calls(self._conn, trace_id, limit)
+        return self._read(list_model_calls, trace_id, limit)
 
     def list_tool_calls(self, trace_id: str | None = None, limit: int = 200) -> list[JsonObject]:
         from faultline.observability import list_tool_calls
 
-        with self._lock:
-            return list_tool_calls(self._conn, trace_id, limit)
+        return self._read(list_tool_calls, trace_id, limit)
 
     def get_tool_call(self, tool_call_id: str) -> JsonObject | None:
         from faultline.observability import get_tool_call
 
-        with self._lock:
-            return get_tool_call(self._conn, tool_call_id)
+        return self._read(get_tool_call, tool_call_id)
 
     def list_memory_operations(self, trace_id: str | None = None, limit: int = 200) -> list[JsonObject]:
         from faultline.observability import list_memory_operations
 
-        with self._lock:
-            return list_memory_operations(self._conn, trace_id, limit)
+        return self._read(list_memory_operations, trace_id, limit)
 
     def list_rag_retrievals(self, trace_id: str | None = None, limit: int = 200) -> list[JsonObject]:
         from faultline.observability import list_rag_retrievals
 
-        with self._lock:
-            return list_rag_retrievals(self._conn, trace_id, limit)
+        return self._read(list_rag_retrievals, trace_id, limit)
 
     def get_rag_retrieval(self, retrieval_id: str) -> JsonObject | None:
         from faultline.observability import get_rag_retrieval
 
-        with self._lock:
-            return get_rag_retrieval(self._conn, retrieval_id)
+        return self._read(get_rag_retrieval, retrieval_id)
 
     def overview(self) -> JsonObject:
         from faultline.observability import overview
@@ -1238,62 +1261,52 @@ class SQLiteStore:
     def overview_timeseries(self) -> JsonObject:
         from faultline.observability import overview_timeseries
 
-        with self._lock:
-            return overview_timeseries(self._conn)
+        return self._read(overview_timeseries)
 
     def ingestion_status(self) -> JsonObject:
         from faultline.observability import ingestion_status
 
-        with self._lock:
-            return ingestion_status(self._conn)
+        return self._read(ingestion_status)
 
     def list_workflows(self) -> list[JsonObject]:
         from faultline.observability import list_workflows
 
-        with self._lock:
-            return list_workflows(self._conn)
+        return self._read(list_workflows)
 
     def get_workflow(self, workflow_id: str) -> JsonObject | None:
         from faultline.observability import get_workflow
 
-        with self._lock:
-            return get_workflow(self._conn, workflow_id)
+        return self._read(get_workflow, workflow_id)
 
     def list_workflow_runs(self, workflow_id: str) -> list[JsonObject]:
         from faultline.observability import workflow_runs
 
-        with self._lock:
-            return workflow_runs(self._conn, workflow_id)
+        return self._read(workflow_runs, workflow_id)
 
     def workflow_graph(self, workflow_id: str) -> JsonObject:
         from faultline.observability import workflow_graph
 
-        with self._lock:
-            return workflow_graph(self._conn, workflow_id)
+        return self._read(workflow_graph, workflow_id)
 
     def list_agents(self) -> list[JsonObject]:
         from faultline.observability import list_agents
 
-        with self._lock:
-            return list_agents(self._conn)
+        return self._read(list_agents)
 
     def get_agent(self, agent_id: str) -> JsonObject | None:
         from faultline.observability import get_agent
 
-        with self._lock:
-            return get_agent(self._conn, agent_id)
+        return self._read(get_agent, agent_id)
 
     def list_agent_runs(self, agent_id: str) -> list[JsonObject]:
         from faultline.observability import agent_runs
 
-        with self._lock:
-            return agent_runs(self._conn, agent_id)
+        return self._read(agent_runs, agent_id)
 
     def list_agent_messages(self, agent_id: str) -> list[JsonObject]:
         from faultline.observability import agent_messages
 
-        with self._lock:
-            return agent_messages(self._conn, agent_id)
+        return self._read(agent_messages, agent_id)
 
     def list_provider_health(self) -> list[JsonObject]:
         from faultline.observability import list_provider_health
@@ -1303,64 +1316,52 @@ class SQLiteStore:
     def list_models(self) -> list[JsonObject]:
         from faultline.observability import list_models
 
-        with self._lock:
-            return list_models(self._conn)
+        return self._read(list_models)
 
     def cost_summary(self) -> JsonObject:
         from faultline.observability import cost_summary
 
-        with self._lock:
-            return cost_summary(self._conn)
+        return self._read(cost_summary)
 
     def cost_by_dimension(self, dimension: str) -> list[JsonObject]:
         from faultline.observability import cost_by_dimension
 
-        with self._lock:
-            return cost_by_dimension(self._conn, dimension)
+        return self._read(cost_by_dimension, dimension)
 
     def cost_by_failed_run(self) -> list[JsonObject]:
         from faultline.observability import cost_by_failed_run
 
-        with self._lock:
-            return cost_by_failed_run(self._conn)
+        return self._read(cost_by_failed_run)
 
     def list_prompts(self) -> list[JsonObject]:
         from faultline.observability import list_prompts
 
-        with self._lock:
-            return list_prompts(self._conn)
+        return self._read(list_prompts)
 
     def prompt_versions_for_prompt(self, prompt_id: str) -> list[JsonObject]:
         from faultline.observability import prompt_versions
 
-        with self._lock:
-            return prompt_versions(self._conn, prompt_id)
+        return self._read(prompt_versions, prompt_id)
 
     def compare_prompts(self, left: str, right: str) -> JsonObject:
         from faultline.observability import compare_prompts
 
-        with self._lock:
-            return compare_prompts(self._conn, left, right)
+        return self._read(compare_prompts, left, right)
 
     def list_evaluations(self) -> list[JsonObject]:
         from faultline.observability import list_evaluations
 
-        with self._lock:
-            return list_evaluations(self._conn)
+        return self._read(list_evaluations)
 
     def evaluation_summary(self) -> JsonObject:
         from faultline.observability import evaluation_summary
 
-        with self._lock:
-            return evaluation_summary(self._conn)
+        return self._read(evaluation_summary)
 
     def save_evaluation(self, payload: JsonObject) -> JsonObject:
         from faultline.observability import save_evaluation
 
-        with self._lock:
-            result = save_evaluation(self._conn, payload)
-            self._conn.commit()
-            return result
+        return self._write(save_evaluation, payload)
 
     def ingest_spans(
         self,
@@ -1373,50 +1374,35 @@ class SQLiteStore:
         """Write spans from OTLP, the SDK, or any other framework-neutral source."""
         from faultline.ingest import ingest_spans
 
-        with self._lock:
-            try:
-                result = ingest_spans(self._conn, spans, source, capture_content, is_demo=is_demo)
-                self._conn.commit()
-            except Exception:
-                self._conn.rollback()
-                raise
-            return result
+        return self._write(ingest_spans, spans, source, capture_content, is_demo=is_demo)
 
     def save_score(self, payload: JsonObject) -> JsonObject:
         from faultline.observability import save_score
 
-        with self._lock:
-            result = save_score(self._conn, payload)
-            self._conn.commit()
-            return result
+        return self._write(save_score, payload)
 
     def list_scores(self, trace_id: str | None = None, name: str | None = None, limit: int = 200) -> list[JsonObject]:
         from faultline.observability import list_scores
 
-        with self._lock:
-            return list_scores(self._conn, trace_id, name, limit)
+        return self._read(list_scores, trace_id, name, limit)
 
     def list_sessions(self, limit: int = 100, user_id: str | None = None, offset: int = 0) -> list[JsonObject]:
         from faultline.observability import list_sessions
 
-        with self._lock:
-            return list_sessions(self._conn, limit, user_id, offset)
+        return self._read(list_sessions, limit, user_id, offset)
 
     def get_session(self, session_id: str) -> JsonObject | None:
         from faultline.observability import get_session
 
-        with self._lock:
-            return get_session(self._conn, session_id)
+        return self._read(get_session, session_id)
 
     def prune_traces(self, started_before: str, dry_run: bool = False, vacuum: bool = False) -> JsonObject:
         from faultline.observability import prune_traces
 
-        with self._lock:
-            result = prune_traces(self._conn, started_before, dry_run)
-            self._conn.commit()
-            if vacuum and not dry_run:
-                self._conn.execute("vacuum")
-            return result
+        result = self._write(prune_traces, started_before, dry_run)
+        if vacuum and not dry_run:
+            self._write(lambda conn: conn.execute("vacuum"))
+        return result
 
     def search_spans(
         self,
@@ -1432,7 +1418,10 @@ class SQLiteStore:
         params: list[object] = [ws]
         if query:
             like = f"%{query}%"
-            where.append("(name like ? or event_type like ? or error_message like ? or tool_name like ? or model like ? or agent_name like ?)")
+            where.append(
+                "(name like ? or event_type like ? or error_message like ? or tool_name like ? or model like ? or "
+                "agent_name like ?)"
+            )
             params.extend([like] * 6)
         if status:
             where.append("status = ?")
@@ -1441,11 +1430,12 @@ class SQLiteStore:
             where.append("(event_type like ? or metadata_json like ?)")
             params.extend([f"{category}.%", f'%"category": "{category}"%'])
         clause = f"where {' and '.join(where)}"
-        with self._lock:
-            rows = self._conn.execute(
+        rows = self._read(
+            lambda conn: conn.execute(
                 f"select * from spans {clause} order by started_at desc limit ?",
                 (*params, max(min(int(limit), 500), 1)),
             ).fetchall()
+        )
         return [_span_to_json(row) for row in rows]
 
     # -- datasets and experiments ---------------------------------------------------
@@ -1475,7 +1465,11 @@ class SQLiteStore:
             return function(self._conn, *args, **kwargs)
 
     def create_dataset(
-        self, name: str, description: str | None = None, metadata: JsonObject | None = None, exist_ok: bool = False
+        self,
+        name: str,
+        description: str | None = None,
+        metadata: JsonObject | None = None,
+        exist_ok: bool = False,
     ) -> JsonObject:
         from faultline import datasets
 
@@ -1596,8 +1590,7 @@ class SQLiteStore:
     def test_alert_rule(self, ref: str) -> JsonObject | None:
         from faultline import alerts
 
-        with self._lock:
-            rule = alerts.get_rule(self._conn, ref, reveal=True)
+        rule = self._read(lambda conn: alerts.get_rule(conn, ref, reveal=True))
         if rule is None:
             return None
         channel = rule.get("channel")
@@ -1647,7 +1640,13 @@ class SQLiteStore:
 
         self._write(save_all)
 
-    def list_policy_decisions(self, limit: int = 100, trace_id: str | None = None, action: str | None = None, since: str | None = None) -> list[JsonObject]:
+    def list_policy_decisions(
+        self,
+        limit: int = 100,
+        trace_id: str | None = None,
+        action: str | None = None,
+        since: str | None = None,
+    ) -> list[JsonObject]:
         from faultline import policy_store
 
         return self._write(policy_store.list_decisions, limit, trace_id, action, since)
@@ -1679,7 +1678,16 @@ class SQLiteStore:
 
     # -- access: egress and data -----------------------------------------------------------
 
-    def list_access(self, limit: int = 200, kind: str | None = None, target: str | None = None, trace_id: str | None = None, agent: str | None = None, since: str | None = None, exact: bool = False) -> list[JsonObject]:
+    def list_access(
+        self,
+        limit: int = 200,
+        kind: str | None = None,
+        target: str | None = None,
+        trace_id: str | None = None,
+        agent: str | None = None,
+        since: str | None = None,
+        exact: bool = False,
+    ) -> list[JsonObject]:
         from faultline import access
 
         return self._read(access.list_access, limit, kind, target, trace_id, agent, since, exact)
@@ -1691,7 +1699,9 @@ class SQLiteStore:
 
     # -- swarms -------------------------------------------------------------------------
 
-    def list_swarms(self, limit: int = 50, offset: int = 0, query: str | None = None, since: str | None = None) -> list[JsonObject]:
+    def list_swarms(
+        self, limit: int = 50, offset: int = 0, query: str | None = None, since: str | None = None
+    ) -> list[JsonObject]:
         from faultline import swarms
 
         return self._write(swarms.list_swarms, limit, offset, query, since)
@@ -1719,10 +1729,8 @@ class SQLiteStore:
         from faultline.observability import list_traces
         from faultline.policy import simulate
 
-        with self._lock:
-            filters: JsonObject = {"started_after": since} if since else {}
-            traces = list_traces(self._conn, max(min(int(limit), 1000), 1), filters)
-            self._conn.commit()
+        filters: JsonObject = {"started_after": since} if since else {}
+        traces = self._read(list_traces, max(min(int(limit), 1000), 1), filters)
         loaded = []
         for trace in traces:
             loaded.append((trace, self.list_spans(str(trace["trace_id"]))))
@@ -1732,29 +1740,31 @@ class SQLiteStore:
         from faultline.observability import create_replay
 
         ws = current_workspace_id()
-        with self._lock:
-            replay = create_replay(self._conn, trace_id, span_id, mode, result)
-            self._conn.execute(
+        audit_payload = dumps_json({"span_id": span_id, "replay_id": result.get("replay_id")})
+        now = utc_now()
+
+        def write(conn: sqlite3.Connection) -> JsonObject:
+            replay = create_replay(conn, trace_id, span_id, mode, result)
+            conn.execute(
                 """
                 insert into audit_logs (workspace_id, trace_id, actor, action, resource, payload_json, timestamp)
                 values (?, ?, 'system', 'replay.started', ?, ?, ?)
                 """,
-                (ws, trace_id, mode, dumps_json({"span_id": span_id, "replay_id": replay.get("replay_id")}), utc_now()),
+                (ws, trace_id, mode, audit_payload, now),
             )
-            self._conn.commit()
             return replay
+
+        return self._write(write)
 
     def list_replay_runs(self) -> list[JsonObject]:
         from faultline.observability import list_replay_runs
 
-        with self._lock:
-            return list_replay_runs(self._conn)
+        return self._read(list_replay_runs)
 
     def get_replay_run(self, replay_id: str) -> JsonObject | None:
         from faultline.observability import get_replay
 
-        with self._lock:
-            return get_replay(self._conn, replay_id)
+        return self._read(get_replay, replay_id)
 
     def export_trace(self, trace_id: str) -> JsonObject:
         trace = self.get_trace(trace_id)
@@ -1772,7 +1782,9 @@ class SQLiteStore:
             "tool_calls": self.list_tool_calls(trace_id),
             "memory_operations": self.list_memory_operations(trace_id),
             "rag_retrievals": self.list_rag_retrievals(trace_id),
-            "approvals": [approval for approval in self.list_approvals(limit=1000) if approval.get("trace_id") == trace_id],
+            "approvals": [
+                approval for approval in self.list_approvals(limit=1000) if approval.get("trace_id") == trace_id
+            ],
             "checkpoints": self.list_checkpoints(trace_id),
             "audit_logs": self.list_audit_logs(trace_id),
             "prompt_versions": self.list_prompt_versions(trace_id),
@@ -1792,8 +1804,9 @@ class SQLiteStore:
         if not trace_id:
             raise ValueError("Trace export payload is missing trace_id")
         ws = current_workspace_id()
-        with self._lock:
-            self._conn.execute(
+
+        def write(conn: sqlite3.Connection) -> str:
+            conn.execute(
                 """
                 insert or replace into workflows
                 (workspace_id, trace_id, name, status, started_at, ended_at, input_json, output_json, error_json)
@@ -1812,13 +1825,13 @@ class SQLiteStore:
                 ),
             )
             materialize_workflow_created(
-                self._conn,
+                conn,
                 trace_id,
                 str(trace_value.get("name", "imported-trace")),
                 trace_value.get("input"),
             )
             materialize_workflow_finished(
-                self._conn,
+                conn,
                 trace_id,
                 str(trace_value.get("status", "imported")),
                 trace_value.get("output"),
@@ -1835,12 +1848,15 @@ class SQLiteStore:
                     timestamp=str(raw_event.get("timestamp") or utc_now()),
                     event_type=str(raw_event.get("event_type")),
                     actor=str(raw_event.get("actor", "import")),
-                    payload=safe_json(raw_event.get("payload", {})) if isinstance(raw_event.get("payload", {}), dict) else {},
+                    payload=safe_json(raw_event.get("payload", {}))
+                    if isinstance(raw_event.get("payload", {}), dict)
+                    else {},
                 )
-                self._conn.execute(
+                conn.execute(
                     """
                     insert or replace into events
-                    (workspace_id, event_id, trace_id, span_id, parent_span_id, timestamp, event_type, actor, payload_json)
+                    (workspace_id, event_id, trace_id, span_id, parent_span_id, timestamp, event_type, actor,
+                        payload_json)
                     values (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
@@ -1855,11 +1871,11 @@ class SQLiteStore:
                         dumps_json(event.payload),
                     ),
                 )
-                materialize_event(self._conn, event)
+                materialize_event(conn, event)
             for raw_checkpoint in payload.get("checkpoints", []):
                 if not isinstance(raw_checkpoint, dict):
                     continue
-                self._conn.execute(
+                conn.execute(
                     """
                     insert or replace into checkpoints
                     (workspace_id, checkpoint_id, trace_id, step_id, checkpoint_type, state_json, created_at)
@@ -1875,8 +1891,9 @@ class SQLiteStore:
                         str(raw_checkpoint.get("created_at") or utc_now()),
                     ),
                 )
-            self._conn.commit()
-        return trace_id
+            return trace_id
+
+        return self._write(write)
 
 
 def _checkpoint_row_to_json(row: sqlite3.Row) -> JsonObject:

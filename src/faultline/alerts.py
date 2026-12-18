@@ -53,7 +53,11 @@ from typing import Any
 from faultline.access import CHUNK
 from faultline.access import KINDS as ACCESS_KINDS
 from faultline.policy import glob_match
-from faultline.protocols import SupportsAlertScheduling, SupportsKnownWorkspaces, SupportsWorkspaceScope
+from faultline.protocols import (
+    SupportsAlertScheduling,
+    SupportsKnownWorkspaces,
+    SupportsWorkspaceScope,
+)
 from faultline.settings import env_flag, env_get, is_cloud_mode
 from faultline.swarm_limits import swarm_usage
 from faultline.swarms import SWARM_ROLLUP
@@ -77,7 +81,17 @@ ALERT_KINDS: dict[str, str] = {
     "swarm_loop": "Two agents in a swarm handing work back and forth N times",
 }
 KIND_GROUPS: dict[str, str] = {
-    **{kind: "Runs" for kind in ("failure_rate", "failure_count", "cost", "trace_cost", "latency_p95", "loop_detected")},
+    **{
+        kind: "Runs"
+        for kind in (
+            "failure_rate",
+            "failure_count",
+            "cost",
+            "trace_cost",
+            "latency_p95",
+            "loop_detected",
+        )
+    },
     "new_destination": "Access",
     **{kind: "Swarms" for kind in ("swarm_agents", "swarm_spawn_rate", "swarm_cost", "swarm_errors", "swarm_loop")},
 }
@@ -124,7 +138,8 @@ def create_rule(conn: Any, payload: JsonObject) -> JsonObject:
     conn.execute(
         """
         insert into alert_rules
-        (workspace_id, rule_id, name, kind, threshold, window_minutes, cooldown_minutes, filters_json, channel_json, enabled,
+        (workspace_id, rule_id, name, kind, threshold, window_minutes, cooldown_minutes, filters_json,
+            channel_json, enabled,
          state, state_json, created_at, updated_at)
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?)
         """,
@@ -249,7 +264,11 @@ def check_rules(conn: Any, now: datetime | None = None) -> list[JsonObject]:
             fresh = [item for item in offenders if _offender_key(item) not in seen]
             new_state = "firing" if offenders else "ok"
             if fresh and cooled:
-                details = {**details, "items": fresh, "traces": [item for item in fresh if item.get("trace_id")]}
+                details = {
+                    **details,
+                    "items": fresh,
+                    "traces": [item for item in fresh if item.get("trace_id")],
+                }
                 event = _record_event(conn, rule, "firing", value, _message(rule, value, details), details, now)
                 state["seen"] = (seen + [_offender_key(item) for item in fresh])[-MAX_SEEN_KEYS:]
                 state.pop("seen_trace_ids", None)
@@ -259,7 +278,15 @@ def check_rules(conn: Any, now: datetime | None = None) -> list[JsonObject]:
                 event = _record_event(conn, rule, "firing", value, _message(rule, value, details), details, now)
                 new_state = "firing"
             elif not breached and row["state"] == "firing" and value is not None:
-                event = _record_event(conn, rule, "resolved", value, _message(rule, value, details, resolved=True), details, now)
+                event = _record_event(
+                    conn,
+                    rule,
+                    "resolved",
+                    value,
+                    _message(rule, value, details, resolved=True),
+                    details,
+                    now,
+                )
                 new_state = "ok"
         conn.execute(
             """
@@ -381,7 +408,12 @@ def validate_webhook_url(
         if reason:
             raise ValueError(reason)
         if ip_obj.version == 6:
-            return parsed, host, port, [(int(socket.AF_INET6), (str(ip_obj), port, 0, 0), str(ip_obj))]
+            return (
+                parsed,
+                host,
+                port,
+                [(int(socket.AF_INET6), (str(ip_obj), port, 0, 0), str(ip_obj))],
+            )
         return parsed, host, port, [(int(socket.AF_INET), (str(ip_obj), port), str(ip_obj))]
 
     try:
@@ -470,7 +502,9 @@ def deliver(event: JsonObject, timeout: float = 10.0) -> str | None:
     secret = channel.get("secret")
     if secret:
         timestamp = str(int(time.time()))
-        digest = hmac.new(str(secret).encode("utf-8"), timestamp.encode("utf-8") + b"." + body, hashlib.sha256).hexdigest()
+        digest = hmac.new(
+            str(secret).encode("utf-8"), timestamp.encode("utf-8") + b"." + body, hashlib.sha256
+        ).hexdigest()
         headers["X-Faultline-Timestamp"] = timestamp
         headers["X-Faultline-Signature"] = f"sha256={digest}"
     error: str | None = None
@@ -516,7 +550,8 @@ def render_payload(event: JsonObject, fmt: str) -> JsonObject:
     traces = [item["trace_id"] for item in details.get("traces", [])][:5]
     swarms = [item["swarm_id"] for item in details.get("items", []) if item.get("swarm_id")][:5]
     links = (
-        [f"{base_url}/?trace={trace_id}" for trace_id in traces] + [f"{base_url}/?page=swarms&swarm={swarm_id}" for swarm_id in swarms]
+        [f"{base_url}/?trace={trace_id}" for trace_id in traces]
+        + [f"{base_url}/?page=swarms&swarm={swarm_id}" for swarm_id in swarms]
         if base_url
         else []
     )
@@ -533,7 +568,16 @@ def render_payload(event: JsonObject, fmt: str) -> JsonObject:
         if links or traces:
             description += "\n" + "\n".join(links or [f"`{trace_id}`" for trace_id in traces])
         color = {"firing": 0xE5484D, "resolved": 0x30A46C}.get(status, 0x3E63DD)
-        return {"embeds": [{"title": title, "description": description[:4000], "color": color, "timestamp": event.get("created_at")}]}
+        return {
+            "embeds": [
+                {
+                    "title": title,
+                    "description": description[:4000],
+                    "color": color,
+                    "timestamp": event.get("created_at"),
+                }
+            ]
+        }
     return {
         "type": "faultline.alert",
         "alert_id": event.get("alert_id"),
@@ -616,7 +660,8 @@ def _measure(conn: Any, rule: JsonObject, now: datetime) -> tuple[float | None, 
         return (failed / total if total >= min_runs else None), details, []
     if kind == "latency_p95":
         rows = conn.execute(
-            f"select wr.duration_ms from workflow_runs wr where wr.workspace_id = ? and wr.started_at >= ? and wr.duration_ms is not null {run_where}",
+            "select wr.duration_ms from workflow_runs wr where wr.workspace_id = ? and wr.started_at >= ? and "
+            f"wr.duration_ms is not null {run_where}",
             (ws, since, *run_params),
         ).fetchall()
         durations = sorted(float(row["duration_ms"]) for row in rows)
@@ -624,13 +669,18 @@ def _measure(conn: Any, rule: JsonObject, now: datetime) -> tuple[float | None, 
             return None, {"runs": len(durations)}, []
         index = min(len(durations) - 1, int(round((len(durations) - 1) * 0.95)))
         return durations[index], {"runs": len(durations)}, []
-    scope = f"and cr.trace_id in (select wr.trace_id from workflow_runs wr where wr.workspace_id = ? {run_where})" if run_where else ""
+    scope = (
+        f"and cr.trace_id in (select wr.trace_id from workflow_runs wr where wr.workspace_id = ? {run_where})"
+        if run_where
+        else ""
+    )
     if kind == "cost":
         cost_params: list[Any] = [ws, since]
         if run_where:
             cost_params.extend([ws, *run_params])
         row = conn.execute(
-            f"select coalesce(sum(cr.estimated_cost), 0) as cost, count(distinct cr.trace_id) as traces from cost_records cr where cr.workspace_id = ? and cr.timestamp >= ? {scope}",
+            "select coalesce(sum(cr.estimated_cost), 0) as cost, count(distinct cr.trace_id) as traces from "
+            f"cost_records cr where cr.workspace_id = ? and cr.timestamp >= ? {scope}",
             tuple(cost_params),
         ).fetchone()
         return float(row["cost"] or 0), {"traces": int(row["traces"] or 0)}, []
@@ -638,7 +688,8 @@ def _measure(conn: Any, rule: JsonObject, now: datetime) -> tuple[float | None, 
         rows = conn.execute(
             f"""
             select wr.trace_id, wr.workflow_name, coalesce(sum(cr.estimated_cost), 0) as cost
-            from workflow_runs wr join cost_records cr on cr.workspace_id = wr.workspace_id and cr.trace_id = wr.trace_id
+            from workflow_runs wr join cost_records cr on cr.workspace_id = wr.workspace_id
+                and cr.trace_id = wr.trace_id
             where wr.workspace_id = ? and wr.started_at >= ? {run_where}
             group by wr.trace_id, wr.workflow_name
             having coalesce(sum(cr.estimated_cost), 0) >= ?
@@ -647,10 +698,21 @@ def _measure(conn: Any, rule: JsonObject, now: datetime) -> tuple[float | None, 
             """,
             (ws, since, *run_params, float(rule["threshold"])),
         ).fetchall()
-        offenders = [{"trace_id": row["trace_id"], "workflow_name": row["workflow_name"], "cost": float(row["cost"])} for row in rows]
+        offenders = [
+            {
+                "trace_id": row["trace_id"],
+                "workflow_name": row["workflow_name"],
+                "cost": float(row["cost"]),
+            }
+            for row in rows
+        ]
         return (max((item["cost"] for item in offenders), default=0.0)), {}, offenders
     if kind == "loop_detected":
-        tc_scope = f"and tc.trace_id in (select wr.trace_id from workflow_runs wr where wr.workspace_id = ? {run_where})" if run_where else ""
+        tc_scope = (
+            f"and tc.trace_id in (select wr.trace_id from workflow_runs wr where wr.workspace_id = ? {run_where})"
+            if run_where
+            else ""
+        )
         tc_params: list[Any] = [ws, since]
         if run_where:
             tc_params.extend([ws, *run_params])
@@ -669,7 +731,13 @@ def _measure(conn: Any, rule: JsonObject, now: datetime) -> tuple[float | None, 
         offenders: list[JsonObject] = []
         for row in rows:
             if all(item["trace_id"] != row["trace_id"] for item in offenders):
-                offenders.append({"trace_id": row["trace_id"], "tool_name": row["tool_name"], "repeats": int(row["repeats"])})
+                offenders.append(
+                    {
+                        "trace_id": row["trace_id"],
+                        "tool_name": row["tool_name"],
+                        "repeats": int(row["repeats"]),
+                    }
+                )
         return float(max((item["repeats"] for item in offenders), default=0)), {}, offenders
     raise ValueError(f"unknown alert kind: {kind}")
 
@@ -701,13 +769,16 @@ def _new_destinations(conn: Any, rule: JsonObject, since: str) -> tuple[float | 
         if not swarm_ids:
             return 0.0, {"destinations": 0}, []
         marks = ", ".join("?" for _ in swarm_ids)
-        clauses.append(f"and ra.trace_id in (select st.trace_id from swarm_traces st where st.workspace_id = ? and st.swarm_id in ({marks}))")
+        clauses.append(
+            "and ra.trace_id in (select st.trace_id from swarm_traces st where st.workspace_id = ? and st.swarm_id in "
+            f"({marks}))"
+        )
         params.extend([ws, *swarm_ids])
     rows = conn.execute(
         f"""
         select ra.kind, ra.target, count(*) as accesses, count(distinct ra.agent) as agents,
           min(ra.trace_id) as trace_id, min(ra.created_at) as first_seen
-        from resource_access ra where ra.workspace_id = ? and ra.created_at >= ? {' '.join(clauses)}
+        from resource_access ra where ra.workspace_id = ? and ra.created_at >= ? {" ".join(clauses)}
         group by ra.kind, ra.target
         order by accesses desc
         limit 500
@@ -725,7 +796,8 @@ def _new_destinations(conn: Any, rule: JsonObject, since: str) -> tuple[float | 
         earlier.update(
             (row["kind"], row["target"])
             for row in conn.execute(
-                f"select distinct kind, target from resource_access where workspace_id = ? and created_at < ? and target in ({marks})",
+                "select distinct kind, target from resource_access where workspace_id = ? and created_at < ? and target"
+                f" in ({marks})",
                 (ws, since, *chunk),
             ).fetchall()
         )
@@ -742,10 +814,16 @@ def _new_destinations(conn: Any, rule: JsonObject, since: str) -> tuple[float | 
         for item in candidates
         if (item["kind"], item["target"]) not in earlier
     ]
-    return float(len(new_targets)), {"destinations": len(new_targets)}, new_targets[:MAX_ITEMS_PER_ALERT]
+    return (
+        float(len(new_targets)),
+        {"destinations": len(new_targets)},
+        new_targets[:MAX_ITEMS_PER_ALERT],
+    )
 
 
-def _swarm_anomalies(conn: Any, rule: JsonObject, since: str, now: datetime) -> tuple[float | None, JsonObject, list[JsonObject]]:
+def _swarm_anomalies(
+    conn: Any, rule: JsonObject, since: str, now: datetime
+) -> tuple[float | None, JsonObject, list[JsonObject]]:
     """Swarms active in the window whose totals have crossed the threshold."""
     kind = str(rule["kind"])
     swarms = _active_swarms(conn, rule, since)
@@ -757,10 +835,13 @@ def _swarm_anomalies(conn: Any, rule: JsonObject, since: str, now: datetime) -> 
     elif kind == "swarm_errors":
         measured = _failed_traces(conn, ids)
     else:
-        column = {"swarm_agents": "agents", "swarm_spawn_rate": "spawn_rate_per_minute", "swarm_cost": "cost_usd"}[kind]
+        column = {
+            "swarm_agents": "agents",
+            "swarm_spawn_rate": "spawn_rate_per_minute",
+            "swarm_cost": "cost_usd",
+        }[kind]
         measured = {
-            swarm_id: (float(entry.get(column) or 0), {})
-            for swarm_id, entry in swarm_usage(conn, ids, now).items()
+            swarm_id: (float(entry.get(column) or 0), {}) for swarm_id, entry in swarm_usage(conn, ids, now).items()
         }
     threshold = float(rule["threshold"])
     offenders: list[JsonObject] = []
@@ -768,13 +849,15 @@ def _swarm_anomalies(conn: Any, rule: JsonObject, since: str, now: datetime) -> 
         value, extra = measured.get(str(swarm["swarm_id"]), (0.0, {}))
         if value <= 0 or value < threshold:
             continue
-        offenders.append({
-            "key": f"{kind}:{swarm['swarm_id']}",
-            "swarm_id": swarm["swarm_id"],
-            "swarm_name": swarm.get("name") or swarm["swarm_id"],
-            "value": value,
-            **extra,
-        })
+        offenders.append(
+            {
+                "key": f"{kind}:{swarm['swarm_id']}",
+                "swarm_id": swarm["swarm_id"],
+                "swarm_name": swarm.get("name") or swarm["swarm_id"],
+                "value": value,
+                **extra,
+            }
+        )
     offenders.sort(key=lambda item: -float(item["value"]))
     # The reported value is the highest across every swarm looked at, so a rule that is not firing
     # still shows how close the busiest swarm came.
@@ -793,14 +876,19 @@ def _active_swarms(conn: Any, rule: JsonObject, since: str) -> list[JsonObject]:
             clauses.append(f"and {column} = ?")
             params.append(str(filters[key]))
     rows = conn.execute(
-        f"select s.swarm_id, s.name, s.service_name, s.environment from {SWARM_ROLLUP} s where s.workspace_id = ? and s.last_seen_at >= ? {' '.join(clauses)} order by s.last_seen_at desc limit ?",
+        f"select s.swarm_id, s.name, s.service_name, s.environment from {SWARM_ROLLUP} s where s.workspace_id = ? and "
+        f"s.last_seen_at >= ? {' '.join(clauses)} order by s.last_seen_at desc limit ?",
         (ws, since, *params, MAX_SWARMS),
     ).fetchall()
     swarms = [dict(row) for row in rows]
     pattern = filters.get("swarm")
     if pattern:
         patterns = [str(pattern)]
-        swarms = [swarm for swarm in swarms if glob_match(str(swarm["swarm_id"]), patterns) or glob_match(str(swarm["name"] or ""), patterns)]
+        swarms = [
+            swarm
+            for swarm in swarms
+            if glob_match(str(swarm["swarm_id"]), patterns) or glob_match(str(swarm["name"] or ""), patterns)
+        ]
     return swarms
 
 
@@ -815,7 +903,8 @@ def _message_loops(conn: Any, swarm_ids: list[str], since: str) -> dict[str, tup
         for row in conn.execute(
             f"""
             select st.swarm_id, m.from_agent, m.to_agent, count(*) as messages
-            from agent_messages_log m join swarm_traces st on st.workspace_id = m.workspace_id and st.trace_id = m.trace_id
+            from agent_messages_log m join swarm_traces st on st.workspace_id = m.workspace_id
+                and st.trace_id = m.trace_id
             where m.workspace_id = ? and m.created_at >= ? and m.from_agent is not null and m.to_agent is not null
               and st.swarm_id in ({marks})
             group by st.swarm_id, m.from_agent, m.to_agent
@@ -834,7 +923,10 @@ def _message_loops(conn: Any, swarm_ids: list[str], since: str) -> dict[str, tup
                 continue
             messages = float(entry["messages"])
             if messages > worst.get(swarm_id, (0.0, {}))[0]:
-                worst[swarm_id] = (messages, {"between": [first, second], "messages": int(messages)})
+                worst[swarm_id] = (
+                    messages,
+                    {"between": [first, second], "messages": int(messages)},
+                )
     return worst
 
 
@@ -848,20 +940,29 @@ def _failed_traces(conn: Any, swarm_ids: list[str]) -> dict[str, tuple[float, Js
         for row in conn.execute(
             f"""
             select st.swarm_id, sum(case when wr.status = 'failed' then 1 else 0 end) as failed, count(*) as runs
-            from swarm_traces st join workflow_runs wr on wr.workspace_id = st.workspace_id and wr.trace_id = st.trace_id
+            from swarm_traces st join workflow_runs wr on wr.workspace_id = st.workspace_id
+                and wr.trace_id = st.trace_id
             where st.workspace_id = ? and st.swarm_id in ({marks})
             group by st.swarm_id
             """,
             (ws, *chunk),
         ).fetchall():
-            counts[str(row["swarm_id"])] = (float(row["failed"] or 0), {"failed": int(row["failed"] or 0), "runs": int(row["runs"] or 0)})
+            counts[str(row["swarm_id"])] = (
+                float(row["failed"] or 0),
+                {"failed": int(row["failed"] or 0), "runs": int(row["runs"] or 0)},
+            )
     return counts
 
 
 def _run_filters(filters: JsonObject) -> tuple[str, list[Any]]:
     clauses: list[str] = []
     params: list[Any] = []
-    for key, column in (("workflow", "workflow_name"), ("environment", "environment"), ("service", "service_name"), ("source", "source")):
+    for key, column in (
+        ("workflow", "workflow_name"),
+        ("environment", "environment"),
+        ("service", "service_name"),
+        ("source", "source"),
+    ):
         if filters.get(key):
             clauses.append(f"and wr.{column} = ?")
             params.append(str(filters[key]))
@@ -875,13 +976,22 @@ def _message(rule: JsonObject, value: float | None, details: JsonObject, resolve
     scope = ", ".join(f"{key}={value}" for key, value in rule["filters"].items() if key != "min_runs")
     suffix = f" [{scope}]" if scope else ""
     if kind == "failure_rate":
-        text = f"Failure rate {value or 0:.0%} ({details.get('failed', 0)} of {details.get('runs', 0)} runs) in the last {window}; threshold {threshold:.0%}"
+        text = (
+            f"Failure rate {value or 0:.0%} ({details.get('failed', 0)} of {details.get('runs', 0)} runs) in the last "
+            f"{window}; threshold {threshold:.0%}"
+        )
     elif kind == "failure_count":
         text = f"{int(value or 0)} failed runs in the last {window}; threshold {int(threshold)}"
     elif kind == "cost":
-        text = f"Spent ${value or 0:.4f} across {details.get('traces', 0)} traces in the last {window}; threshold ${threshold:.4f}"
+        text = (
+            f"Spent ${value or 0:.4f} across {details.get('traces', 0)} traces in the last {window}; threshold "
+            f"${threshold:.4f}"
+        )
     elif kind == "latency_p95":
-        text = f"p95 run latency {value or 0:.0f} ms over {details.get('runs', 0)} runs in the last {window}; threshold {threshold:.0f} ms"
+        text = (
+            f"p95 run latency {value or 0:.0f} ms over {details.get('runs', 0)} runs in the last {window}; threshold "
+            f"{threshold:.0f} ms"
+        )
     elif kind == "trace_cost":
         traces = details.get("traces") or []
         text = f"{len(traces)} trace(s) cost at least ${threshold:.4f}; most expensive ${value or 0:.4f}"
@@ -901,7 +1011,10 @@ def _message(rule: JsonObject, value: float | None, details: JsonObject, resolve
         elif kind == "swarm_cost":
             text = f"Swarm {name} has spent ${reported:.4f}; threshold ${threshold:.4f}"
         elif kind == "swarm_errors":
-            text = f"Swarm {name} has {int(reported)} failed traces out of {worst.get('runs', 0)}; threshold {int(threshold)}"
+            text = (
+                f"Swarm {name} has {int(reported)} failed traces out of {worst.get('runs', 0)}; threshold "
+                f"{int(threshold)}"
+            )
         else:
             pair = " and ".join(str(agent) for agent in worst.get("between") or []) or "two agents"
             text = f"Swarm {name}: {pair} exchanged {int(reported)} messages back and forth; threshold {int(threshold)}"
@@ -910,7 +1023,10 @@ def _message(rule: JsonObject, value: float | None, details: JsonObject, resolve
     else:
         traces = details.get("traces") or []
         worst = traces[0] if traces else {}
-        text = f"Tool loop in {len(traces)} trace(s): {worst.get('tool_name', 'a tool')} called {int(value or 0)}x with the same arguments"
+        text = (
+            f"Tool loop in {len(traces)} trace(s): {worst.get('tool_name', 'a tool')} called {int(value or 0)}x with "
+            "the same arguments"
+        )
     return ("Resolved: " if resolved else "") + text + suffix
 
 
@@ -923,7 +1039,13 @@ def _window_text(minutes: int) -> str:
 
 
 def _record_event(
-    conn: Any, rule: JsonObject, status: str, value: float | None, message: str, details: JsonObject, now: datetime
+    conn: Any,
+    rule: JsonObject,
+    status: str,
+    value: float | None,
+    message: str,
+    details: JsonObject,
+    now: datetime,
 ) -> JsonObject:
     ws = current_workspace_id()
     alert_id = new_id("alertev")
@@ -931,10 +1053,23 @@ def _record_event(
     conn.execute(
         """
         insert into alert_events
-        (workspace_id, alert_id, rule_id, rule_name, kind, status, value, threshold, message, details_json, delivered, created_at)
+        (workspace_id, alert_id, rule_id, rule_name, kind, status, value, threshold, message, details_json,
+            delivered, created_at)
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
         """,
-        (ws, alert_id, rule["rule_id"], rule["name"], rule["kind"], status, value, rule["threshold"], message, dumps_json(details), created_at),
+        (
+            ws,
+            alert_id,
+            rule["rule_id"],
+            rule["name"],
+            rule["kind"],
+            status,
+            value,
+            rule["threshold"],
+            message,
+            dumps_json(details),
+            created_at,
+        ),
     )
     return {
         "alert_id": alert_id,
@@ -959,7 +1094,11 @@ def _validated(payload: JsonObject, partial: bool) -> JsonObject:
     except (TypeError, ValueError):
         raise ValueError("threshold must be a number") from None
     if threshold < 0 or (kind == "failure_rate" and threshold > 1):
-        raise ValueError("failure_rate thresholds are a fraction between 0 and 1" if kind == "failure_rate" else "threshold must be >= 0")
+        raise ValueError(
+            "failure_rate thresholds are a fraction between 0 and 1"
+            if kind == "failure_rate"
+            else "threshold must be >= 0"
+        )
     if kind == "loop_detected" and threshold < 2:
         raise ValueError("loop_detected thresholds count repeated calls and must be at least 2")
     if kind == "swarm_loop" and threshold < 2:
@@ -972,7 +1111,9 @@ def _validated(payload: JsonObject, partial: bool) -> JsonObject:
     swarm_scoped = kind in SWARM_KINDS or kind == "new_destination"
     misplaced = (set(filters) & RUN_FILTER_KEYS) if swarm_scoped else (set(filters) & {"swarm", "access_kind"})
     if misplaced:
-        allowed = "service, environment, swarm" if swarm_scoped else ", ".join(sorted(FILTER_KEYS - {"swarm", "access_kind"}))
+        allowed = (
+            "service, environment, swarm" if swarm_scoped else ", ".join(sorted(FILTER_KEYS - {"swarm", "access_kind"}))
+        )
         raise ValueError(f"{kind} rules cannot filter by {', '.join(sorted(misplaced))}; allowed: {allowed}")
     if kind != "new_destination" and "access_kind" in filters:
         raise ValueError("access_kind only applies to new_destination rules")
@@ -985,7 +1126,11 @@ def _validated(payload: JsonObject, partial: bool) -> JsonObject:
     fmt = str(channel.get("format") or _guess_format(url))
     if fmt not in WEBHOOK_FORMATS:
         raise ValueError(f"webhook format must be one of: {', '.join(sorted(WEBHOOK_FORMATS))}")
-    cleaned_channel: JsonObject = {"type": "webhook" if url else "none", "url": url or None, "format": fmt}
+    cleaned_channel: JsonObject = {
+        "type": "webhook" if url else "none",
+        "url": url or None,
+        "format": fmt,
+    }
     if channel.get("secret"):
         cleaned_channel["secret"] = str(channel["secret"])
     if channel.get("notify_resolved") is not None:
@@ -1021,7 +1166,11 @@ def _rule_row(conn: Any, ref: str) -> Any:
 def _rule_to_json(row: Any, reveal: bool = False) -> JsonObject:
     channel = loads_json(row["channel_json"]) or {}
     if not reveal:
-        channel = {**channel, "url": _mask_url(channel.get("url")), "secret": "***" if channel.get("secret") else None}
+        channel = {
+            **channel,
+            "url": _mask_url(channel.get("url")),
+            "secret": "***" if channel.get("secret") else None,
+        }
     return {
         "rule_id": row["rule_id"],
         "name": row["name"],

@@ -319,7 +319,10 @@ TENANT_TABLES: dict[str, dict[str, Any]] = {
         "uniques": [],
         "indexes": [
             ("idx_spans_ws_trace_time", ("workspace_id", "trace_id", "started_at")),
-            ("idx_spans_ws_filters", ("workspace_id", "agent_name", "provider", "model", "tool_name", "status")),
+            (
+                "idx_spans_ws_filters",
+                ("workspace_id", "agent_name", "provider", "model", "tool_name", "status"),
+            ),
         ],
     },
     "model_calls": {
@@ -480,7 +483,10 @@ TENANT_TABLES: dict[str, dict[str, Any]] = {
         "uniques": [],
         "indexes": [
             ("idx_cost_records_ws_trace", ("workspace_id", "trace_id", "timestamp")),
-            ("idx_cost_records_ws_dims", ("workspace_id", "workflow_name", "agent_name", "provider", "model")),
+            (
+                "idx_cost_records_ws_dims",
+                ("workspace_id", "workflow_name", "agent_name", "provider", "model"),
+            ),
         ],
     },
     "provider_health": {
@@ -971,7 +977,13 @@ def ensure_default_workspace(conn: Any, *, dialect: str) -> None:
         "insert into workspaces (workspace_id, slug, name, owner_user_id, is_personal, created_at, updated_at) "
         "values (?, ?, ?, null, 0, ?, ?) on conflict(workspace_id) do nothing"
     )
-    params = (DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_SLUG, DEFAULT_WORKSPACE_NAME, now_iso, now_iso)
+    params = (
+        DEFAULT_WORKSPACE_ID,
+        DEFAULT_WORKSPACE_SLUG,
+        DEFAULT_WORKSPACE_NAME,
+        now_iso,
+        now_iso,
+    )
     if dialect == "postgres":
         conn.execute_native(sql.replace("?", "%s"), params)
     else:
@@ -1008,11 +1020,15 @@ def _migrate_sqlite_table(conn: Any, name: str, spec: dict[str, Any]) -> None:
     existing_index_names = {str(r["name"]) for r in unique_rows}
     expected_uniques = [uq_name for uq_name, _ in spec.get("uniques", [])]
     has_all_uniques = all(
-        any(idx == uq or idx.startswith("sqlite_autoindex_") for idx in existing_index_names)
-        for uq in expected_uniques
+        any(idx == uq or idx.startswith("sqlite_autoindex_") for idx in existing_index_names) for uq in expected_uniques
     )
     # Detect old auto-unique constraint (e.g. sqlite_autoindex_datasets_1 on name only) when workspace_id was missing.
-    needs_rebuild = (not has_ws) or (current_pk != expected_pk) or (not has_all_cols) or (bool(expected_uniques) and not has_all_uniques and "sqlite_autoindex_" in ",".join(existing_index_names))
+    needs_rebuild = (
+        (not has_ws)
+        or (current_pk != expected_pk)
+        or (not has_all_cols)
+        or (bool(expected_uniques) and not has_all_uniques and "sqlite_autoindex_" in ",".join(existing_index_names))
+    )
     if expected_uniques and "workspace_id" in existing:
         # Ensure unique index covers workspace_id rather than global column alone
         for r in unique_rows:
@@ -1036,7 +1052,11 @@ def _migrate_sqlite_table(conn: Any, name: str, spec: dict[str, Any]) -> None:
 
     copy_cols = [col for col, _ in spec["columns"] if col == "workspace_id" or col in existing]
     select_exprs = [
-        ("coalesce(workspace_id, 'default') as workspace_id" if "workspace_id" in existing else "'default' as workspace_id")
+        (
+            "coalesce(workspace_id, 'default') as workspace_id"
+            if "workspace_id" in existing
+            else "'default' as workspace_id"
+        )
         if col == "workspace_id"
         else col
         for col in copy_cols
@@ -1119,9 +1139,7 @@ def _migrate_postgres_table(conn: Any, name: str, spec: dict[str, Any]) -> None:
                 existing_uq_names.add(cname)
         for uq_name, uq_cols in spec["uniques"]:
             if uq_name not in existing_uq_names:
-                conn.execute_native(
-                    f'alter table "{name}" add constraint "{uq_name}" unique ({", ".join(uq_cols)})'
-                )
+                conn.execute_native(f'alter table "{name}" add constraint "{uq_name}" unique ({", ".join(uq_cols)})')
 
     _create_indexes(conn, name, spec, dialect="postgres")
 
@@ -1152,7 +1170,8 @@ def rls_role_bootstrap_sql(role_name: str = "faultline_app") -> str:
         f"-- Run as PostgreSQL owner/superuser to enforce Row-Level Security cleanly at runtime:\n"
         f"DO $$ BEGIN\n"
         f"  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{role_name}') THEN\n"
-        f"    CREATE ROLE {role_name} LOGIN PASSWORD 'REPLACE_WITH_STRONG_PASSWORD' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;\n"
+        f"    CREATE ROLE {role_name} LOGIN PASSWORD 'REPLACE_WITH_STRONG_PASSWORD' NOSUPERUSER NOCREATEDB NOCREATEROLE"
+        " NOBYPASSRLS;\n"
         f"  END IF;\n"
         f"END $$;\n"
         f"GRANT USAGE ON SCHEMA public TO {role_name};\n"
@@ -1223,7 +1242,9 @@ def apply_migrations(conn: Any, *, dialect: str = "sqlite") -> list[int]:
 
     for stmt in [s.strip() for s in AUTH_TABLES_SQLITE_DDL.split(";") if s.strip()]:
         if dialect == "postgres":
-            pg_stmt = stmt.replace("integer primary key", "bigint primary key").replace("integer not null", "bigint not null")
+            pg_stmt = stmt.replace("integer primary key", "bigint primary key").replace(
+                "integer not null", "bigint not null"
+            )
             conn.execute_native(pg_stmt)
         else:
             conn.execute(stmt)

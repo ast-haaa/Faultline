@@ -188,7 +188,12 @@ def test_faultline_init_env_config_and_no_local_sqlite(tmp_path: Path, monkeypat
 
 
 def test_default_api_key_scopes_support_sdk_traces_scores_and_guardrails():
-    assert set(DEFAULT_API_KEY_SCOPES) >= {"traces:write", "traces:read", "evaluations:write", "policies:read"}
+    assert set(DEFAULT_API_KEY_SCOPES) >= {
+        "traces:write",
+        "traces:read",
+        "evaluations:write",
+        "policies:read",
+    }
 
 
 def test_sdk_http_exporter_retries_chunks_and_redacts_secrets(monkeypatch: pytest.MonkeyPatch):
@@ -221,9 +226,7 @@ def test_sdk_http_exporter_retries_chunks_and_redacts_secrets(monkeypatch: pytes
                 req.full_url, 429, "Too Many Requests", {"Retry-After": "0.01"}, None
             )
         if attempts == 2:
-            raise __import__("urllib.error").error.HTTPError(
-                req.full_url, 503, "Service Unavailable", {}, None
-            )
+            raise __import__("urllib.error").error.HTTPError(req.full_url, 503, "Service Unavailable", {}, None)
         raw_bytes = bytes(req.data or b"")
         if req.headers.get("Content-type") == "application/json":
             captured.append(json.loads(raw_bytes.decode("utf-8")))
@@ -270,9 +273,7 @@ def test_sdk_http_exporter_retries_chunks_and_redacts_secrets(monkeypatch: pytes
     def fail_401(req, timeout=10.0):
         nonlocal attempts_401
         attempts_401 += 1
-        raise __import__("urllib.error").error.HTTPError(
-            req.full_url, 401, f"Unauthorized {secret_flt}", {}, None
-        )
+        raise __import__("urllib.error").error.HTTPError(req.full_url, 401, f"Unauthorized {secret_flt}", {}, None)
 
     monkeypatch.setattr("urllib.request.urlopen", fail_401)
     exporter_401 = HttpExporter("http://127.0.0.1:9999", api_key=secret_flt, max_retries=4, backoff_seconds=0.001)
@@ -330,11 +331,26 @@ def test_integrations_status_distinguishes_demo_from_real_ingestion_and_idempote
                                     "endTimeUnixNano": 1_700_000_000_250_000_000,
                                     "status": {"code": 1},
                                     "attributes": [
-                                        {"key": "faultline.span.kind", "value": {"stringValue": "agent"}},
-                                        {"key": "gen_ai.request.model", "value": {"stringValue": "gpt-4o-mini"}},
-                                        {"key": "gen_ai.usage.input_tokens", "value": {"intValue": 50}},
-                                        {"key": "gen_ai.usage.output_tokens", "value": {"intValue": 20}},
-                                        {"key": "agentmesh.cost_usd", "value": {"doubleValue": 0.0005}},
+                                        {
+                                            "key": "faultline.span.kind",
+                                            "value": {"stringValue": "agent"},
+                                        },
+                                        {
+                                            "key": "gen_ai.request.model",
+                                            "value": {"stringValue": "gpt-4o-mini"},
+                                        },
+                                        {
+                                            "key": "gen_ai.usage.input_tokens",
+                                            "value": {"intValue": 50},
+                                        },
+                                        {
+                                            "key": "gen_ai.usage.output_tokens",
+                                            "value": {"intValue": 20},
+                                        },
+                                        {
+                                            "key": "agentmesh.cost_usd",
+                                            "value": {"doubleValue": 0.0005},
+                                        },
                                     ],
                                 }
                             ],
@@ -369,8 +385,18 @@ def test_real_http_cloud_acceptance_external_python_agent_flow(tmp_path: Path, m
 
     gh_client = _mock_github_client(
         {
-            "alice-code": {"id": 91001, "login": "alice", "name": "Alice Dev", "email": "alice@example.com"},
-            "bob-code": {"id": 92002, "login": "bob", "name": "Bob Dev", "email": "bob@example.com"},
+            "alice-code": {
+                "id": 91001,
+                "login": "alice",
+                "name": "Alice Dev",
+                "email": "alice@example.com",
+            },
+            "bob-code": {
+                "id": 92002,
+                "login": "bob",
+                "name": "Bob Dev",
+                "email": "bob@example.com",
+            },
         }
     )
     app = create_app(db_path=db_path, _allow_sqlite_in_cloud_for_tests=True, github_http_client=gh_client)
@@ -536,9 +562,9 @@ print(json.dumps({"ok_trace_id": ok_trace_id, "err_trace_id": err_trace_id, "flu
             assert bob.get("/api/integrations").json()["telemetry_connected"] is False
             assert bob.get("/api/overview").json()["runs_today"] == 0
             assert bob.get("/api/traces").json() == []
-            bob_detail = bob.get(f"/api/traces/{ok_trace_id}").json()
-            assert bob_detail["trace"] is None and bob_detail["spans"] == []
-            assert "billing" not in json.dumps(bob_detail)
+            bob_detail = bob.get(f"/api/traces/{ok_trace_id}")
+            assert bob_detail.status_code == 404
+            assert "billing" not in json.dumps(bob_detail.json())
             assert bob.get(f"/api/traces/{err_trace_id}/replay").json()["found"] is False
             assert bob.get(f"/api/traces/{ok_trace_id}/export").json()["found"] is False
             assert bob.get(f"/api/workspaces/{ws_a}/api-keys").status_code == 403
@@ -587,7 +613,9 @@ def _oauth_login_client_http(base_url: str, code: str) -> tuple[httpx.Client, di
 
 
 @requires_postgres
-def test_postgres_concurrent_ingestion_idempotency_and_rls_isolation(monkeypatch: pytest.MonkeyPatch):
+def test_postgres_concurrent_ingestion_idempotency_and_rls_isolation(
+    monkeypatch: pytest.MonkeyPatch,
+):
     """Run against real PostgreSQL when AGENTMESH_TEST_POSTGRES_URL is configured."""
     assert POSTGRES_URL is not None
     _reset_postgres(POSTGRES_URL)
@@ -595,8 +623,18 @@ def test_postgres_concurrent_ingestion_idempotency_and_rls_isolation(monkeypatch
 
     gh_client = _mock_github_client(
         {
-            "pg-alice": {"id": 88101, "login": "pg_alice", "name": "PG Alice", "email": "pg_alice@example.com"},
-            "pg-bob": {"id": 88202, "login": "pg_bob", "name": "PG Bob", "email": "pg_bob@example.com"},
+            "pg-alice": {
+                "id": 88101,
+                "login": "pg_alice",
+                "name": "PG Alice",
+                "email": "pg_alice@example.com",
+            },
+            "pg-bob": {
+                "id": 88202,
+                "login": "pg_bob",
+                "name": "PG Bob",
+                "email": "pg_bob@example.com",
+            },
         }
     )
     app = create_app(POSTGRES_URL, github_http_client=gh_client)
@@ -642,7 +680,12 @@ def test_postgres_concurrent_ingestion_idempotency_and_rls_isolation(monkeypatch
                                         "startTimeUnixNano": 1_700_000_100_000_000_000,
                                         "endTimeUnixNano": 1_700_000_100_100_000_000,
                                         "status": {"code": 1},
-                                        "attributes": [{"key": "faultline.span.kind", "value": {"stringValue": "agent"}}],
+                                        "attributes": [
+                                            {
+                                                "key": "faultline.span.kind",
+                                                "value": {"stringValue": "agent"},
+                                            }
+                                        ],
                                     }
                                 ],
                             }

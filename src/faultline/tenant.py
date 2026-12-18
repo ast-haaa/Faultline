@@ -24,6 +24,7 @@ _R = TypeVar("_R")
 class _SupportsWorkspaceRunner(Protocol):
     def _run_in_workspace(self, workspace_id: str, fn: Callable[[], _R]) -> _R: ...
 
+
 DEFAULT_WORKSPACE_ID = "default"
 DEFAULT_WORKSPACE_SLUG = "default"
 DEFAULT_WORKSPACE_NAME = "Local Workspace"
@@ -97,7 +98,12 @@ class TenantContext:
 class _TenantStoreProxy:
     """Bind all operations on a backing store cleanly to a single verified workspace_id."""
 
-    def __init__(self, store: SupportsObservabilityStore, workspace_id: str, tenant: TenantContext | None = None) -> None:
+    def __init__(
+        self,
+        store: SupportsObservabilityStore,
+        workspace_id: str,
+        tenant: TenantContext | None = None,
+    ) -> None:
         resolved = (workspace_id or "").strip()
         if not resolved:
             raise ValueError("workspace_id is required for _TenantStoreProxy")
@@ -285,7 +291,14 @@ class _TenantStoreProxy:
         step_id: str | None = None,
         checkpoint_id: str | None = None,
     ) -> str:
-        return self._call(self.base_store.save_checkpoint, trace_id, checkpoint_type, state, step_id, checkpoint_id)
+        return self._call(
+            self.base_store.save_checkpoint,
+            trace_id,
+            checkpoint_type,
+            state,
+            step_id,
+            checkpoint_id,
+        )
 
     def create_replay(self, trace_id: str, span_id: str | None, mode: str, result: JsonObject) -> JsonObject:
         return self._call(self.base_store.create_replay, trace_id, span_id, mode, result)
@@ -447,7 +460,14 @@ class _TenantStoreProxy:
         expected: object = ...,
         metadata: JsonObject | None = None,
     ) -> JsonObject:
-        return self._call(self.base_store.add_trace_to_dataset, ref, trace_id, span_id, expected=expected, metadata=metadata)
+        return self._call(
+            self.base_store.add_trace_to_dataset,
+            ref,
+            trace_id,
+            span_id,
+            expected=expected,
+            metadata=metadata,
+        )
 
     def delete_dataset_item(self, ref: str, item_id: str) -> bool:
         return self._call(self.base_store.delete_dataset_item, ref, item_id)

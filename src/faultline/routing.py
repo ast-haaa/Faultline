@@ -30,4 +30,3 @@ class ModelRouter:
         response.raw["routed_provider"] = provider.name
         response.raw["route_key"] = route_key
         return response
-

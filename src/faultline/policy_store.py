@@ -138,10 +138,22 @@ def create_policy(conn: sqlite3.Connection, payload: JsonObject) -> JsonObject:
     policy_id = new_id("policy")
     conn.execute(
         """
-        insert into policies (workspace_id, policy_id, name, description, mode, enabled, spec_json, source_text, created_at, updated_at)
+        insert into policies (workspace_id, policy_id, name, description, mode, enabled, spec_json, source_text,
+            created_at, updated_at)
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (ws, policy_id, policy.name, policy.description, policy.mode, 1 if payload.get("enabled", True) else 0, dumps_json(policy.to_spec()), text, now, now),
+        (
+            ws,
+            policy_id,
+            policy.name,
+            policy.description,
+            policy.mode,
+            1 if payload.get("enabled", True) else 0,
+            dumps_json(policy.to_spec()),
+            text,
+            now,
+            now,
+        ),
     )
     return get_policy(conn, policy_id)  # type: ignore[return-value]
 
@@ -155,7 +167,10 @@ def update_policy(conn: sqlite3.Connection, ref: str, payload: JsonObject) -> Js
     if any(key in payload for key in ("spec", "text", "rules", "limits", "mode", "name")):
         merged = dict(payload)
         if "spec" not in merged and "text" not in merged:
-            merged = {**(loads_json(row["spec_json"]) or {}), **{key: value for key, value in payload.items() if key != "enabled"}}
+            merged = {
+                **(loads_json(row["spec_json"]) or {}),
+                **{key: value for key, value in payload.items() if key != "enabled"},
+            }
         policy, text = _validated(merged)
         if text is None and set(payload) <= {"mode", "enabled"}:
             text = _with_mode(row["source_text"], policy)
@@ -189,7 +204,13 @@ def _with_mode(source: str | None, policy: Policy) -> str | None:
         return json.dumps(policy.to_spec(), indent=2)
     updated, count = re.subn(r"^mode:[^\n#]*?(?=\s*(#|$))", f"mode: {policy.mode}", source, count=1, flags=re.MULTILINE)
     if count == 0:
-        updated, count = re.subn(r"^(name:[^\n]*\n)", lambda match: f"{match.group(1)}mode: {policy.mode}\n", source, count=1, flags=re.MULTILINE)
+        updated, count = re.subn(
+            r"^(name:[^\n]*\n)",
+            lambda match: f"{match.group(1)}mode: {policy.mode}\n",
+            source,
+            count=1,
+            flags=re.MULTILINE,
+        )
     return updated if count else None
 
 
@@ -239,7 +260,8 @@ def save_decision(conn: sqlite3.Connection, decision: JsonObject) -> None:
     conn.execute(
         """
         insert or ignore into policy_decisions
-        (workspace_id, decision_id, trace_id, span_id, policy_id, policy_name, rule, action, enforced, kind, target, agent, service, reason, details_json, created_at)
+        (workspace_id, decision_id, trace_id, span_id, policy_id, policy_name, rule, action, enforced, kind,
+            target, agent, service, reason, details_json, created_at)
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
@@ -374,7 +396,8 @@ def create_halt(conn: sqlite3.Connection, payload: JsonObject) -> JsonObject:
     halt_id = new_id("halt")
     conn.execute(
         """
-        insert into policy_halts (workspace_id, halt_id, scope, value, reason, created_by, created_at, released_at, released_by)
+        insert into policy_halts (workspace_id, halt_id, scope, value, reason, created_by, created_at,
+            released_at, released_by)
         values (?, ?, ?, ?, ?, ?, ?, null, null)
         """,
         (
@@ -402,7 +425,9 @@ def release_halt(conn: sqlite3.Connection, halt_id: str, released_by: str | None
             "update policy_halts set released_at = ?, released_by = ? where workspace_id = ? and halt_id = ?",
             (utc_now(), released_by, ws, halt_id),
         )
-        row = conn.execute("select * from policy_halts where workspace_id = ? and halt_id = ?", (ws, halt_id)).fetchone()
+        row = conn.execute(
+            "select * from policy_halts where workspace_id = ? and halt_id = ?", (ws, halt_id)
+        ).fetchone()
     return _halt_json(row)
 
 
@@ -433,7 +458,8 @@ def runtime_config(conn: sqlite3.Connection) -> JsonObject:
 def get_approval(conn: sqlite3.Connection, approval_id: str) -> JsonObject | None:
     ws = current_workspace_id()
     row = conn.execute(
-        "select approval_id, trace_id, agent, tool, arguments_json, status, reason, created_at, resolved_at from approvals where workspace_id = ? and approval_id = ?",
+        "select approval_id, trace_id, agent, tool, arguments_json, status, reason, created_at, resolved_at from "
+        "approvals where workspace_id = ? and approval_id = ?",
         (ws, approval_id),
     ).fetchone()
     if row is None:

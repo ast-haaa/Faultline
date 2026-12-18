@@ -19,12 +19,17 @@ from faultline import (
     tool,
 )
 from faultline.dashboard import create_app
-from faultline.stores import create_store
 from faultline.demo import seed_demo_data
+from faultline.stores import create_store
 
 
 async def _run_observed_workflow(store: SQLiteStore):
-    @tool("release_gate", "Approve release", permission=PermissionLevel.SENSITIVE, requires_approval=True)
+    @tool(
+        "release_gate",
+        "Approve release",
+        permission=PermissionLevel.SENSITIVE,
+        requires_approval=True,
+    )
     def release_gate(arguments, context):
         return {"approved": arguments["ticket"] == "AM-1"}
 
@@ -51,7 +56,9 @@ async def _run_observed_workflow(store: SQLiteStore):
         ),
     )
     result = await workflow.run(approval_callback=approve)
-    SQLiteMemoryStore(store, workflow.recorder).put("operator", "profile", "last_release", {"ticket": "AM-1"}, result.trace_id)
+    SQLiteMemoryStore(store, workflow.recorder).put(
+        "operator", "profile", "last_release", {"ticket": "AM-1"}, result.trace_id
+    )
     return result
 
 
@@ -113,7 +120,10 @@ def test_otel_export_maps_span_hierarchy_and_failed_status(db_url):
     assert any(span["parentSpanId"] for span in spans)
     assert any(event["name"] == "model.call" for span in spans for event in span["events"])
     assert any(event["name"] == "tool.call" for span in spans for event in span["events"])
-    assert span_by_name["workflow.started"]["status"]["code"] in {"STATUS_CODE_OK", "STATUS_CODE_UNSET"}
+    assert span_by_name["workflow.started"]["status"]["code"] in {
+        "STATUS_CODE_OK",
+        "STATUS_CODE_UNSET",
+    }
 
 
 def test_observability_demo_endpoints_are_connected(tmp_path):
@@ -166,7 +176,9 @@ def test_dashboard_list_endpoints_support_pagination_and_filters(tmp_path):
     seed_demo_data(db_path)
     client = TestClient(create_app(db_path))
 
-    openai_calls = client.get("/api/model-calls", params={"provider": "openai-compatible", "limit": 2, "offset": 0}).json()
+    openai_calls = client.get(
+        "/api/model-calls", params={"provider": "openai-compatible", "limit": 2, "offset": 0}
+    ).json()
     tool_calls = client.get("/api/tool-calls", params={"status": "succeeded", "limit": 5}).json()
     memory_ops = client.get("/api/memory/operations", params={"operation": "write", "limit": 5}).json()
     approvals = client.get("/api/approvals", params={"status": "approved", "limit": 5, "offset": 0}).json()
@@ -192,7 +204,17 @@ def test_cli_export_import_doctor_version(tmp_path):
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
 
     export = subprocess.run(
-        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "export", result.trace_id, "--out", str(export_path)],
+        [
+            sys.executable,
+            "-m",
+            "faultline.cli",
+            "--db",
+            str(db_path),
+            "export",
+            result.trace_id,
+            "--out",
+            str(export_path),
+        ],
         check=True,
         capture_output=True,
         text=True,
@@ -257,21 +279,50 @@ def test_cli_validate_json_and_replay_modes(tmp_path):
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
 
     validation = subprocess.run(
-        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "validate", "traces", "--json"],
+        [
+            sys.executable,
+            "-m",
+            "faultline.cli",
+            "--db",
+            str(db_path),
+            "validate",
+            "traces",
+            "--json",
+        ],
         check=True,
         capture_output=True,
         text=True,
         env=env,
     )
     replay = subprocess.run(
-        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "replay", result.trace_id, "--mode", "deterministic"],
+        [
+            sys.executable,
+            "-m",
+            "faultline.cli",
+            "--db",
+            str(db_path),
+            "replay",
+            result.trace_id,
+            "--mode",
+            "deterministic",
+        ],
         check=True,
         capture_output=True,
         text=True,
         env=env,
     )
     live_without_flag = subprocess.run(
-        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "replay", result.trace_id, "--mode", "live"],
+        [
+            sys.executable,
+            "-m",
+            "faultline.cli",
+            "--db",
+            str(db_path),
+            "replay",
+            result.trace_id,
+            "--mode",
+            "live",
+        ],
         capture_output=True,
         text=True,
         env=env,

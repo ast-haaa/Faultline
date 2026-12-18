@@ -1,6 +1,8 @@
 # Faultline Test & Release Report
 
-This report records the exact verification commands, observed results, skipped/blocked scopes, security checks, packaging checks, and release readiness assessment executed after all code, namespace, UI, bug-fix, and documentation changes were completed.
+This report records the verification commands, observed results, skipped/unverified scopes, security/isolation checks, packaging checks, and release readiness assessment for the current uncommitted worktree state.
+
+Verification used temporary SQLite databases and disposable `postgres:17-alpine` containers. The Windows and Python 3.11 runs used `faultline-pg-test` (`faultline_test`); the Python 3.13 CI reproduction used a separate container and database. No `.env` or production Supabase database was used. Test runs against the same database were serialized because the fixtures reset its schema.
 
 ---
 
@@ -8,76 +10,72 @@ This report records the exact verification commands, observed results, skipped/b
 
 | Check | Command | Environment | Result | Notes |
 |---|---|---|---|---|
-| **Full Backend `pytest` Suite** | `$env:NO_PROXY='127.0.0.1,localhost'; $env:PYTHONPATH='src'; python -m pytest -ra --tb=short` | Global Python 3.12.10, SQLite | **223 passed, 66 skipped, 0 failed** (264.04s) | Skips: 60 PostgreSQL variants (`FAULTLINE_TEST_POSTGRES_URL` unset to keep `.env` Supabase DB untouched) + 6 missing optional deps in global Python (`2` `openai`, `2` `anthropic`, `2` `opentelemetry.proto`). |
-| **TypeScript SDK (`faultline-sdk`)** | `cd sdks/typescript && npm test` | Node.js | **15 passed, 0 failed** | Compiles ESM + CJS outputs and runs `node --test "test/*.test.mjs"` with mocked OpenAI/Anthropic HTTP transports. |
-| **React Dashboard Typecheck & Production Build** | `cd dashboard && npx tsc --noEmit && npm run build` | Node.js + Vite 6.4.2 | **PASSED** (`0` errors, built in 23.91s) | Transformed 2413 modules; synced output to `src/faultline/dashboard_dist/`. |
-| **Python Bytecode Compile** | `python -m compileall -q src` | Python 3.12.10 | **PASSED** (exit code `0`) | Zero syntax/compilation errors across `src/faultline/`. |
-| **Unused Import / Variable Lint Check** | `python -m ruff check src tests --select F401,F841,F811` | Ruff | **PASSED** (`All checks passed!`, exit `0`) | Zero unused imports/variables in `src/` and `tests/` (`examples/openai_remote_agent.py` unused var also removed; remaining ruff items in `--statistics` are style/formatting rules: 744 `E501`, 21 `UP037`, 17 `I001`, 5 `B904`, 5 `UP042`, 2 `UP012`, 2 `B905`, 1 `UP041`). |
-| **YAML Guardrail Policy Validation** | `.venv\Scripts\python.exe -m faultline.cli policy validate examples/policies/*.yaml` | `.venv` Python 3.12.10 | **PASSED** (`"valid": true, "errors": []`) | Validated `production-safety.yaml` and `swarm-safety.yaml`. |
-| **Markdown Internal Link Audit** | Python regex link scan across `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`, `docs/*.md` | Local repo | **PASSED** (`BROKEN_LINKS: 0 []`) | Confirmed 0 broken file/screenshot links. |
+| **Full backend suite — Python 3.11** | `python -m pip install -e ".[dev,postgres]"`, `python -m compileall -q src`, `python -m pytest -o addopts= -q --tb=short -ra --junitxml=.pytest_cache/python311-results.xml` | Linux `python:3.11-slim` (3.11.18) + SQLite and isolated PostgreSQL 17 | **291 passed, 0 skipped, 0 failed** (381.02s) | Tracked worktree files copied to a scratch directory, with the container using the test PostgreSQL container's network namespace. The restricted-role regression and all five tests skipped on Windows ran. |
+| **Full backend suite — Python 3.12** | With `FAULTLINE_TEST_POSTGRES_URL` set to the test instance, `NO_PROXY=127.0.0.1,localhost` and `PYTHONPATH=src`: `python -m pytest -o addopts= -q --tb=short -ra --junitxml=.pytest_cache/full-results.xml` | Windows Python 3.12.10 + SQLite and isolated PostgreSQL 17 | **286 passed, 5 skipped, 0 failed** (346.46s) | JUnit: 291 tests, 0 failures, 0 errors, 5 skips. All PostgreSQL tests ran; the skips were for missing `openai` (2), `anthropic` (2), and `opentelemetry.exporter` (1). |
+| **PostgreSQL CI test configuration — Python 3.13** | `python -m pip install -e ".[dev,postgres]"`; `python -m pytest -o addopts= -q --tb=short -ra --junitxml=.pytest_cache/python313-results.xml` | Linux `python:3.13-slim` (3.13.18) + SQLite and isolated PostgreSQL 17 | **291 passed, 0 skipped, 0 failed** (386.58s) | The PostgreSQL job's `demo seed --reset`, `experiments list`, and `alerts check --no-deliver` CLI steps also exited successfully. |
+| **SQLite CI test configuration — Python 3.14** | `python -m pip install -e ".[dev]"`, `python -m compileall -q src`, `python -m pytest -o addopts= -q --tb=short -ra --junitxml=.pytest_cache/python314-results.xml` | Linux `python:3.14-slim` (3.14.11) + SQLite | **230 passed, 61 skipped, 0 failed** (243.67s) | All 61 skips were PostgreSQL cases; this configuration uses no PostgreSQL test URL. |
+| **Focused PostgreSQL / Cloud Suite** | `... python -m pytest -o addopts= -q --tb=short -ra tests/test_postgres.py tests/test_cloud_foundation.py tests/test_phase2_sdk_cloud.py` | Same isolated PostgreSQL 17 env | **19 passed** (79.36s) | Re-run after restricted-role fixes; covers migrations/pooling, SQLite+PG multi-tenant isolation, restricted role RLS/login/API-key/session flows, and app lifespan persistence. |
+| **Restricted `NOBYPASSRLS` Regression** | `... python -m pytest -o addopts= -q --tb=short -ra tests/test_cloud_foundation.py::test_restricted_nobypassrls_role_isolation_and_pooled_reuse` | Isolated PostgreSQL 17 | **1 passed** (3.78s) | Temporary role created with login, no superuser/createdb/createrole/bypassrls, granted schema usage + table/sequence DML only; verifies workspace isolation, pooled reuse over 30 alternating workspace queries, provisioning, API-key touch, session verify/touch, no-tenant denial, cross-workspace insert denial; revokes grants and drops role in `finally`. |
+| **TypeScript SDK (`faultline-sdk`)** | `cd sdks/typescript && npm test` | Node.js 22.22.0 | **15 passed, 0 failed, 0 skipped** | ESM and CJS build plus Node tests. The CI quickstart and experiment examples also ran against a live localhost Faultline server: two traces in `ts-chat-1` and the `ts-ci` experiment. |
+| **React Dashboard Typecheck & Production Build** | From `dashboard/`: `npx tsc --noEmit`, `npm run build` | Node.js 22.22.0 + Vite 6.4.2 | **PASSED** (2,413 modules, 26.31s on repeat) | Vite issued a bundle size warning for the 947.34 kB entry chunk. Tracked dashboard assets were unchanged. |
+| **Python Bytecode Compile** | `$env:PYTHONPATH='src'; python -m compileall -q src tests` | Python 3.12.10 | **PASSED** (exit `0`) | Zero syntax/compilation errors across source and tests. |
+| **Selected Ruff Rules** | `python -m ruff check src tests --select F401,F841,F811,E9,F821` | Ruff | **PASSED** | Unfiltered Ruff failed: `python -m ruff check src tests --statistics` reported 764 diagnostics, compared with 762 at `56b26c3` (one more E501 and one more I001). |
+| **Migration Checksum Preservation** | Asserted runtime `MIGRATIONS` checksums and compared `src/faultline/migrations.py` against `HEAD` | Worktree | **PASSED** | Versions unchanged: `8: c5a118832513e241`, `9: 169e1edacd03c80a`, `10: 4505c9cc848476b0`. |
+| **Python CLI and examples** | Python CI commands in `.github/workflows/ci.yml`, using a temporary SQLite database | Python 3.12.10 | **PASSED** | Demo seed, trace validation, trace and session listing, all four examples, and both policy files. |
+| **Markdown Internal Link Audit** | Python regex scan of relative file links across root and `docs/` Markdown | Local repo | **172 links checked, 0 missing** | Checks file paths; anchor fragments and external links were not checked. |
 
 ---
 
 ## 2. Packaging, Wheel Hygiene & Fresh Virtualenv Installation
 
-- **Package Build**: Executed `FAULTLINE_REQUIRE_DASHBOARD=1 .venv\Scripts\python.exe -m build --no-isolation` (`build` without isolated PyPI download in offline sandbox). Built:
-  - `dist/faultline_ai-0.5.0.tar.gz` (126 archive entries; includes `.env.example`, excludes `.env`, `*.db`, `node_modules/`, `src/agentmesh/`)
-  - `dist/faultline_ai-0.5.0-py3-none-any.whl` (75 entries; includes `faultline/dashboard_dist/{index.html, assets/charts--FDT6_tO.js, assets/index-BLRQONy4.js, assets/index-DP0cAW98.css}`, zero `agentmesh`, `.env`, or `*.db` files)
+- **Package Build**: With `FAULTLINE_REQUIRE_DASHBOARD=1`, `.venv\Scripts\python.exe -m build --no-isolation` passed. Archive inspection counted 75 wheel entries and 126 sdist entries and confirmed the built dashboard in `faultline/dashboard_dist/`. Neither archive contained `.env`, DB files, `node_modules`, or the legacy `agentmesh` package.
 - **Twine Metadata Validation**: `.venv\Scripts\python.exe -m twine check dist/*` -> **PASSED** on both wheel and source distribution.
-- **Fresh Virtualenv Wheel Install**:
-  - Created an isolated temp virtualenv and ran `pip install --no-deps faultline_ai-0.5.0-py3-none-any.whl`.
-  - Verified external import from `$env:TEMP` resolved to the installed wheel (`...\Lib\site-packages\faultline\__init__.py 0.5.0`) and installed scripts listed `faultline.exe` (no legacy `agentmesh.exe`).
-  - Temporary `dist/` and `build/` artifacts were cleaned up after verification.
+- **Fresh Virtualenv Wheel Install**: Installed `dist/faultline_ai-0.5.0-py3-none-any.whl` with `--no-deps --force-reinstall` into a new temporary virtualenv (`--system-site-packages`), then verified:
+  - `from pathlib import Path; import faultline` imported from the temporary virtualenv's `site-packages/faultline` and `dashboard_dist/index.html` exists.
+  - `faultline.exe --help` listed the faultline CLI commands without a legacy `agentmesh` entry.
+  - `faultline.exe --db <temp-db> demo seed --reset` seeded demo data and `faultline.exe --db <temp-db> traces list --limit 1` returned traces.
+- A second install in a clean Python 3.12.10 virtual environment resolved dependencies with `pip install <wheel>`. It seeded demo data, served the dashboard HTML and JavaScript, and returned HTTP 200 for all 23 dashboard CI requests, including OTLP ingest.
+- The temporary virtual environments, SQLite databases, and two generated Python distributions were removed after verification. The tracked `dashboard/dist/` assets were preserved.
 
 ---
 
-## 3. End-to-End CLI, SDK, Security & Headless Browser Verification
+## 3. Tenant Isolation, PostgreSQL RLS & Lifecycle Verification
 
-Executed against isolated temporary SQLite databases and clean subprocess environments outside the repository root (preventing accidental `.env` loading):
+1. **Cross-workspace authorization API checks** (`tests/test_cloud_foundation.py`, `tests/test_phase2_sdk_cloud.py`):
+   - Workspace B gets `404` for workspace A's trace detail, `spans`, `events`, `costs`, `checkpoints`, `prompts`, `scores`, replay creation (`POST /api/replay/{trace_id}`), workflow runs/graph, agent runs/messages, and approval get/resolve/approve/reject.
+   - Responses expose no workspace A data. The owning workspace still sees its traces, and its approval remains pending after workspace B's requests.
+   - Cross-workspace `GET /api/traces/{id}/replay` and `/export` continue to return `200` with `found: false` as asserted by existing contract tests and expose no foreign payload.
 
-1. **CLI Verification (`faultline.exe`):**
-   - `faultline --help` -> displays `faultline` CLI help without `agentmesh`.
-   - `faultline version` -> `0.5.0`.
-   - `faultline --db <tmp.db> doctor` -> `"dashboard_built": true` (no `agentmesh_version` key).
-   - `faultline --db <tmp.db> demo seed --reset` -> `"demo": true`, seeded 20 traces.
-   - `faultline --db <tmp.db> traces list`, `diagnose <failed_trace_id>`, `replay <failed_trace_id> --mode deterministic` (`status == "completed"`, `result.found == True`), `costs summary` -> all passed.
-2. **Live Dashboard Server + Remote SDK Ingestion (`verify_e2e.py`):**
-   - Started `faultline dashboard --host 127.0.0.1 --port <ephemeral>` in `FAULTLINE_MODE=local`, `FAULTLINE_AUTH_MODE=none`.
-   - Verified `GET /healthz` (`200`, internal DB paths absent), `GET /readyz` (`200`), `GET /` (`200`, Landing page), `GET /dashboard` (`200`, React app), `/api/overview`, `/api/overview/timeseries`, `/api/costs/summary`.
-   - Executed an external Python agent script using `faultline.init(endpoint=...)`, `@faultline.observe`, failing `charge_card`, and `faultline.flush()`; confirmed trace `bdb3de824feb928b3b844c1aab7d54d1` was queryable via `GET /api/traces?q=card+limit+exceeded`, diagnosed via `/api/traces/{id}/diagnose`, and replayed as recorded (`side_effects_disabled=True`) via `POST /api/replay/{id}`.
-   - Executed an external Node.js agent script importing built `sdks/typescript/dist/esm/index.js` (`faultline-sdk`); confirmed trace `74ea60aa431cae69efa2cc83e17e7806` appeared in `/api/traces?q=e2e.ts.workflow`.
-3. **Runnable Examples Verification (in isolated temp DBs):**
-   - `examples/remote_sdk_smoke.py --self-contained` (`.venv` Python) -> **PASSED** (2 traces ingested, overview `failure_rate=0.5`, recorded replay `7` events).
-   - `examples/langgraph_remote_trace.py --self-contained` (global Python with `langgraph`) -> **PASSED** (`ok_trace` & `failed_trace` ingested with simulated local node output `live_llm=False`).
-   - `examples/sdk_quickstart.py`, `examples/datasets_experiments.py`, `examples/guardrails.py`, `examples/agent_swarm.py` (`.venv` Python) -> **PASSED**.
-4. **Authentication, OTLP Protobuf & Secret Scanning:**
-   - Verified `FAULTLINE_AUTH_MODE=api_key` live HTTP enforcement (`401` unauthenticated on `/api/overview` & `/v1/traces`, `200` with Bearer token).
-   - Verified `faultline.otlp.protobuf_available() == True` inside `.venv`.
-   - Verified SQLite workspace API key lifecycle (`provision_github_login` -> `create_workspace_api_key` minting `flt_live_...` -> `authenticate_api_key` -> `revoke_workspace_api_key` -> immediate `None`/rejected auth).
-   - Tracked-file secret scan flagged only 5 synthetic test tokens inside `tests/test_phase1_security.py` and `tests/test_phase2_sdk_cloud.py` (`0` real credentials exposed).
-5. **Headless Chromium Verification (`verify_browser_only.py`):**
-   - Launched headless Chrome DevTools (`--headless=new --no-proxy-server`) against seeded live dashboard + landing page.
-   - Navigated and verified rendered DOM text across `/` (`Debug beyond the surface`, `See Faultline in action`, `Built for the unexpected`) and `/dashboard` sections (`Overview`, `Traces`, `Agents`, `Replay`, `Evaluations`, `Guardrails`, `Connect`, `Settings`) plus clicking `Verify recorded replay`.
-   - Captured `errors: []` (Runtime exceptions), `consoleErrors: []`, and `failedResponses: []` (HTTP >= 400).
+2. **Real PostgreSQL RLS and pooling checks** (`tests/test_cloud_foundation.py`, `tests/test_postgres.py`):
+   - Owner/admin-migrated schema tested with a restricted runtime role having `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` and only schema usage + table/sequence DML grants.
+   - Verified startup succeeds without DDL privileges when all required tables and migration versions 1–10 are present.
+   - Verified repeated pooled workspace alternation (30 iterations) always resets `app.workspace_id` and returns only the active workspace's traces.
+   - Verified raw restricted connections with no tenant setting see zero rows and cannot insert; under workspace B's setting only B rows are visible, cross-workspace inserts are rejected by RLS, and own-workspace inserts succeed.
+   - Verified restricted role can provision a GitHub login (including RLS-protected `budget_settings`), create/authenticate a workspace API key with `last_used_at` update, and create/verify an auth session with touch.
+   - After the Python 3.11 run, removed an unused test-prefixed role with no active sessions or database dependencies, then stopped `faultline-pg-test`. The separate Python 3.13 test container was stopped and automatically removed.
+
+3. **App-owned store lifecycle** (`tests/test_cloud_foundation.py`):
+   - Repeated `with TestClient(app)` lifespan cycles preserve datasets written in earlier cycles; leaving a lifespan does not close the app-owned store.
+   - After dropping app/test-client references and clearing FastAPI dependency callable LRU caches (needed because endpoint closures are cached), `weakref.finalize` closes the store and allows app/store garbage collection.
 
 ---
 
-## 4. Untested / Blocked Verification Scopes
+## 4. Unrun / Blocked Verification Scopes
 
-- **PostgreSQL & RLS Multi-Tenant Test Suite (60 skipped test cases)**: Requires a dedicated disposable PostgreSQL test server configured via `FAULTLINE_TEST_POSTGRES_URL`. Left unexecuted in this session to preserve the untracked `.env` Supabase database untouched.
-- **Live GitHub OAuth & Public Cloud Deployment**: Not run against live GitHub OAuth servers or hosted Render URLs; verified only with mocked OAuth HTTP adapters and fail-closed startup unit tests.
-- **Live External LLM Providers (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`)**: All automated tests and self-contained examples run deterministically offline (`MockModelProvider` / mocked HTTP); live external provider calls were not executed.
-- **PyPI / npm Publication**: Package distributions were neither uploaded to PyPI (`faultline-ai`) nor npm (`faultline-sdk`).
+- **GitHub Actions CI**: Hosted results for this worktree are **unverified**. `.github/workflows/ci.yml` defines the Python 3.11–3.14 matrix and separate PostgreSQL (Python 3.13), TypeScript SDK, dashboard, and package jobs.
+- **Non-failing tool warnings**: The Linux runs reported pytest-asyncio's unset fixture loop scope; the Python 3.14 package install also reported setuptools deprecations for the license table and license classifier.
+- **Browser UI**: The earlier audit's headless Chromium results were not reproduced. The current dashboard verification covers typechecking, bundling, and live HTTP smoke requests.
+- **Live GitHub OAuth & Public Cloud Deployment**: Not run against live GitHub OAuth servers, a target Supabase production database, or a hosted Render/cloud HTTPS origin; only isolated PostgreSQL + mocked/in-process OAuth tests were executed. **Unverified.**
+- **Live External LLM Providers (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`)**: Not executed; all automated tests/examples use deterministic mocks. **Unverified.**
+- **PyPI / npm Publication**: No packages were uploaded to PyPI (`faultline-ai`) or npm (`faultline-sdk`). **Unverified externally.**
+- **Commit / Push / Deploy**: The 13 changed files, including the two audit reports, remain uncommitted. No push or deployment was performed.
 
 ---
 
 ## 5. Pre-Deployment Checklist Before Public Cloud Release
 
-1. Provision a disposable non-production PostgreSQL database (e.g., local Docker `postgres:17` or dedicated test branch) and run:
-   ```bash
-   FAULTLINE_TEST_POSTGRES_URL="postgresql://postgres:postgres@127.0.0.1:5432/faultline_test" pytest -ra
-   ```
-2. On the target production PostgreSQL database (Supabase), run `faultline --db "$FAULTLINE_MIGRATION_DB_URL" db migrate`, provision the restricted `faultline_app` (`NOBYPASSRLS`) role from `faultline db rls-sql`, and configure `DATABASE_URL` with `?sslmode=require`.
-3. Configure strong random `SESSION_SECRET` / `FAULTLINE_API_KEY_PEPPER`, live `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`, HTTPS `FAULTLINE_PUBLIC_URL`, and `FAULTLINE_TRUSTED_PROXIES` in Render / host secrets.
-4. Perform an end-to-end staging browser login (`Sign in with GitHub`), workspace API key generation in **Connect**, external Python SDK ingest test, and cross-user isolation check with a second GitHub account.
-5. Update `dashboard/scripts/smoke.mjs` copy assertions if desired to match current redesigned Replay/Traces UI strings cleanly.
+1. Confirm all required GitHub Actions jobs pass on the release candidate, including the Python 3.11–3.14 matrix and the separate PostgreSQL service job.
+2. Provision a disposable staging PostgreSQL database and run the full suite sequentially with `FAULTLINE_TEST_POSTGRES_URL` set to that database (never point tests at production). On the target production database (Supabase), run `faultline --db "$FAULTLINE_MIGRATION_DB_URL" db migrate`, then provision the restricted `faultline_app` (`NOBYPASSRLS`) role from `faultline db rls-sql`.
+3. Configure strong random `SESSION_SECRET` / `FAULTLINE_API_KEY_PEPPER`, live `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`, HTTPS `FAULTLINE_PUBLIC_URL`, and `FAULTLINE_TRUSTED_PROXIES` in the host secrets, with `DATABASE_URL` using `?sslmode=require`.
+4. Perform an end-to-end staging browser GitHub login (`Sign in with GitHub`), workspace API key generation in **Connect**, external Python and TypeScript SDK ingest, trace/replay/export checks, and a second-account cross-user isolation check.
+5. Re-run dashboard smoke/browser verification against the target build and update `dashboard/scripts/smoke.mjs` copy assertions if desired.

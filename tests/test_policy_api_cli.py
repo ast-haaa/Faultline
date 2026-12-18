@@ -24,6 +24,7 @@ rules:
 def _record_looping_trace(db, guardrails=False):
     faultline.init(db_path=str(db), service_name="support-bot", flush_interval=0.05, guardrails=guardrails)
     try:
+
         @faultline.observe(kind="tool", name="search")
         def search(q):
             return [q]
@@ -86,13 +87,18 @@ def test_policy_api_crud_validation_and_simulation(db_url):
     disabled = client.patch(f"/api/policies/{policy['policy_id']}", json={"enabled": False})
     assert disabled.status_code == 200 and disabled.json()["enabled"] is False
     assert client.get("/api/guardrails/runtime").json()["policies"] == []
-    enforcing = client.patch("/api/policies/support-guardrails", json={"text": POLICY.replace("mode: monitor", "mode: enforce"), "enabled": True})
+    enforcing = client.patch(
+        "/api/policies/support-guardrails",
+        json={"text": POLICY.replace("mode: monitor", "mode: enforce"), "enabled": True},
+    )
     assert enforcing.json()["mode"] == "enforce"
     monitoring = client.patch("/api/policies/support-guardrails", json={"mode": "monitor"}).json()
     assert monitoring["mode"] == "monitor" and "mode: monitor" in monitoring["source_text"]
     assert "refunds-need-approval" in monitoring["source_text"]  # the saved YAML is kept, not regenerated
     client.patch("/api/policies/support-guardrails", json={"mode": "enforce"})
-    assert client.patch("/api/policies/support-guardrails", json={"text": "name: renamed\nmode: nope"}).status_code == 422
+    assert (
+        client.patch("/api/policies/support-guardrails", json={"text": "name: renamed\nmode: nope"}).status_code == 422
+    )
     assert client.patch("/api/policies/missing", json={"enabled": True}).status_code == 404
 
     summary = client.get("/api/guardrails/summary").json()
@@ -108,6 +114,7 @@ def test_decisions_halts_and_approvals_api(db_url):
 
     faultline.init(db_path=str(db_url), service_name="support-bot", flush_interval=0.05)
     try:
+
         @faultline.observe(kind="tool", name="search")
         def search(q):
             return [q]
@@ -149,7 +156,15 @@ def test_decisions_halts_and_approvals_api(db_url):
     assert {"guardrails.halt", "guardrails.release"} <= actions
 
     assert client.post("/api/approvals", json={"agent": "bot"}).status_code == 422
-    approval = client.post("/api/approvals", json={"trace_id": root.trace_id, "agent": "bot", "tool": "issue_refund", "arguments": {"amount": 5}})
+    approval = client.post(
+        "/api/approvals",
+        json={
+            "trace_id": root.trace_id,
+            "agent": "bot",
+            "tool": "issue_refund",
+            "arguments": {"amount": 5},
+        },
+    )
     assert approval.status_code == 201 and approval.json()["status"] == "pending"
     approval_id = approval.json()["approval_id"]
     assert client.get(f"/api/approvals/{approval_id}").json()["arguments"] == {"amount": 5}
@@ -167,7 +182,13 @@ def test_guardrail_endpoints_require_auth(tmp_path, monkeypatch):
 
 def _cli(*args, db):
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
-    return subprocess.run([sys.executable, "-m", "faultline.cli", "--db", str(db), *args], capture_output=True, text=True, env=env, check=False)
+    return subprocess.run(
+        [sys.executable, "-m", "faultline.cli", "--db", str(db), *args],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
 
 
 def test_policy_and_halt_cli(tmp_path):
@@ -194,7 +215,10 @@ def test_policy_and_halt_cli(tmp_path):
     reapplied = json.loads(_cli("policy", "apply", str(policy_file), db=db).stdout)
     assert reapplied["enabled"] is True and reapplied["policy_id"] == json.loads(applied.stdout)["policy_id"]
     assert [item["name"] for item in json.loads(_cli("policy", "list", db=db).stdout)] == ["support-guardrails"]
-    assert json.loads(_cli("policy", "simulate", "support-guardrails", "--hours", "1", db=db).stdout)["approval_calls"] == 1
+    assert (
+        json.loads(_cli("policy", "simulate", "support-guardrails", "--hours", "1", db=db).stdout)["approval_calls"]
+        == 1
+    )
     assert json.loads(_cli("policy", "disable", "support-guardrails", db=db).stdout)["enabled"] is False
     assert json.loads(_cli("policy", "show", "support-guardrails", db=db).stdout)["mode"] == "monitor"
     assert _cli("policy", "show", "missing", db=db).returncode != 0

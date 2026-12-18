@@ -100,7 +100,11 @@ class FaultlineMCPServer:
         return {
             "protocolVersion": version,
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "faultline", "title": "Faultline traces", "version": self.version},
+            "serverInfo": {
+                "name": "faultline",
+                "title": "Faultline traces",
+                "version": self.version,
+            },
             "instructions": SERVER_INSTRUCTIONS,
         }
 
@@ -115,8 +119,14 @@ class FaultlineMCPServer:
         except _ToolError as exc:
             return {"content": [{"type": "text", "text": str(exc)}], "isError": True}
         except Exception as exc:
-            return {"content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}], "isError": True}
-        return {"content": [{"type": "text", "text": json.dumps(payload, indent=1, default=str)}], "isError": False}
+            return {
+                "content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}],
+                "isError": True,
+            }
+        return {
+            "content": [{"type": "text", "text": json.dumps(payload, indent=1, default=str)}],
+            "isError": False,
+        }
 
     # -- tools ------------------------------------------------------------------
     def _register_tools(self) -> None:
@@ -126,18 +136,28 @@ class FaultlineMCPServer:
             "List recent agent traces (newest first) with status, duration, tokens, cost, session, and error summary.",
             {
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20},
-                "status": {"type": "string", "enum": ["succeeded", "failed", "running", "cancelled"]},
-                "workflow": {"type": "string", "description": "Substring match on workflow/trace name"},
+                "status": {
+                    "type": "string",
+                    "enum": ["succeeded", "failed", "running", "cancelled"],
+                },
+                "workflow": {
+                    "type": "string",
+                    "description": "Substring match on workflow/trace name",
+                },
                 "session_id": {"type": "string"},
                 "user_id": {"type": "string"},
-                "query": {"type": "string", "description": "Free-text match on trace id, name, session, user"},
+                "query": {
+                    "type": "string",
+                    "description": "Free-text match on trace id, name, session, user",
+                },
             },
             self._list_traces,
             annotations=read_only,
         )
         self._tool(
             "get_trace",
-            "Get one trace as a compact span tree (name, type, status, duration, model, tokens, cost, errors). Set include_content to add truncated inputs/outputs.",
+            "Get one trace as a compact span tree (name, type, status, duration, model, tokens, cost, errors). Set "
+            "include_content to add truncated inputs/outputs.",
             {
                 "trace_id": {"type": "string"},
                 "include_content": {"type": "boolean", "default": False},
@@ -154,7 +174,12 @@ class FaultlineMCPServer:
             {
                 "trace_id": {"type": "string"},
                 "span_id": {"type": "string"},
-                "max_chars": {"type": "integer", "minimum": 100, "maximum": 100000, "default": 8000},
+                "max_chars": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 100000,
+                    "default": 8000,
+                },
             },
             self._get_span,
             required=["trace_id", "span_id"],
@@ -162,7 +187,8 @@ class FaultlineMCPServer:
         )
         self._tool(
             "diagnose_trace",
-            "Automatic insights for a trace: first failure (root cause), tool-call loops, repeated prompts, context growth, cache usage, slowest spans, costliest calls.",
+            "Automatic insights for a trace: first failure (root cause), tool-call loops, repeated prompts, context "
+            "growth, cache usage, slowest spans, costliest calls.",
             {"trace_id": {"type": "string"}},
             lambda args: trace_insights(self.store, _required(args, "trace_id")),
             required=["trace_id"],
@@ -193,7 +219,10 @@ class FaultlineMCPServer:
         self._tool(
             "list_sessions",
             "List multi-turn sessions/conversations (grouped traces) with trace counts, failures, and cost.",
-            {"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20}, "user_id": {"type": "string"}},
+            {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20},
+                "user_id": {"type": "string"},
+            },
             lambda args: self._require("list_sessions")(limit=int(args.get("limit", 20)), user_id=args.get("user_id")),
             annotations=read_only,
         )
@@ -207,16 +236,26 @@ class FaultlineMCPServer:
         )
         self._tool(
             "list_experiments",
-            "List experiments (a task run over a dataset and scored by evaluators), newest first, with mean scores and error counts.",
-            {"dataset": {"type": "string", "description": "Dataset name or id"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20}},
-            lambda args: self._require("list_experiments")(dataset=args.get("dataset"), limit=int(args.get("limit", 20))),
+            "List experiments (a task run over a dataset and scored by evaluators), newest first, with mean scores and "
+            "error counts.",
+            {
+                "dataset": {"type": "string", "description": "Dataset name or id"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20},
+            },
+            lambda args: self._require("list_experiments")(
+                dataset=args.get("dataset"), limit=int(args.get("limit", 20))
+            ),
             annotations=read_only,
         )
         self._tool(
             "compare_experiments",
-            "Compare two experiments item by item: which dataset items regressed or improved, score deltas, and cost change. "
+            "Compare two experiments item by item: which dataset items regressed or improved, score deltas, and cost "
+            "change. "
             "Use before shipping a prompt or model change.",
-            {"base": {"type": "string", "description": "Baseline experiment id"}, "candidate": {"type": "string", "description": "Candidate experiment id"}},
+            {
+                "base": {"type": "string", "description": "Baseline experiment id"},
+                "candidate": {"type": "string", "description": "Candidate experiment id"},
+            },
             self._compare_experiments,
             required=["base", "candidate"],
             annotations=read_only,
@@ -233,10 +272,18 @@ class FaultlineMCPServer:
         )
         self._tool(
             "list_access",
-            "What agents reached: outbound hosts (egress) and the data they read or wrote (retrievals, memory, databases, files), with how often and by how many agents. Use it to answer 'did anything talk to an unexpected domain?'.",
+            "What agents reached: outbound hosts (egress) and the data they read or wrote (retrievals, memory, "
+            "databases, files), with how often and by how many agents. Use it to answer 'did anything talk to an "
+            "unexpected domain?'.",
             {
-                "kind": {"type": "string", "enum": ["network", "retrieval", "memory", "db", "file", "api", "other"]},
-                "hours": {"type": "number", "description": "Only the last N hours; destinations first seen in the window are flagged is_new"},
+                "kind": {
+                    "type": "string",
+                    "enum": ["network", "retrieval", "memory", "db", "file", "api", "other"],
+                },
+                "hours": {
+                    "type": "number",
+                    "description": "Only the last N hours; destinations first seen in the window are flagged is_new",
+                },
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
             },
             self._list_access,
@@ -244,25 +291,41 @@ class FaultlineMCPServer:
         )
         self._tool(
             "list_swarms",
-            "Agent swarms (many agents working as one run, often across traces): status, agent count, failed agents, calls, tokens, and cost.",
-            {"limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}, "query": {"type": "string", "description": "Match swarm id, name, or service"}},
+            "Agent swarms (many agents working as one run, often across traces): status, agent count, failed agents, "
+            "calls, tokens, and cost.",
+            {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+                "query": {"type": "string", "description": "Match swarm id, name, or service"},
+            },
             lambda args: self._require("list_swarms")(limit=int(args.get("limit", 20)), query=args.get("query")),
             annotations=read_only,
         )
         self._tool(
             "get_swarm",
-            "One swarm: summary (agents, depth, fan-out, cost, errors), roles with their spawn/message edges, and insights such as failed agents or runaway fan-out. Use get_trace on an agent's trace_id for details.",
-            {"swarm_id": {"type": "string"}, "include_agents": {"type": "boolean", "default": False, "description": "Also return up to 200 individual agents"}},
+            "One swarm: summary (agents, depth, fan-out, cost, errors), roles with their spawn/message edges, and "
+            "insights such as failed agents or runaway fan-out. Use get_trace on an agent's trace_id for details.",
+            {
+                "swarm_id": {"type": "string"},
+                "include_agents": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Also return up to 200 individual agents",
+                },
+            },
             self._get_swarm,
             required=["swarm_id"],
             annotations=read_only,
         )
         self._tool(
             "add_score",
-            "Attach a score or feedback to a trace (e.g. after reviewing it): numeric value, boolean, or label, plus a comment.",
+            "Attach a score or feedback to a trace (e.g. after reviewing it): numeric value, boolean, or label, plus a "
+            "comment.",
             {
                 "trace_id": {"type": "string"},
-                "name": {"type": "string", "description": "Score name, e.g. 'correctness' or 'reviewer_verdict'"},
+                "name": {
+                    "type": "string",
+                    "description": "Score name, e.g. 'correctness' or 'reviewer_verdict'",
+                },
                 "value": {"type": ["number", "boolean", "string"]},
                 "comment": {"type": "string"},
                 "span_id": {"type": "string"},
@@ -286,7 +349,11 @@ class FaultlineMCPServer:
         required: list[str] | None = None,
         annotations: JsonObject | None = None,
     ) -> None:
-        schema: JsonObject = {"type": "object", "properties": properties, "additionalProperties": False}
+        schema: JsonObject = {
+            "type": "object",
+            "properties": properties,
+            "additionalProperties": False,
+        }
         if required:
             schema["required"] = required
         definition: JsonObject = {"name": name, "description": description, "inputSchema": schema}
@@ -297,7 +364,9 @@ class FaultlineMCPServer:
     def _require(self, method: str) -> Callable[..., Any]:
         function = getattr(self.store, method, None)
         if function is None:
-            raise _ToolError(f"The configured store does not support {method}; use a Faultline SQLite or PostgreSQL store.")
+            raise _ToolError(
+                f"The configured store does not support {method}; use a Faultline SQLite or PostgreSQL store."
+            )
         return function
 
     def _list_access(self, args: JsonObject) -> JsonObject:
@@ -305,7 +374,11 @@ class FaultlineMCPServer:
 
         hours = args.get("hours")
         since = (datetime.now(UTC) - timedelta(hours=float(hours))).isoformat() if hours else None
-        return {"destinations": self._require("access_summary")(since=since, limit=int(args.get("limit", 50)), kind=args.get("kind"))}
+        return {
+            "destinations": self._require("access_summary")(
+                since=since, limit=int(args.get("limit", 50)), kind=args.get("kind")
+            )
+        }
 
     def _get_swarm(self, args: JsonObject) -> JsonObject:
         detail = self._require("get_swarm")(_required(args, "swarm_id"))
@@ -314,7 +387,22 @@ class FaultlineMCPServer:
         result = {key: detail[key] for key in ("swarm_id", "name", "service_name", "summary", "roles", "insights")}
         if args.get("include_agents"):
             result["agents"] = [
-                {key: node[key] for key in ("key", "name", "kind", "status", "trace_id", "depth", "children", "llm_calls", "tool_calls", "cost", "error_message")}
+                {
+                    key: node[key]
+                    for key in (
+                        "key",
+                        "name",
+                        "kind",
+                        "status",
+                        "trace_id",
+                        "depth",
+                        "children",
+                        "llm_calls",
+                        "tool_calls",
+                        "cost",
+                        "error_message",
+                    )
+                }
                 for node in detail["nodes"][:200]
             ]
         return result
@@ -412,7 +500,10 @@ class FaultlineMCPServer:
         trace_id = _required(args, "trace_id")
         span_id = _required(args, "span_id")
         max_chars = int(args.get("max_chars", 8000))
-        span = next((item for item in self._require("list_spans")(trace_id) if item.get("span_id") == span_id), None)
+        span = next(
+            (item for item in self._require("list_spans")(trace_id) if item.get("span_id") == span_id),
+            None,
+        )
         if span is None:
             raise _ToolError(f"Span {span_id} not found in trace {trace_id}")
         detail = {key: value for key, value in span.items() if key not in {"input", "output", "metadata"}}
@@ -420,7 +511,8 @@ class FaultlineMCPServer:
         detail["output"] = _truncate(span.get("output"), max_chars)
         detail["metadata"] = _truncate(span.get("metadata"), max_chars)
         model_call = next(
-            (call for call in self._require("list_model_calls")(trace_id, 5000) if call.get("span_id") == span_id), None
+            (call for call in self._require("list_model_calls")(trace_id, 5000) if call.get("span_id") == span_id),
+            None,
         )
         if model_call is not None:
             detail["model_call"] = {

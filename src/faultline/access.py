@@ -45,7 +45,14 @@ MAX_RECORDS_PER_SPAN = 20
 CHUNK = 400  # ids per SQL statement, well under SQLite's variable limit
 MAX_DETAIL_CHARS = 300
 _URL = re.compile(r"https?://[^\s\"'<>)\]}]+", re.IGNORECASE)
-_HOST_ATTRIBUTES = ("url.full", "http.url", "server.address", "net.peer.name", "http.host", "peer.service")
+_HOST_ATTRIBUTES = (
+    "url.full",
+    "http.url",
+    "server.address",
+    "net.peer.name",
+    "http.host",
+    "peer.service",
+)
 
 ACCESS_SCHEMA = [
     """
@@ -65,7 +72,8 @@ ACCESS_SCHEMA = [
       primary key (workspace_id, access_id)
     )
     """,
-    "create index if not exists idx_resource_access_ws_target on resource_access(workspace_id, kind, target, created_at)",
+    "create index if not exists idx_resource_access_ws_target on resource_access(workspace_id, kind, target, "
+    "created_at)",
     "create index if not exists idx_resource_access_ws_trace on resource_access(workspace_id, trace_id, created_at)",
     "create index if not exists idx_resource_access_ws_created on resource_access(workspace_id, created_at)",
 ]
@@ -104,7 +112,14 @@ def hosts_in(value: Any, limit: int = MAX_RECORDS_PER_SPAN) -> list[str]:
             for key, nested in item.items():
                 if len(found) >= limit:
                     return
-                if isinstance(nested, str) and str(key).lower() in {"host", "hostname", "domain", "url", "endpoint", "base_url"}:
+                if isinstance(nested, str) and str(key).lower() in {
+                    "host",
+                    "hostname",
+                    "domain",
+                    "url",
+                    "endpoint",
+                    "base_url",
+                }:
                     host = host_of(nested)
                     if host and host not in found:
                         found.append(host)
@@ -148,12 +163,14 @@ def records_for(item: Any, capture_content: bool = True) -> list[JsonObject]:
             return
         if any(record["kind"] == kind and record["target"] == text for record in records):
             return
-        records.append({
-            "kind": kind,
-            "operation": operation,
-            "target": text[:500],
-            "detail": (str(detail)[:MAX_DETAIL_CHARS] if detail is not None else None) if capture_content else None,
-        })
+        records.append(
+            {
+                "kind": kind,
+                "operation": operation,
+                "target": text[:500],
+                "detail": (str(detail)[:MAX_DETAIL_CHARS] if detail is not None else None) if capture_content else None,
+            }
+        )
 
     for key in _HOST_ATTRIBUTES:
         host = host_of(attrs.get(key))
@@ -165,13 +182,28 @@ def records_for(item: Any, capture_content: bool = True) -> list[JsonObject]:
             add("network", "call", host, None)
     if item.category == "retrieval":
         store = item.data_source or _str(attrs.get("gen_ai.retrieval.store.id")) or "retrieval"
-        add("retrieval", "read", store, f"{len(item.documents)} documents" if item.documents else None)
+        add(
+            "retrieval",
+            "read",
+            store,
+            f"{len(item.documents)} documents" if item.documents else None,
+        )
     if item.category == "memory":
-        add("memory", MEMORY_OPERATION.get(str(item.operation or ""), "read"), item.memory_store or "memory", item.memory_key)
+        add(
+            "memory",
+            MEMORY_OPERATION.get(str(item.operation or ""), "read"),
+            item.memory_store or "memory",
+            item.memory_key,
+        )
     database = _str(attrs.get("db.namespace")) or _str(attrs.get("db.name")) or _str(attrs.get("db.collection.name"))
     system = _str(attrs.get("db.system.name")) or _str(attrs.get("db.system"))
     if system or database:
-        add("db", "read", f"{system}:{database}" if system and database else (database or system), _str(attrs.get("db.operation.name")))
+        add(
+            "db",
+            "read",
+            f"{system}:{database}" if system and database else (database or system),
+            _str(attrs.get("db.operation.name")),
+        )
     for key in ("file.path", "code.file.path", "code.filepath"):
         if attrs.get(key):
             add("file", "read", attrs[key], None)
@@ -182,9 +214,12 @@ def records_for(item: Any, capture_content: bool = True) -> list[JsonObject]:
         kind = _str(event_attrs.get("faultline.access.kind") or event_attrs.get("agentmesh.access.kind")) or "other"
         add(
             kind if kind in KINDS else "other",
-            _str(event_attrs.get("faultline.access.operation") or event_attrs.get("agentmesh.access.operation")) or "read",
+            _str(event_attrs.get("faultline.access.operation") or event_attrs.get("agentmesh.access.operation"))
+            or "read",
             event_attrs.get("faultline.access.target") or event_attrs.get("agentmesh.access.target"),
-            event_attrs.get("faultline.access.detail") if "faultline.access.detail" in event_attrs else event_attrs.get("agentmesh.access.detail"),
+            event_attrs.get("faultline.access.detail")
+            if "faultline.access.detail" in event_attrs
+            else event_attrs.get("agentmesh.access.detail"),
         )
     return records
 
@@ -196,7 +231,8 @@ def write_access(conn: sqlite3.Connection, item: Any, capture_content: bool = Tr
         conn.execute(
             """
             insert or ignore into resource_access
-            (workspace_id, access_id, trace_id, span_id, agent, service, kind, operation, target, detail, status, created_at)
+            (workspace_id, access_id, trace_id, span_id, agent, service, kind, operation, target, detail,
+                status, created_at)
             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
@@ -216,7 +252,13 @@ def write_access(conn: sqlite3.Connection, item: Any, capture_content: bool = Tr
         )
 
 
-MEMORY_OPERATION = {"create_memory": "write", "update_memory": "write", "upsert_memory": "write", "delete_memory": "delete", "search_memory": "read"}
+MEMORY_OPERATION = {
+    "create_memory": "write",
+    "update_memory": "write",
+    "upsert_memory": "write",
+    "delete_memory": "delete",
+    "search_memory": "read",
+}
 
 
 def _path_of(url: Any) -> str | None:
@@ -267,7 +309,9 @@ def list_access(
     return [dict(row) for row in rows]
 
 
-def access_summary(conn: sqlite3.Connection, since: str | None = None, limit: int = 100, kind: str | None = None) -> list[JsonObject]:
+def access_summary(
+    conn: sqlite3.Connection, since: str | None = None, limit: int = 100, kind: str | None = None
+) -> list[JsonObject]:
     """Every destination and resource agents touched, most used first."""
     ws = current_workspace_id()
     clauses: list[str] = ["workspace_id = ?"]
@@ -307,7 +351,8 @@ def access_summary(conn: sqlite3.Connection, since: str | None = None, limit: in
             earlier.update(
                 (row["kind"], row["target"])
                 for row in conn.execute(
-                    f"select distinct kind, target from resource_access where workspace_id = ? and created_at < ? and target in ({marks})",
+                    "select distinct kind, target from resource_access where workspace_id = ? and created_at < ? and "
+                    f"target in ({marks})",
                     (ws, since, *chunk),
                 ).fetchall()
             )

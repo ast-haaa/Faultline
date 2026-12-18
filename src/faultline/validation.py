@@ -6,7 +6,6 @@ from faultline.storage import SQLiteStore
 from faultline.tenant import current_workspace_id
 from faultline.types import JsonObject
 
-
 VALID_STATUSES = {"running", "succeeded", "failed", "cancelled", "retry", "event"}
 
 
@@ -34,40 +33,141 @@ def validate_traces(store: SQLiteStore, limit: int = 200) -> JsonObject:
         span_ids = {str(span["span_id"]) for span in spans}
         roots = [span for span in spans if not span.get("parent_span_id")]
         if not trace_id:
-            _add_issue(issues, counters, invalid_trace_ids, trace_id, "missing_trace_id", "Trace is missing trace_id.")
+            _add_issue(
+                issues,
+                counters,
+                invalid_trace_ids,
+                trace_id,
+                "missing_trace_id",
+                "Trace is missing trace_id.",
+            )
         if len(roots) == 0:
-            _add_issue(issues, counters, invalid_trace_ids, trace_id, "missing_root_spans", "Trace has no root span.")
+            _add_issue(
+                issues,
+                counters,
+                invalid_trace_ids,
+                trace_id,
+                "missing_root_spans",
+                "Trace has no root span.",
+            )
         if len(roots) > 1:
-            _add_issue(issues, counters, invalid_trace_ids, trace_id, "multiple_root_spans", f"Expected one root span, found {len(roots)}.")
+            _add_issue(
+                issues,
+                counters,
+                invalid_trace_ids,
+                trace_id,
+                "multiple_root_spans",
+                f"Expected one root span, found {len(roots)}.",
+            )
         for span in spans:
             span_id = str(span["span_id"])
             parent = span.get("parent_span_id")
             if parent and str(parent) not in span_ids:
-                _add_issue(issues, counters, invalid_trace_ids, trace_id, "orphan_spans", f"Span {span_id} references missing parent {parent}.", span_id)
+                _add_issue(
+                    issues,
+                    counters,
+                    invalid_trace_ids,
+                    trace_id,
+                    "orphan_spans",
+                    f"Span {span_id} references missing parent {parent}.",
+                    span_id,
+                )
                 counters["missing_parent_spans"] += 1
             status = str(span.get("status"))
             if status not in VALID_STATUSES:
-                _add_issue(issues, counters, invalid_trace_ids, trace_id, "invalid_status", f"Span {span_id} has invalid status {status}.", span_id)
+                _add_issue(
+                    issues,
+                    counters,
+                    invalid_trace_ids,
+                    trace_id,
+                    "invalid_status",
+                    f"Span {span_id} has invalid status {status}.",
+                    span_id,
+                )
             if _timestamp_invalid(span):
-                _add_issue(issues, counters, invalid_trace_ids, trace_id, "invalid_timestamps", f"Span {span_id} has invalid timestamps.", span_id)
+                _add_issue(
+                    issues,
+                    counters,
+                    invalid_trace_ids,
+                    trace_id,
+                    "invalid_timestamps",
+                    f"Span {span_id} has invalid timestamps.",
+                    span_id,
+                )
             if _duration_negative(span):
-                _add_issue(issues, counters, invalid_trace_ids, trace_id, "negative_durations", f"Span {span_id} has negative duration.", span_id)
+                _add_issue(
+                    issues,
+                    counters,
+                    invalid_trace_ids,
+                    trace_id,
+                    "negative_durations",
+                    f"Span {span_id} has negative duration.",
+                    span_id,
+                )
             if status == "failed" and not (span.get("error_type") or span.get("error_message")):
-                _add_issue(issues, counters, invalid_trace_ids, trace_id, "failed_spans_without_errors", f"Failed span {span_id} has no error fields.", span_id)
+                _add_issue(
+                    issues,
+                    counters,
+                    invalid_trace_ids,
+                    trace_id,
+                    "failed_spans_without_errors",
+                    f"Failed span {span_id} has no error fields.",
+                    span_id,
+                )
         for call in store.list_model_calls(trace_id):
             if call.get("span_id") not in span_ids:
-                _add_issue(issues, counters, invalid_trace_ids, trace_id, "model_calls_without_spans", "Model call does not link to an existing span.", str(call.get("span_id")))
+                _add_issue(
+                    issues,
+                    counters,
+                    invalid_trace_ids,
+                    trace_id,
+                    "model_calls_without_spans",
+                    "Model call does not link to an existing span.",
+                    str(call.get("span_id")),
+                )
             if not call.get("provider") or not call.get("model"):
-                _add_issue(issues, counters, invalid_trace_ids, trace_id, "missing_model_metadata", "Model call is missing provider or model.", str(call.get("span_id")))
+                _add_issue(
+                    issues,
+                    counters,
+                    invalid_trace_ids,
+                    trace_id,
+                    "missing_model_metadata",
+                    "Model call is missing provider or model.",
+                    str(call.get("span_id")),
+                )
         for call in store.list_tool_calls(trace_id):
             if call.get("span_id") not in span_ids:
-                _add_issue(issues, counters, invalid_trace_ids, trace_id, "tool_calls_without_spans", "Tool call does not link to an existing span.", str(call.get("span_id")))
+                _add_issue(
+                    issues,
+                    counters,
+                    invalid_trace_ids,
+                    trace_id,
+                    "tool_calls_without_spans",
+                    "Tool call does not link to an existing span.",
+                    str(call.get("span_id")),
+                )
         for operation in store.list_memory_operations(trace_id):
             if operation.get("span_id") not in span_ids:
-                _add_issue(issues, counters, invalid_trace_ids, trace_id, "memory_ops_without_spans", "Memory operation does not link to an existing span.", str(operation.get("span_id")))
+                _add_issue(
+                    issues,
+                    counters,
+                    invalid_trace_ids,
+                    trace_id,
+                    "memory_ops_without_spans",
+                    "Memory operation does not link to an existing span.",
+                    str(operation.get("span_id")),
+                )
         for checkpoint in store.list_checkpoints(trace_id):
             if not checkpoint.get("state"):
-                _add_issue(issues, counters, invalid_trace_ids, trace_id, "broken_replay_checkpoints", "Replay checkpoint has empty state.", str(checkpoint.get("checkpoint_id")))
+                _add_issue(
+                    issues,
+                    counters,
+                    invalid_trace_ids,
+                    trace_id,
+                    "broken_replay_checkpoints",
+                    "Replay checkpoint has empty state.",
+                    str(checkpoint.get("checkpoint_id")),
+                )
         _validate_cost_records(store, trace_id, span_ids, issues, counters, invalid_trace_ids)
     return {
         "status": "ok" if not issues else "issues_found",

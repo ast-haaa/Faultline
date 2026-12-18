@@ -2,15 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import json
-import socket
-import urllib.parse
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from faultline.errors import FaultlineError, ErrorKind
+from faultline.errors import ErrorKind, FaultlineError
 from faultline.types import JsonObject, safe_json
 
 
@@ -127,8 +126,14 @@ class OpenAICompatibleProvider:
         usage = decoded.get("usage", {}) if isinstance(decoded.get("usage"), dict) else {}
         raw = safe_json(decoded) if isinstance(decoded, dict) else {}
         if isinstance(raw, dict):
-            prompt_details = usage.get("prompt_tokens_details") if isinstance(usage.get("prompt_tokens_details"), dict) else {}
-            completion_details = usage.get("completion_tokens_details") if isinstance(usage.get("completion_tokens_details"), dict) else {}
+            prompt_details = (
+                usage.get("prompt_tokens_details") if isinstance(usage.get("prompt_tokens_details"), dict) else {}
+            )
+            completion_details = (
+                usage.get("completion_tokens_details")
+                if isinstance(usage.get("completion_tokens_details"), dict)
+                else {}
+            )
             raw["cached_tokens"] = int(prompt_details.get("cached_tokens") or 0)
             raw["reasoning_tokens"] = int(completion_details.get("reasoning_tokens") or 0)
         return ModelResponse(
@@ -302,10 +307,21 @@ def _post_json(url: str, body: bytes, headers: dict[str, str], timeout_seconds: 
                 or response.headers.get("request-id")
             )
     except urllib.error.HTTPError as exc:
-        kind = ErrorKind.RATE_LIMIT if exc.code == 429 else ErrorKind.SECURITY if exc.code in {401, 403} else ErrorKind.MODEL
+        kind = (
+            ErrorKind.RATE_LIMIT
+            if exc.code == 429
+            else ErrorKind.SECURITY
+            if exc.code in {401, 403}
+            else ErrorKind.MODEL
+        )
         retryable = exc.code in {408, 409, 425, 429, 500, 502, 503, 504}
-        raise FaultlineError(f"Provider HTTP {exc.code}: {exc.reason}", kind, {"status_code": exc.code}, retryable=retryable) from exc
-    except (TimeoutError, socket.timeout) as exc:
+        raise FaultlineError(
+            f"Provider HTTP {exc.code}: {exc.reason}",
+            kind,
+            {"status_code": exc.code},
+            retryable=retryable,
+        ) from exc
+    except TimeoutError as exc:
         raise FaultlineError("Provider request timed out", ErrorKind.TIMEOUT, {}, retryable=True) from exc
     except urllib.error.URLError as exc:
         raise FaultlineError(str(exc.reason), ErrorKind.MODEL, {}, retryable=True) from exc

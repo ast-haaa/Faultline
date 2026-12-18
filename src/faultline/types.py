@@ -51,7 +51,9 @@ SECRET_PATTERNS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]+:[^@\s]+@[^/\s]+", re.IGNORECASE),
     re.compile(r"(?i)(password|passwd|pwd|api_key|apikey|token|secret|webhook_secret)=([^&\s]+)"),
-    re.compile(r'(?i)"(password|passwd|pwd|api_key|apikey|access_token|refresh_token|client_secret|webhook_secret|secret)"\s*:\s*"([^"]+)"'),
+    re.compile(
+        r'(?i)"(password|passwd|pwd|api_key|apikey|access_token|refresh_token|client_secret|webhook_secret|secret)"\s*:\s*"([^"]+)"'
+    ),
 ]
 
 REDACTED = "[REDACTED]"

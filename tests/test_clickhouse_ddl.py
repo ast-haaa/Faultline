@@ -88,9 +88,11 @@ def test_an_undeclared_table_is_refused():
 def test_every_table_in_the_real_schema_translates_or_says_why(tmp_path):
     """Run the whole shipped schema through it, so the gaps are counted rather than discovered later."""
     store = create_store(str(tmp_path / "schema.db"))
-    statements = store._read(lambda conn: conn.execute(  # noqa: SLF001
-        "select name, sql from sqlite_master where type = 'table' and name not like 'sqlite_%'"
-    ).fetchall())
+    statements = store._read(
+        lambda conn: conn.execute(  # noqa: SLF001
+            "select name, sql from sqlite_master where type = 'table' and name not like 'sqlite_%'"
+        ).fetchall()
+    )
     store.close()
 
     translated, refused = {}, {}

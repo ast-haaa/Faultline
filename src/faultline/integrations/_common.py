@@ -59,7 +59,17 @@ def given(kwargs: dict[str, Any], key: str) -> Any:
     return value if is_given(value) else None
 
 
-POLICY_REQUEST_KEYS = ("model", "messages", "input", "instructions", "system", "tools", "max_tokens", "max_completion_tokens", "max_output_tokens")
+POLICY_REQUEST_KEYS = (
+    "model",
+    "messages",
+    "input",
+    "instructions",
+    "system",
+    "tools",
+    "max_tokens",
+    "max_completion_tokens",
+    "max_output_tokens",
+)
 
 
 def policy_arguments(kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -75,7 +85,11 @@ def safe(function: Callable[..., None], *args: Any) -> None:
 
 
 def call_sync(
-    handler: Handler, original: Callable[..., Any], resource: Any, args: tuple[Any, ...], kwargs: dict[str, Any]
+    handler: Handler,
+    original: Callable[..., Any],
+    resource: Any,
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
 ) -> Any:
     if _in_call.get():
         return original(resource, *args, **kwargs)
@@ -98,7 +112,11 @@ def call_sync(
 
 
 async def call_async(
-    handler: Handler, original: Callable[..., Any], resource: Any, args: tuple[Any, ...], kwargs: dict[str, Any]
+    handler: Handler,
+    original: Callable[..., Any],
+    resource: Any,
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
 ) -> Any:
     if _in_call.get():
         return await original(resource, *args, **kwargs)

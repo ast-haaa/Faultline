@@ -45,7 +45,11 @@ def test_run_experiment_scores_every_item_and_links_traces(local_sdk):
             return {"France": "Paris", "Japan": "Kyoto", "Peru": "Lima"}[input["country"]]
 
     result = faultline.run_experiment(
-        "capitals", v1, [ExactMatch(), LLMJudge("correctness", judge=_judge)], name="v1", max_concurrency=2
+        "capitals",
+        v1,
+        [ExactMatch(), LLMJudge("correctness", judge=_judge)],
+        name="v1",
+        max_concurrency=2,
     )
 
     assert result.persisted
@@ -65,7 +69,10 @@ def test_run_experiment_scores_every_item_and_links_traces(local_sdk):
     # Each item ran in its own trace, with the task's spans nested inside and scores attached.
     trace = store.get_observable_trace(by_item["jp"]["trace_id"])
     assert trace is not None and "experiment" in trace["tags"]
-    assert {span["name"] for span in store.list_spans(trace["trace_id"])} >= {"experiment:v1", "lookup"}
+    assert {span["name"] for span in store.list_spans(trace["trace_id"])} >= {
+        "experiment:v1",
+        "lookup",
+    }
     scores = {score["name"]: score for score in store.list_scores(trace_id=trace["trace_id"])}
     assert scores["exact_match"]["value"] == 0 and scores["exact_match"]["source"] == "experiment"
     assert scores["correctness"]["passed"] is False
@@ -79,7 +86,10 @@ def test_compare_experiments_finds_regressions_and_improvements(local_sdk):
     store.create_dataset("capitals")
     store.add_dataset_items("capitals", CAPITALS)
     v1 = faultline.run_experiment(
-        "capitals", lambda input: {"France": "Paris", "Japan": "Kyoto", "Peru": "Lima"}[input["country"]], [ExactMatch()], name="v1"
+        "capitals",
+        lambda input: {"France": "Paris", "Japan": "Kyoto", "Peru": "Lima"}[input["country"]],
+        [ExactMatch()],
+        name="v1",
     )
 
     async def v2(input):
@@ -92,7 +102,13 @@ def test_compare_experiments_finds_regressions_and_improvements(local_sdk):
     assert v2_result.summary["errors"] == 1
 
     comparison = store.compare_experiments(v1.experiment_id, v2_result.experiment_id)
-    assert comparison["counts"] == {"improved": 1, "regressed": 1, "unchanged": 1, "added": 0, "removed": 0}
+    assert comparison["counts"] == {
+        "improved": 1,
+        "regressed": 1,
+        "unchanged": 1,
+        "added": 0,
+        "removed": 0,
+    }
     changes = {row["item_id"]: row["change"] for row in comparison["items"]}
     assert changes == {"jp": "improved", "pe": "regressed", "fr": "unchanged"}
     assert comparison["items"][0]["change"] == "regressed"
@@ -120,8 +136,15 @@ def test_inline_items_and_add_trace_to_dataset(local_sdk):
         store.add_trace_to_dataset("support-regressions", "0" * 32)
 
     # Plain dicts work without a stored dataset, and get stable ids so runs compare.
-    first = faultline.run_experiment([{"input": "hello"}], lambda text, item: text.upper(), [Contains("HELLO", case_sensitive=True)], name="inline")
-    second = faultline.run_experiment([{"input": "hello"}], str.lower, [Contains("HELLO", case_sensitive=True)], name="inline-2")
+    first = faultline.run_experiment(
+        [{"input": "hello"}],
+        lambda text, item: text.upper(),
+        [Contains("HELLO", case_sensitive=True)],
+        name="inline",
+    )
+    second = faultline.run_experiment(
+        [{"input": "hello"}], str.lower, [Contains("HELLO", case_sensitive=True)], name="inline-2"
+    )
     assert first.results[0].item_id == second.results[0].item_id
     assert first.score("contains") == 1.0 and second.score("contains") == 0.0
     assert store.compare_experiments(first.experiment_id, second.experiment_id)["counts"]["regressed"] == 1
@@ -129,7 +152,14 @@ def test_inline_items_and_add_trace_to_dataset(local_sdk):
 
 def test_builtin_evaluators_and_function_evaluators():
     def run(ev, **kwargs):
-        return asyncio.run(run_evaluator(ev, input=kwargs.get("input"), output=kwargs.get("output"), expected=kwargs.get("expected")))
+        return asyncio.run(
+            run_evaluator(
+                ev,
+                input=kwargs.get("input"),
+                output=kwargs.get("output"),
+                expected=kwargs.get("expected"),
+            )
+        )
 
     assert run(ExactMatch(), output="  Paris ", expected="paris").passed is True
     assert run(ExactMatch(), output={"a": 1}, expected={"a": 1}).score == 1.0
@@ -140,7 +170,14 @@ def test_builtin_evaluators_and_function_evaluators():
     assert run(JSONValid(required_keys=["id"]), output='```json\n{"id": 1}\n```').passed is True
     assert run(JSONValid(required_keys=["id"]), output='{"name": 1}').comment == "missing keys: id"
     assert run(JSONValid(), output="not json").passed is False
-    assert run(Similarity(threshold=0.8), output="The capital is Paris", expected="the capital is paris.").passed is True
+    assert (
+        run(
+            Similarity(threshold=0.8),
+            output="The capital is Paris",
+            expected="the capital is paris.",
+        ).passed
+        is True
+    )
 
     @evaluator(name="short")
     def short(output):
@@ -176,7 +213,12 @@ def test_builtin_evaluators_and_function_evaluators():
 def test_llm_judge_with_model_provider():
     provider = faultline.MockModelProvider(['{"score": 0.9, "reason": "grounded"}'])
     result = asyncio.run(
-        run_evaluator(LLMJudge("faithfulness", provider=provider, model="mock-judge"), input="ctx", output="a", expected=None)
+        run_evaluator(
+            LLMJudge("faithfulness", provider=provider, model="mock-judge"),
+            input="ctx",
+            output="a",
+            expected=None,
+        )
     )
     assert result.score == pytest.approx(0.9) and result.comment == "grounded"
     assert result.metadata["judge_model"] == "mock-judge"
@@ -227,8 +269,14 @@ def test_dataset_and_experiment_api(db_url):
         "status": "completed",
         "evaluators": ["exact_match"],
         "results": [
-            {"item_id": item_id, "input": "hours?", "expected": "9-5", "output": "9-5", "duration_ms": 12.5,
-             "scores": [{"name": "exact_match", "score": 1.0, "passed": True}]}
+            {
+                "item_id": item_id,
+                "input": "hours?",
+                "expected": "9-5",
+                "output": "9-5",
+                "duration_ms": 12.5,
+                "scores": [{"name": "exact_match", "score": 1.0, "passed": True}],
+            }
         ],
     }
     saved = client.post("/api/experiments", json=experiment).json()
@@ -251,7 +299,10 @@ class _AgentMeshStub(BaseHTTPRequestHandler):
 
     posted: list[tuple[str, dict]] = []
 
-    items = [{"item_id": "a", "input": 2, "expected": 4}, {"item_id": "b", "input": 3, "expected": 6}]
+    items = [
+        {"item_id": "a", "input": 2, "expected": 4},
+        {"item_id": "b", "input": 3, "expected": 6},
+    ]
     pages: list[str] = []
 
     def do_GET(self):
@@ -262,7 +313,15 @@ class _AgentMeshStub(BaseHTTPRequestHandler):
             type(self).pages.append(self.path)
             offset = int(parse_qs(url.query).get("offset", ["0"])[0])
             page = type(self).items[offset : offset + 1]
-            self._send(200, {"dataset_id": "ds_1", "name": "remote set", "item_count": len(type(self).items), "items": page})
+            self._send(
+                200,
+                {
+                    "dataset_id": "ds_1",
+                    "name": "remote set",
+                    "item_count": len(type(self).items),
+                    "items": page,
+                },
+            )
         else:
             self._send(404, {"error": "dataset_not_found"})
 
@@ -270,7 +329,12 @@ class _AgentMeshStub(BaseHTTPRequestHandler):
         length = int(self.headers.get("content-length", 0))
         payload = json.loads(self.rfile.read(length) or b"{}")
         type(self).posted.append((self.path, payload))
-        self._send(200, {"summary": {"items": len(payload.get("results") or []), "errors": 0, "scores": {}}} if self.path == "/api/experiments" else {})
+        self._send(
+            200,
+            {"summary": {"items": len(payload.get("results") or []), "errors": 0, "scores": {}}}
+            if self.path == "/api/experiments"
+            else {},
+        )
 
     def _send(self, status, body):
         data = json.dumps(body).encode()
@@ -345,11 +409,31 @@ def test_cli_datasets_experiments_and_alerts(tmp_path):
     task_file = tmp_path / "capital_task.py"
     task_file.write_text(TASK_MODULE, encoding="utf-8")
 
-    assert json.loads(_cli("datasets", "import", "capitals", str(items), db=db).stdout) == {"dataset": "capitals", "imported": 3}
-    assert _cli("datasets", "add", "capitals", "--input", '{"country": "Chile"}', "--expected", "Santiago", db=db).returncode == 0
+    assert json.loads(_cli("datasets", "import", "capitals", str(items), db=db).stdout) == {
+        "dataset": "capitals",
+        "imported": 3,
+    }
+    assert (
+        _cli(
+            "datasets",
+            "add",
+            "capitals",
+            "--input",
+            '{"country": "Chile"}',
+            "--expected",
+            "Santiago",
+            db=db,
+        ).returncode
+        == 0
+    )
     assert json.loads(_cli("datasets", "list", db=db).stdout)[0]["item_count"] == 4
     exported = _cli("datasets", "export", "capitals", db=db).stdout.splitlines()
-    assert [json.loads(line)["expected"] for line in exported] == ["Paris", "Tokyo", "Lima", "Santiago"]
+    assert [json.loads(line)["expected"] for line in exported] == [
+        "Paris",
+        "Tokyo",
+        "Lima",
+        "Santiago",
+    ]
     export_file = tmp_path / "capitals-export.jsonl"
     export_file.write_text("\n".join(exported) + "\n", encoding="utf-8")
     assert json.loads(_cli("datasets", "import", "capitals-copy", str(export_file), db=db).stdout)["imported"] == 4
@@ -359,30 +443,84 @@ def test_cli_datasets_experiments_and_alerts(tmp_path):
     assert missing.returncode == 1 and "dataset not found: nope" in missing.stderr
 
     evaluators = ["--evaluator", "exact_match", "--evaluator", f"{task_file}:mentions_city"]
-    first = _cli("experiments", "run", "--dataset", "capitals", "--task", f"{task_file}:v1", *evaluators,
-                 "--name", "v1", "--fail-under", "exact_match=0.9", "--json", db=db)
+    first = _cli(
+        "experiments",
+        "run",
+        "--dataset",
+        "capitals",
+        "--task",
+        f"{task_file}:v1",
+        *evaluators,
+        "--name",
+        "v1",
+        "--fail-under",
+        "exact_match=0.9",
+        "--json",
+        db=db,
+    )
     assert first.returncode == 1, first.stderr
     v1 = json.loads(first.stdout)
     assert v1["summary"]["scores"]["exact_match"]["mean"] == 0.75
     assert v1["summary"]["scores"]["mentions_city"]["pass_rate"] == 0.75
     assert v1["failed_thresholds"] == [{"evaluator": "exact_match", "minimum": 0.9, "actual": 0.75}]
 
-    second = _cli("experiments", "run", "--dataset", "capitals", "--task", f"{task_file}:v2", *evaluators,
-                  "--name", "v2", "--baseline", v1["experiment_id"], "--fail-on-regression", db=db)
+    second = _cli(
+        "experiments",
+        "run",
+        "--dataset",
+        "capitals",
+        "--task",
+        f"{task_file}:v2",
+        *evaluators,
+        "--name",
+        "v2",
+        "--baseline",
+        v1["experiment_id"],
+        "--fail-on-regression",
+        db=db,
+    )
     assert second.returncode == 1, second.stderr
     assert "exact_match: 0.750" in second.stdout
     assert "1 improved, 1 regressed, 2 unchanged" in second.stdout
 
-    third = _cli("experiments", "run", "--dataset", "capitals", "--task", f"{task_file}:v2", "--evaluator", "contains",
-                 "--fail-under", "contains=0.7", db=db)
+    third = _cli(
+        "experiments",
+        "run",
+        "--dataset",
+        "capitals",
+        "--task",
+        f"{task_file}:v2",
+        "--evaluator",
+        "contains",
+        "--fail-under",
+        "contains=0.7",
+        db=db,
+    )
     assert third.returncode == 0, third.stderr
     listed = json.loads(_cli("experiments", "list", "--dataset", "capitals", db=db).stdout)
     assert len(listed) == 3 and {row["name"] for row in listed} >= {"v1", "v2"}
-    comparison = json.loads(_cli("experiments", "compare", listed[2]["experiment_id"], listed[1]["experiment_id"], db=db).stdout)
+    comparison = json.loads(
+        _cli("experiments", "compare", listed[2]["experiment_id"], listed[1]["experiment_id"], db=db).stdout
+    )
     assert comparison["counts"]["regressed"] == 1
 
-    created = json.loads(_cli("alerts", "add", "--name", "any-failure", "--kind", "failure_count", "--threshold", "0",
-                              "--window", "1h", "--webhook", "https://hooks.slack.com/services/T0/B0/secret123", db=db).stdout)
+    created = json.loads(
+        _cli(
+            "alerts",
+            "add",
+            "--name",
+            "any-failure",
+            "--kind",
+            "failure_count",
+            "--threshold",
+            "0",
+            "--window",
+            "1h",
+            "--webhook",
+            "https://hooks.slack.com/services/T0/B0/secret123",
+            db=db,
+        ).stdout
+    )
     assert created["channel"]["format"] == "slack" and "secret123" not in created["channel"]["url"]
     fired = json.loads(_cli("alerts", "check", "--no-deliver", db=db).stdout)["fired"]
     assert fired[0]["rule_name"] == "any-failure" and fired[0]["delivery_error"] == "delivery skipped"
@@ -406,9 +544,15 @@ def test_dataset_items_are_copied_between_datasets_and_paged(db_url):
     # Re-adding an item to its own dataset still updates it in place.
     store.add_dataset_items("source", [{"item_id": "fr", "input": {"country": "France"}, "expected": "Paris, France"}])
     source = store.get_dataset("source")
-    assert source["item_count"] == 3 and {item["item_id"]: item["expected"] for item in source["items"]}["fr"] == "Paris, France"
+    assert (
+        source["item_count"] == 3
+        and {item["item_id"]: item["expected"] for item in source["items"]}["fr"] == "Paris, France"
+    )
 
-    assert [item["item_id"] for item in store.get_dataset("source", limit=2)["items"]] == ["fr", "jp"]
+    assert [item["item_id"] for item in store.get_dataset("source", limit=2)["items"]] == [
+        "fr",
+        "jp",
+    ]
     assert [item["item_id"] for item in store.get_dataset("source", limit=2, offset=2)["items"]] == ["pe"]
     assert len(store.get_dataset("source", limit=None, offset=1)["items"]) == 2
     with pytest.raises(ValueError):
@@ -422,7 +566,9 @@ def test_experiments_use_every_item_of_large_datasets(tmp_path):
     store.add_dataset_items("large", [{"input": index} for index in range(5003)])
     faultline.init(enabled=False)
     try:
-        result = faultline.run_experiment("large", lambda value: value, [], name="all-items", max_concurrency=32, store=store)
+        result = faultline.run_experiment(
+            "large", lambda value: value, [], name="all-items", max_concurrency=32, store=store
+        )
     finally:
         faultline.shutdown()
     assert result.summary["items"] == 5003

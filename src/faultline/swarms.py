@@ -115,7 +115,8 @@ SWARM_SCHEMA = [
       primary key (workspace_id, message_id)
     )
     """,
-    "create index if not exists idx_agent_messages_log_ws_trace on agent_messages_log(workspace_id, trace_id, created_at)",
+    "create index if not exists idx_agent_messages_log_ws_trace on agent_messages_log(workspace_id, trace_id, "
+    "created_at)",
 ]
 
 
@@ -126,8 +127,14 @@ SWARM_SCHEMA = [
 
 def span_swarm(attributes: dict[str, Any], resource: dict[str, Any]) -> tuple[str | None, str | None]:
     """The swarm id and name a span declares, from its attributes or its resource."""
-    swarm_id = next((str(source[key]) for source in (attributes, resource) for key in SWARM_ID_KEYS if source.get(key)), None)
-    name = next((str(source[key]) for source in (attributes, resource) for key in SWARM_NAME_KEYS if source.get(key)), None)
+    swarm_id = next(
+        (str(source[key]) for source in (attributes, resource) for key in SWARM_ID_KEYS if source.get(key)),
+        None,
+    )
+    name = next(
+        (str(source[key]) for source in (attributes, resource) for key in SWARM_NAME_KEYS if source.get(key)),
+        None,
+    )
     return swarm_id, name
 
 
@@ -140,7 +147,15 @@ def write_trace_swarms(conn: sqlite3.Connection, trace_id: str, items: Iterable[
         span = item.span
         swarm_id, name = span_swarm(span.attributes, span.resource)
         if swarm_id:
-            entry = declared.setdefault(swarm_id, {"name": None, "service": item.service_name, "environment": item.environment, "seen": span.start_time})
+            entry = declared.setdefault(
+                swarm_id,
+                {
+                    "name": None,
+                    "service": item.service_name,
+                    "environment": item.environment,
+                    "seen": span.start_time,
+                },
+            )
             entry["name"] = entry["name"] or name
             entry["seen"] = max(str(entry["seen"]), str(span.end_time or span.start_time))
         for link in span.links:
@@ -153,14 +168,31 @@ def write_trace_swarms(conn: sqlite3.Connection, trace_id: str, items: Iterable[
                     (ws, link["trace_id"]),
                 ).fetchone()
                 if row is not None:
-                    declared.setdefault(str(row["swarm_id"]), {"name": None, "service": item.service_name, "environment": item.environment, "seen": item.span.start_time})
+                    declared.setdefault(
+                        str(row["swarm_id"]),
+                        {
+                            "name": None,
+                            "service": item.service_name,
+                            "environment": item.environment,
+                            "seen": item.span.start_time,
+                        },
+                    )
     now = utc_now()
     batch_start = min(str(item.span.start_time) for item in items)
     for swarm_id, entry in declared.items():
         seen = str(entry["seen"])
         conn.execute(
-            "insert into swarms (workspace_id, swarm_id, name, service_name, environment, first_seen_at, last_seen_at) values (?, ?, ?, ?, ?, ?, ?)",
-            (ws, swarm_id, entry["name"], entry["service"], entry["environment"], batch_start, seen),
+            "insert into swarms (workspace_id, swarm_id, name, service_name, environment, first_seen_at, last_seen_at) "
+            "values (?, ?, ?, ?, ?, ?, ?)",
+            (
+                ws,
+                swarm_id,
+                entry["name"],
+                entry["service"],
+                entry["environment"],
+                batch_start,
+                seen,
+            ),
         )
         conn.execute(
             "insert or ignore into swarm_traces (workspace_id, swarm_id, trace_id, added_at) values (?, ?, ?, ?)",
@@ -175,13 +207,22 @@ def write_messages(conn: sqlite3.Connection, item: Any, capture_content: bool) -
         if event.get("name") not in MESSAGE_EVENTS:
             continue
         attrs = event.get("attributes") or {}
-        content = (attrs.get("faultline.message.content") if "faultline.message.content" in attrs else attrs.get("agentmesh.message.content")) if capture_content else None
+        content = (
+            (
+                attrs.get("faultline.message.content")
+                if "faultline.message.content" in attrs
+                else attrs.get("agentmesh.message.content")
+            )
+            if capture_content
+            else None
+        )
         if isinstance(content, str) and len(content) > MESSAGE_CONTENT_CHARS:
             content = content[:MESSAGE_CONTENT_CHARS] + "…"
         conn.execute(
             """
             insert or ignore into agent_messages_log
-            (workspace_id, message_id, trace_id, span_id, from_agent, to_agent, to_trace_id, to_span_id, kind, content_json, created_at)
+            (workspace_id, message_id, trace_id, span_id, from_agent, to_agent, to_trace_id, to_span_id, kind,
+                content_json, created_at)
             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
@@ -206,10 +247,19 @@ def _write_link(conn: sqlite3.Connection, span: Any, link: JsonObject) -> None:
     link_type = next((_text(attributes.get(k)) for k in LINK_TYPE_KEYS if attributes.get(k)), None) or "link"
     conn.execute(
         """
-        insert or ignore into span_links (workspace_id, span_id, trace_id, linked_trace_id, linked_span_id, link_type, attributes_json)
+        insert or ignore into span_links (workspace_id, span_id, trace_id, linked_trace_id, linked_span_id,
+            link_type, attributes_json)
         values (?, ?, ?, ?, ?, ?, ?)
         """,
-        (ws, span.span_id, span.trace_id, link["trace_id"], link["span_id"], link_type, dumps_json(attributes)),
+        (
+            ws,
+            span.span_id,
+            span.trace_id,
+            link["trace_id"],
+            link["span_id"],
+            link_type,
+            dumps_json(attributes),
+        ),
     )
 
 
@@ -224,7 +274,13 @@ def _text(value: Any) -> str | None:
 # ---------------------------------------------------------------------------
 
 
-def list_swarms(conn: sqlite3.Connection, limit: int = 50, offset: int = 0, query: str | None = None, since: str | None = None) -> list[JsonObject]:
+def list_swarms(
+    conn: sqlite3.Connection,
+    limit: int = 50,
+    offset: int = 0,
+    query: str | None = None,
+    since: str | None = None,
+) -> list[JsonObject]:
     ws = current_workspace_id()
     clauses: list[str] = ["s.workspace_id = ?"]
     params: list[Any] = [ws]
@@ -251,8 +307,10 @@ def list_swarms(conn: sqlite3.Connection, limit: int = 50, offset: int = 0, quer
             select st.swarm_id,
               count(distinct sp.trace_id) as traces,
               sum(case when sp.event_type in ('agent.invoke', 'agent.started') then 1 else 0 end) as agents,
-              sum(case when sp.event_type in ('agent.invoke', 'agent.started') and sp.status = 'failed' then 1 else 0 end) as failed_agents,
-              sum(case when sp.event_type in ('agent.invoke', 'agent.started') and sp.status = 'running' then 1 else 0 end) as running_agents,
+              sum(case when sp.event_type in ('agent.invoke', 'agent.started') and sp.status = 'failed' then 1
+                  else 0 end) as failed_agents,
+              sum(case when sp.event_type in ('agent.invoke', 'agent.started') and sp.status = 'running' then 1
+                  else 0 end) as running_agents,
               sum(case when sp.status = 'failed' then 1 else 0 end) as errors,
               sum(case when sp.event_type like 'model.%' then 1 else 0 end) as llm_calls,
               sum(case when sp.event_type in ('tool.execute', 'tool.started') then 1 else 0 end) as tool_calls,
@@ -275,7 +333,8 @@ def list_swarms(conn: sqlite3.Connection, limit: int = 50, offset: int = 0, quer
         select x.swarm_id, x.status, x.is_root, max(x.is_demo) as is_demo, count(*) as total
         from (
           select st.swarm_id, wr.status, wr.is_demo,
-            case when exists (select 1 from span_links l where l.workspace_id = wr.workspace_id and l.trace_id = wr.trace_id and l.link_type = 'spawned_by') then 0 else 1 end as is_root
+            case when exists (select 1 from span_links l where l.workspace_id = wr.workspace_id
+                and l.trace_id = wr.trace_id and l.link_type = 'spawned_by') then 0 else 1 end as is_root
           from swarm_traces st join workflow_runs wr on wr.workspace_id = st.workspace_id and wr.trace_id = st.trace_id
           where st.workspace_id = ? and st.swarm_id in ({marks})
         ) x
@@ -291,27 +350,29 @@ def list_swarms(conn: sqlite3.Connection, limit: int = 50, offset: int = 0, quer
     for swarm in swarms:
         stat = stats.get(swarm["swarm_id"], {})
         counts = statuses.get(swarm["swarm_id"], Counter())
-        result.append({
-            "swarm_id": swarm["swarm_id"],
-            "name": swarm["name"] or swarm["swarm_id"],
-            "service_name": swarm["service_name"],
-            "environment": swarm["environment"],
-            "is_demo": demo.get(swarm["swarm_id"], False),
-            "status": _swarm_status(counts, root_statuses.get(swarm["swarm_id"])),
-            "traces": int(stat.get("traces") or 0),
-            "agents": int(stat.get("agents") or 0),
-            "failed_agents": int(stat.get("failed_agents") or 0),
-            "running_agents": int(stat.get("running_agents") or 0),
-            "errors": int(stat.get("errors") or 0),
-            "llm_calls": int(stat.get("llm_calls") or 0),
-            "tool_calls": int(stat.get("tool_calls") or 0),
-            "tokens": int(stat.get("tokens") or 0),
-            "cost": round(float(stat.get("cost") or 0.0), 6),
-            "started_at": stat.get("started_at") or swarm["first_seen_at"],
-            "ended_at": stat.get("ended_at") or swarm["last_seen_at"],
-            "duration_ms": _duration_ms(stat.get("started_at"), stat.get("ended_at")),
-            "last_seen_at": swarm["last_seen_at"],
-        })
+        result.append(
+            {
+                "swarm_id": swarm["swarm_id"],
+                "name": swarm["name"] or swarm["swarm_id"],
+                "service_name": swarm["service_name"],
+                "environment": swarm["environment"],
+                "is_demo": demo.get(swarm["swarm_id"], False),
+                "status": _swarm_status(counts, root_statuses.get(swarm["swarm_id"])),
+                "traces": int(stat.get("traces") or 0),
+                "agents": int(stat.get("agents") or 0),
+                "failed_agents": int(stat.get("failed_agents") or 0),
+                "running_agents": int(stat.get("running_agents") or 0),
+                "errors": int(stat.get("errors") or 0),
+                "llm_calls": int(stat.get("llm_calls") or 0),
+                "tool_calls": int(stat.get("tool_calls") or 0),
+                "tokens": int(stat.get("tokens") or 0),
+                "cost": round(float(stat.get("cost") or 0.0), 6),
+                "started_at": stat.get("started_at") or swarm["first_seen_at"],
+                "ended_at": stat.get("ended_at") or swarm["last_seen_at"],
+                "duration_ms": _duration_ms(stat.get("started_at"), stat.get("ended_at")),
+                "last_seen_at": swarm["last_seen_at"],
+            }
+        )
     return result
 
 
@@ -319,7 +380,8 @@ def trace_swarms(conn: sqlite3.Connection, trace_id: str) -> list[JsonObject]:
     """The swarms a trace belongs to (usually one)."""
     ws = current_workspace_id()
     rows = conn.execute(
-        f"select s.swarm_id, s.name from swarm_traces st join {SWARM_ROLLUP} s on s.workspace_id = st.workspace_id and s.swarm_id = st.swarm_id where st.workspace_id = ? and st.trace_id = ? order by s.first_seen_at",
+        f"select s.swarm_id, s.name from swarm_traces st join {SWARM_ROLLUP} s on s.workspace_id = st.workspace_id and "
+        "s.swarm_id = st.swarm_id where st.workspace_id = ? and st.trace_id = ? order by s.first_seen_at",
         (ws, trace_id),
     ).fetchall()
     return [{"swarm_id": row["swarm_id"], "name": row["name"] or row["swarm_id"]} for row in rows]
@@ -338,8 +400,10 @@ def swarm_rows(conn: sqlite3.Connection, swarm_id: str, max_spans: int = MAX_SWA
         dict(row)
         for row in conn.execute(
             """
-            select wr.trace_id, wr.workflow_name, wr.status, wr.started_at, wr.ended_at, wr.duration_ms, wr.service_name, wr.is_demo
-            from swarm_traces st join workflow_runs wr on wr.workspace_id = st.workspace_id and wr.trace_id = st.trace_id
+            select wr.trace_id, wr.workflow_name, wr.status, wr.started_at, wr.ended_at, wr.duration_ms,
+                wr.service_name, wr.is_demo
+            from swarm_traces st join workflow_runs wr on wr.workspace_id = st.workspace_id
+                and wr.trace_id = st.trace_id
             where st.workspace_id = ? and st.swarm_id = ? order by wr.started_at
             """,
             (ws, swarm_id),
@@ -375,8 +439,10 @@ def swarm_rows(conn: sqlite3.Connection, swarm_id: str, max_spans: int = MAX_SWA
         {**dict(row), "content": loads_json(row["content_json"]) if row["content_json"] else None}
         for row in conn.execute(
             """
-            select m.message_id, m.trace_id, m.span_id, m.from_agent, m.to_agent, m.to_trace_id, m.to_span_id, m.kind, m.content_json, m.created_at
-            from swarm_traces st join agent_messages_log m on m.workspace_id = st.workspace_id and m.trace_id = st.trace_id
+            select m.message_id, m.trace_id, m.span_id, m.from_agent, m.to_agent, m.to_trace_id, m.to_span_id,
+                m.kind, m.content_json, m.created_at
+            from swarm_traces st join agent_messages_log m on m.workspace_id = st.workspace_id
+                and m.trace_id = st.trace_id
             where st.workspace_id = ? and st.swarm_id = ? order by m.created_at limit ?
             """,
             (ws, swarm_id, MAX_MESSAGES),
@@ -391,7 +457,8 @@ def swarm_rows(conn: sqlite3.Connection, swarm_id: str, max_spans: int = MAX_SWA
         "environment": swarm["environment"],
     }
     halt = conn.execute(
-        "select * from policy_halts where workspace_id = ? and scope = 'swarm' and value = ? and released_at is null order by created_at desc",
+        "select * from policy_halts where workspace_id = ? and scope = 'swarm' and value = ? and released_at is null "
+        "order by created_at desc",
         (ws, swarm_id),
     ).fetchone()
     return {
@@ -442,7 +509,12 @@ def get_swarm(conn: sqlite3.Connection, swarm_id: str, max_spans: int = MAX_SWAR
 # ---------------------------------------------------------------------------
 
 
-def analyze_swarm(traces: list[JsonObject], spans: list[JsonObject], links: list[JsonObject], messages: list[JsonObject]) -> JsonObject:
+def analyze_swarm(
+    traces: list[JsonObject],
+    spans: list[JsonObject],
+    links: list[JsonObject],
+    messages: list[JsonObject],
+) -> JsonObject:
     """Build the agent graph of a swarm from its spans, links, and messages.
 
     Nodes are agent spans, plus the root span of any trace whose root is not an agent (an
@@ -525,7 +597,10 @@ def analyze_swarm(traces: list[JsonObject], spans: list[JsonObject], links: list
     def add_edge(source: str | None, target: str | None, kind: str, at: str | None) -> None:
         if source is None or target is None or source == target:
             return
-        edge = edges.setdefault((source, target, kind), {"source": source, "target": target, "kind": kind, "count": 0, "first_at": at})
+        edge = edges.setdefault(
+            (source, target, kind),
+            {"source": source, "target": target, "kind": kind, "count": 0, "first_at": at},
+        )
         edge["count"] += 1
         if at and (edge["first_at"] is None or at < edge["first_at"]):
             edge["first_at"] = at
@@ -540,7 +615,9 @@ def analyze_swarm(traces: list[JsonObject], spans: list[JsonObject], links: list
             continue
         source = owner(link["linked_span_id"])
         target = owner(link["span_id"])
-        kind = {"spawned_by": "spawn", "handoff": "handoff", "handoff_from": "handoff"}.get(str(link.get("link_type")), "link")
+        kind = {"spawned_by": "spawn", "handoff": "handoff", "handoff_from": "handoff"}.get(
+            str(link.get("link_type")), "link"
+        )
         if kind == "spawn" and target is not None and nodes[target]["parent_key"] is None and source != target:
             nodes[target]["parent_key"] = source
         add_edge(source, target, kind, by_id[link["span_id"]].get("started_at"))
@@ -570,12 +647,18 @@ def analyze_swarm(traces: list[JsonObject], spans: list[JsonObject], links: list
     # 20,000 nodes with a role per worker trace.
     alias: dict[str, str] = {}
     children_of: dict[str, list[str]] = {}
-    for (source, target, kind) in edges:
+    for source, target, kind in edges:
         if kind == "spawn":
             children_of.setdefault(source, []).append(target)
     for key, node in list(nodes.items()):
         kids = children_of.get(key, [])
-        if node["kind"] == "trace" and len(kids) == 1 and not node["llm_calls"] and not node["tool_calls"] and nodes[kids[0]]["kind"] == "agent":
+        if (
+            node["kind"] == "trace"
+            and len(kids) == 1
+            and not node["llm_calls"]
+            and not node["tool_calls"]
+            and nodes[kids[0]]["kind"] == "agent"
+        ):
             alias[key] = kids[0]
 
     def canonical(key: str | None) -> str | None:
@@ -602,7 +685,10 @@ def analyze_swarm(traces: list[JsonObject], spans: list[JsonObject], links: list
             source, target = canonical(edge["source"]), canonical(edge["target"])
             if source is None or target is None or source == target:
                 continue
-            entry = remapped.setdefault((source, target, edge["kind"]), {**edge, "source": source, "target": target, "count": 0})
+            entry = remapped.setdefault(
+                (source, target, edge["kind"]),
+                {**edge, "source": source, "target": target, "count": 0},
+            )
             entry["count"] += edge["count"]
         edges.clear()
         edges.update(remapped)
@@ -657,7 +743,11 @@ def _closest_by_name(candidates: list[JsonObject], at: Any) -> str | None:
     if at is None:
         return str(candidates[0]["key"])
     started = [node for node in candidates if str(node.get("started_at") or "") <= str(at)]
-    chosen = max(started, key=lambda node: str(node.get("started_at") or "")) if started else min(candidates, key=lambda node: str(node.get("started_at") or ""))
+    chosen = (
+        max(started, key=lambda node: str(node.get("started_at") or ""))
+        if started
+        else min(candidates, key=lambda node: str(node.get("started_at") or ""))
+    )
     return str(chosen["key"])
 
 
@@ -673,7 +763,15 @@ def _assign_depths(nodes: dict[str, JsonObject]) -> None:
         node["depth"] = depth
 
 
-def _summary(traces: list[JsonObject], spans: list[JsonObject], links: list[JsonObject], nodes: list[JsonObject], agents: list[JsonObject], messages: list[JsonObject], roles: int) -> JsonObject:
+def _summary(
+    traces: list[JsonObject],
+    spans: list[JsonObject],
+    links: list[JsonObject],
+    nodes: list[JsonObject],
+    agents: list[JsonObject],
+    messages: list[JsonObject],
+    roles: int,
+) -> JsonObject:
     spawned = {link["trace_id"] for link in links if link.get("link_type") == "spawned_by"}
     starts = [str(span["started_at"]) for span in spans if span.get("started_at")]
     ends = [str(span.get("ended_at") or span.get("started_at")) for span in spans if span.get("started_at")]
@@ -710,7 +808,21 @@ def _roles(nodes: list[JsonObject], edges: dict[tuple[str, str, str], JsonObject
     lookup = {node["key"]: node for node in nodes}
     roles: dict[str, JsonObject] = {}
     for node in nodes:
-        role = roles.setdefault(str(node["name"]), {"name": node["name"], "kind": node["kind"], "instances": 0, "running": 0, "failed": 0, "llm_calls": 0, "tool_calls": 0, "tokens": 0, "cost": 0.0, "min_depth": node["depth"]})
+        role = roles.setdefault(
+            str(node["name"]),
+            {
+                "name": node["name"],
+                "kind": node["kind"],
+                "instances": 0,
+                "running": 0,
+                "failed": 0,
+                "llm_calls": 0,
+                "tool_calls": 0,
+                "tokens": 0,
+                "cost": 0.0,
+                "min_depth": node["depth"],
+            },
+        )
         role["instances"] += 1
         role["running"] += node["status"] == "running"
         role["failed"] += node["status"] == "failed"
@@ -729,7 +841,13 @@ def _roles(nodes: list[JsonObject], edges: dict[tuple[str, str, str], JsonObject
         entry["count"] += edge["count"]
     for role in roles.values():
         role["cost"] = round(role["cost"], 6)
-    return {"nodes": sorted(roles.values(), key=lambda role: (role["min_depth"], -role["instances"], str(role["name"]))), "edges": list(role_edges.values())}
+    return {
+        "nodes": sorted(
+            roles.values(),
+            key=lambda role: (role["min_depth"], -role["instances"], str(role["name"])),
+        ),
+        "edges": list(role_edges.values()),
+    }
 
 
 def _timeline(nodes: list[JsonObject], summary: JsonObject) -> list[JsonObject]:
@@ -759,55 +877,73 @@ def _timeline(nodes: list[JsonObject], summary: JsonObject) -> list[JsonObject]:
     return buckets
 
 
-def _insights(nodes: list[JsonObject], agents: list[JsonObject], summary: JsonObject, unresolved: int) -> list[JsonObject]:
+def _insights(
+    nodes: list[JsonObject], agents: list[JsonObject], summary: JsonObject, unresolved: int
+) -> list[JsonObject]:
     insights: list[JsonObject] = []
     failed = [node for node in agents if node["status"] == "failed"]
     if failed:
-        insights.append({
-            "kind": "failed_agents",
-            "severity": "danger",
-            "title": f"{len(failed)} agent{'s' if len(failed) != 1 else ''} failed",
-            "detail": failed[0]["error_message"] or f"{failed[0]['name']} failed",
-            "node_key": failed[0]["key"],
-        })
+        insights.append(
+            {
+                "kind": "failed_agents",
+                "severity": "danger",
+                "title": f"{len(failed)} agent{'s' if len(failed) != 1 else ''} failed",
+                "detail": failed[0]["error_message"] or f"{failed[0]['name']} failed",
+                "node_key": failed[0]["key"],
+            }
+        )
     widest = next((node for node in nodes if node["key"] == summary.get("max_fan_out_key")), None)
     if widest is not None and widest["children"] >= 5:
-        insights.append({
-            "kind": "fan_out",
-            "severity": "warning" if widest["children"] >= 25 else "info",
-            "title": f"{widest['name']} started {widest['children']} agents",
-            "detail": "The widest fan-out in this swarm. Guardrails can cap it with max_child_agents.",
-            "node_key": widest["key"],
-        })
+        insights.append(
+            {
+                "kind": "fan_out",
+                "severity": "warning" if widest["children"] >= 25 else "info",
+                "title": f"{widest['name']} started {widest['children']} agents",
+                "detail": "The widest fan-out in this swarm. Guardrails can cap it with max_child_agents.",
+                "node_key": widest["key"],
+            }
+        )
     if summary["max_depth"] >= 4:
         deepest = max(nodes, key=lambda node: node["depth"])
-        insights.append({
-            "kind": "depth",
-            "severity": "warning",
-            "title": f"Agents nested {summary['max_depth']} levels deep",
-            "detail": f"{deepest['name']} is the deepest agent. Deep nesting is hard to follow and to stop; guardrails can cap it with max_agent_depth.",
-            "node_key": deepest["key"],
-        })
+        insights.append(
+            {
+                "kind": "depth",
+                "severity": "warning",
+                "title": f"Agents nested {summary['max_depth']} levels deep",
+                "detail": (
+                    f"{deepest['name']} is the deepest agent. Deep nesting is hard to follow and to stop; guardrails "
+                    "can cap it with max_agent_depth."
+                ),
+                "node_key": deepest["key"],
+            }
+        )
     total = summary["cost"]
     if total > 0 and agents:
         costly = max(agents, key=lambda node: node["cost"])
         share = costly["cost"] / total
         if share >= 0.4 and len(agents) > 1:
-            insights.append({
-                "kind": "cost_hotspot",
-                "severity": "info",
-                "title": f"{costly['name']} spent {round(share * 100)}% of the swarm's cost",
-                "detail": f"${costly['cost']:.4f} of ${total:.4f} across {len(agents)} agents.",
-                "node_key": costly["key"],
-            })
+            insights.append(
+                {
+                    "kind": "cost_hotspot",
+                    "severity": "info",
+                    "title": f"{costly['name']} spent {round(share * 100)}% of the swarm's cost",
+                    "detail": f"${costly['cost']:.4f} of ${total:.4f} across {len(agents)} agents.",
+                    "node_key": costly["key"],
+                }
+            )
     if unresolved:
-        insights.append({
-            "kind": "unknown_recipients",
-            "severity": "info",
-            "title": f"{unresolved} message{'s' if unresolved != 1 else ''} to agents outside this swarm",
-            "detail": "The recipient never appeared in this swarm's traces: an external agent, or a worker that was not traced.",
-            "node_key": None,
-        })
+        insights.append(
+            {
+                "kind": "unknown_recipients",
+                "severity": "info",
+                "title": f"{unresolved} message{'s' if unresolved != 1 else ''} to agents outside this swarm",
+                "detail": (
+                    "The recipient never appeared in this swarm's traces: an external agent, or a worker that was not "
+                    "traced."
+                ),
+                "node_key": None,
+            }
+        )
     return insights
 
 
@@ -841,4 +977,3 @@ def _duration_ms(start: Any, end: Any) -> float | None:
     if began is None or finished is None:
         return None
     return round(max(finished - began, 0.0) * 1000, 3)
-

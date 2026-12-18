@@ -7,9 +7,7 @@ from pathlib import Path
 VALID_MODES = frozenset({"local", "cloud"})
 VALID_AUTH_MODES = frozenset({"none", "off", "disabled", "api_key", "oauth", "github"})
 OAUTH_AUTH_MODES = frozenset({"oauth", "github"})
-_INSECURE_PLACEHOLDER_KEYS = frozenset(
-    {"change-me", "replace-me", "changeme", "your-secret-key", "secret", "test"}
-)
+_INSECURE_PLACEHOLDER_KEYS = frozenset({"change-me", "replace-me", "changeme", "your-secret-key", "secret", "test"})
 
 
 def _is_placeholder_key(value: str, *, min_length: int = 8) -> bool:
@@ -21,6 +19,7 @@ def _is_placeholder_key(value: str, *, min_length: int = 8) -> bool:
     if lowered.startswith("<") and lowered.endswith(">"):
         return True
     return any(token in lowered for token in ("replace-me", "replace-with-", "change-me", "changeme", "placeholder"))
+
 
 DEFAULT_DB_PATH = ".faultline/faultline.db"
 LEGACY_DB_PATH = ".agentmesh/faultline.db"
@@ -167,16 +166,13 @@ class FaultlineSettings:
         return f"{origin}/auth/github/callback"
 
     @classmethod
-    def from_env(cls) -> "FaultlineSettings":
+    def from_env(cls) -> FaultlineSettings:
         mode = resolve_mode()
         default_auth = "oauth" if mode == "cloud" else "none"
         default_max_bytes = 8 * 1024 * 1024 if mode == "cloud" else 32 * 1024 * 1024
         default_sse_cap = 20 if mode == "cloud" else 100
         default_ws_cap = 20 if mode == "cloud" else 100
-        raw_public = (
-            env_get("FAULTLINE_PUBLIC_URL", "AGENTMESH_PUBLIC_URL")
-            or env_get("RENDER_EXTERNAL_URL")
-        )
+        raw_public = env_get("FAULTLINE_PUBLIC_URL", "AGENTMESH_PUBLIC_URL") or env_get("RENDER_EXTERNAL_URL")
         public_url = raw_public.strip().rstrip("/") if raw_public else None
         raw_callback = env_get("FAULTLINE_GITHUB_CALLBACK_URL", "GITHUB_CALLBACK_URL")
         github_callback_url = raw_callback.strip() if raw_callback else None
@@ -190,7 +186,9 @@ class FaultlineSettings:
             host=env_get("FAULTLINE_HOST", "AGENTMESH_HOST", "127.0.0.1") or "127.0.0.1",
             port=resolve_port(8787),
             mode=mode,
-            auth_mode=(env_get("FAULTLINE_AUTH_MODE", "AGENTMESH_AUTH_MODE", default_auth) or default_auth).strip().lower(),
+            auth_mode=(env_get("FAULTLINE_AUTH_MODE", "AGENTMESH_AUTH_MODE", default_auth) or default_auth)
+            .strip()
+            .lower(),
             api_key=env_get("FAULTLINE_API_KEY", "AGENTMESH_API_KEY"),
             session_secret=env_get("FAULTLINE_SESSION_SECRET", "SESSION_SECRET"),
             api_key_pepper=env_get("FAULTLINE_API_KEY_PEPPER", "API_KEY_PEPPER"),
@@ -198,29 +196,54 @@ class FaultlineSettings:
             github_client_secret=env_get("FAULTLINE_GITHUB_CLIENT_SECRET", "GITHUB_CLIENT_SECRET"),
             github_callback_url=github_callback_url,
             github_authorize_url=(
-                env_get("FAULTLINE_GITHUB_AUTHORIZE_URL", None, "https://github.com/login/oauth/authorize")
+                env_get(
+                    "FAULTLINE_GITHUB_AUTHORIZE_URL",
+                    None,
+                    "https://github.com/login/oauth/authorize",
+                )
                 or "https://github.com/login/oauth/authorize"
             ),
             github_token_url=(
-                env_get("FAULTLINE_GITHUB_TOKEN_URL", None, "https://github.com/login/oauth/access_token")
+                env_get(
+                    "FAULTLINE_GITHUB_TOKEN_URL",
+                    None,
+                    "https://github.com/login/oauth/access_token",
+                )
                 or "https://github.com/login/oauth/access_token"
             ),
             github_api_base_url=(
-                env_get("FAULTLINE_GITHUB_API_URL", None, "https://api.github.com")
-                or "https://api.github.com"
+                env_get("FAULTLINE_GITHUB_API_URL", None, "https://api.github.com") or "https://api.github.com"
             ),
             session_ttl_hours=max(env_int("FAULTLINE_SESSION_TTL_HOURS", None, 168), 1),
             metrics_token=env_get("FAULTLINE_METRICS_TOKEN", "AGENTMESH_METRICS_TOKEN"),
             public_url=public_url,
             trusted_proxies=env_list("FAULTLINE_TRUSTED_PROXIES", "AGENTMESH_TRUSTED_PROXIES"),
             cors_origins=env_list("FAULTLINE_CORS_ORIGINS", "AGENTMESH_CORS_ORIGINS"),
-            rate_limit_enabled=env_flag("FAULTLINE_RATE_LIMIT_ENABLED", "AGENTMESH_RATE_LIMIT_ENABLED", mode == "cloud"),
+            rate_limit_enabled=env_flag(
+                "FAULTLINE_RATE_LIMIT_ENABLED", "AGENTMESH_RATE_LIMIT_ENABLED", mode == "cloud"
+            ),
             rate_limit_rpm=max(env_int("FAULTLINE_RATE_LIMIT_RPM", "AGENTMESH_RATE_LIMIT_RPM", 120), 0),
-            ingest_rate_limit_rpm=max(env_int("FAULTLINE_INGEST_RATE_LIMIT_RPM", "AGENTMESH_INGEST_RATE_LIMIT_RPM", 300), 0),
-            max_otlp_bytes=max(env_int("FAULTLINE_MAX_OTLP_BYTES", "AGENTMESH_MAX_OTLP_BYTES", default_max_bytes), 1024),
+            ingest_rate_limit_rpm=max(
+                env_int("FAULTLINE_INGEST_RATE_LIMIT_RPM", "AGENTMESH_INGEST_RATE_LIMIT_RPM", 300),
+                0,
+            ),
+            max_otlp_bytes=max(
+                env_int("FAULTLINE_MAX_OTLP_BYTES", "AGENTMESH_MAX_OTLP_BYTES", default_max_bytes),
+                1024,
+            ),
             max_spans_per_batch=max(env_int("FAULTLINE_MAX_SPANS_PER_BATCH", "AGENTMESH_MAX_SPANS_PER_BATCH", 1000), 1),
-            max_sse_connections=max(env_int("FAULTLINE_MAX_SSE_CONNECTIONS", "AGENTMESH_MAX_SSE_CONNECTIONS", default_sse_cap), 1),
-            max_ws_connections=max(env_int("FAULTLINE_MAX_WS_CONNECTIONS", "AGENTMESH_MAX_WS_CONNECTIONS", default_ws_cap), 1),
+            max_sse_connections=max(
+                env_int(
+                    "FAULTLINE_MAX_SSE_CONNECTIONS",
+                    "AGENTMESH_MAX_SSE_CONNECTIONS",
+                    default_sse_cap,
+                ),
+                1,
+            ),
+            max_ws_connections=max(
+                env_int("FAULTLINE_MAX_WS_CONNECTIONS", "AGENTMESH_MAX_WS_CONNECTIONS", default_ws_cap),
+                1,
+            ),
             cloud_ingest_enabled=env_flag("FAULTLINE_CLOUD_INGEST_ENABLED", None, True),
             db_pool_min=max(env_int("FAULTLINE_DB_POOL_MIN", None, 1), 1),
             db_pool_max=max(env_int("FAULTLINE_DB_POOL_MAX", None, 10), 1),
@@ -242,13 +265,15 @@ class FaultlineSettings:
                 )
             if self.auth_mode in {"", "none", "off", "disabled"}:
                 raise RuntimeError(
-                    "Cloud mode cannot run unauthenticated (FAULTLINE_AUTH_MODE=none is forbidden when FAULTLINE_MODE=cloud)."
+                    "Cloud mode cannot run unauthenticated (FAULTLINE_AUTH_MODE=none is forbidden when "
+                    "FAULTLINE_MODE=cloud)."
                 )
             if self.auth_mode in OAUTH_AUTH_MODES:
                 secret = (self.session_secret or "").strip()
                 if _is_placeholder_key(secret, min_length=16):
                     raise RuntimeError(
-                        "Cloud OAuth mode requires a strong non-placeholder SESSION_SECRET / FAULTLINE_SESSION_SECRET (at least 16 characters)."
+                        "Cloud OAuth mode requires a strong non-placeholder SESSION_SECRET / FAULTLINE_SESSION_SECRET "
+                        "(at least 16 characters)."
                     )
                 client_id = (self.github_client_id or "").strip()
                 client_secret = (self.github_client_secret or "").strip()
@@ -257,9 +282,7 @@ class FaultlineSettings:
                         "Cloud OAuth mode requires valid GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET credentials."
                     )
                 if not self.public_url or not self.public_url.startswith("https://"):
-                    raise RuntimeError(
-                        "Cloud OAuth mode requires FAULTLINE_PUBLIC_URL to use https://."
-                    )
+                    raise RuntimeError("Cloud OAuth mode requires FAULTLINE_PUBLIC_URL to use https://.")
                 callback = self.resolved_callback_url()
                 if not callback or not callback.startswith("https://"):
                     raise RuntimeError(

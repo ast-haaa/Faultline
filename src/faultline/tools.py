@@ -7,11 +7,11 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol
 
-from faultline.errors import FaultlineError, ErrorKind, PermissionDenied, classify_error
+from faultline.errors import ErrorKind, FaultlineError, PermissionDenied, classify_error
 from faultline.types import JsonObject, JsonValue, safe_json
 
 
-class PermissionLevel(str, Enum):
+class PermissionLevel(str, Enum):  # noqa: UP042 -- Retain the public Enum string and format behavior.
     READ = "read"
     WRITE = "write"
     EXECUTE = "execute"
@@ -46,7 +46,7 @@ class ToolContext:
     recorder: object
     store: object
     parent_span_id: str | None = None
-    approval_callback: Callable[[ToolDefinition, JsonObject, "ToolContext"], Awaitable[bool] | bool] | None = None
+    approval_callback: Callable[[ToolDefinition, JsonObject, ToolContext], Awaitable[bool] | bool] | None = None
 
 
 ToolFunction = Callable[[JsonObject, ToolContext], Awaitable[JsonValue] | JsonValue]
@@ -135,7 +135,12 @@ class ToolRegistry:
         from faultline.runtime_guardrails import check_runtime_action
 
         await check_runtime_action(
-            context, kind="tool", name=name, agent=context.agent_name, parent_span_id=context.parent_span_id, arguments=arguments
+            context,
+            kind="tool",
+            name=name,
+            agent=context.agent_name,
+            parent_span_id=context.parent_span_id,
+            arguments=arguments,
         )
         if definition.permission not in context.permissions:
             raise PermissionDenied(
@@ -150,7 +155,11 @@ class ToolRegistry:
                     context.trace_id,
                     "approval.requested",
                     context.agent_name,
-                    {"approval_id": approval_id, "tool": definition.to_json(), "arguments": arguments},
+                    {
+                        "approval_id": approval_id,
+                        "tool": definition.to_json(),
+                        "arguments": arguments,
+                    },
                     parent_span_id=context.parent_span_id,
                 )
             if context.approval_callback is None:
@@ -170,7 +179,10 @@ class ToolRegistry:
                     parent_span_id=context.parent_span_id,
                 )
             if not approved:
-                raise PermissionDenied(f"Tool '{name}' was rejected by human approval", {"approval_id": approval_id or ""})
+                raise PermissionDenied(
+                    f"Tool '{name}' was rejected by human approval",
+                    {"approval_id": approval_id or ""},
+                )
         recorder = context.recorder
         span_id = recorder.event(
             context.trace_id,
@@ -190,7 +202,9 @@ class ToolRegistry:
                 {"tool": name, "error": classified.to_json()},
                 parent_span_id=span_id,
             )
-            raise classified
+            if classified is exc:
+                raise
+            raise classified from exc
         recorder.event(
             context.trace_id,
             "tool.finished",

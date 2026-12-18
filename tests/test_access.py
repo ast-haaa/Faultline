@@ -44,24 +44,52 @@ def seed_access(store, capture_content=True):
     }
     spans = [
         agent(TRACE_ID, "d1" * 8, "analyst", events=[event]),
-        otel_span(TRACE_ID, "d2" * 8, "GET api.weather.gov", parent="d1" * 8, attributes=[
-            ("http.request.method", "GET"),
-            ("url.full", "https://api.weather.gov/points/40,-75"),
-            ("server.address", "api.weather.gov"),
-        ]),
-        otel_span(TRACE_ID, "d3" * 8, "execute_tool fetch_page", parent="d1" * 8, attributes=[
-            ("gen_ai.operation.name", "execute_tool"),
-            ("gen_ai.tool.name", "fetch_page"),
-            ("gen_ai.tool.call.arguments", json.dumps({"url": "https://blog.example.com/post/1"})),
-        ]),
-        otel_span(TRACE_ID, "d4" * 8, "retrieval", parent="d1" * 8, attributes=[
-            ("gen_ai.operation.name", "retrieval"),
-            ("gen_ai.data_source.id", "policies-index"),
-            ("gen_ai.retrieval.query.text", "refund window"),
-        ]),
-        otel_span(TRACE_ID, "d5" * 8, "GET pastebin.com", parent="d1" * 8, error=True, attributes=[
-            ("url.full", "https://pastebin.com/raw/abc"),
-        ]),
+        otel_span(
+            TRACE_ID,
+            "d2" * 8,
+            "GET api.weather.gov",
+            parent="d1" * 8,
+            attributes=[
+                ("http.request.method", "GET"),
+                ("url.full", "https://api.weather.gov/points/40,-75"),
+                ("server.address", "api.weather.gov"),
+            ],
+        ),
+        otel_span(
+            TRACE_ID,
+            "d3" * 8,
+            "execute_tool fetch_page",
+            parent="d1" * 8,
+            attributes=[
+                ("gen_ai.operation.name", "execute_tool"),
+                ("gen_ai.tool.name", "fetch_page"),
+                (
+                    "gen_ai.tool.call.arguments",
+                    json.dumps({"url": "https://blog.example.com/post/1"}),
+                ),
+            ],
+        ),
+        otel_span(
+            TRACE_ID,
+            "d4" * 8,
+            "retrieval",
+            parent="d1" * 8,
+            attributes=[
+                ("gen_ai.operation.name", "retrieval"),
+                ("gen_ai.data_source.id", "policies-index"),
+                ("gen_ai.retrieval.query.text", "refund window"),
+            ],
+        ),
+        otel_span(
+            TRACE_ID,
+            "d5" * 8,
+            "GET pastebin.com",
+            parent="d1" * 8,
+            error=True,
+            attributes=[
+                ("url.full", "https://pastebin.com/raw/abc"),
+            ],
+        ),
     ]
     store.ingest_spans(decode_json(payload(spans, service="analyst-app")), capture_content=capture_content)
 
@@ -70,7 +98,10 @@ def test_host_parsing():
     assert host_of("https://API.Example.com:8443/path") == "api.example.com"
     assert host_of("example.com") == "example.com" and host_of("https://example.com.") == "example.com"
     assert host_of("") is None and host_of(None) is None and host_of(42) is None
-    assert hosts_in({"url": "https://a.test/x", "nested": ["see http://b.test/y", 7]}) == ["a.test", "b.test"]
+    assert hosts_in({"url": "https://a.test/x", "nested": ["see http://b.test/y", 7]}) == [
+        "a.test",
+        "b.test",
+    ]
     assert hosts_in("no links here") == []
     assert hosts_in({"host": "c.test"}) == ["c.test"]  # named keys count even without a scheme
     assert call_hosts({"q": "x"}, {"server.address": "d.test"}) == ["d.test"]
@@ -143,7 +174,13 @@ def test_host_rules_block_calls_before_they_run():
     blocked = engine.evaluate(call(arguments={"url": "https://evil.test/steal"}), state)
     assert [decision.rule for decision in blocked] == ["approved-domains-only"]
     assert engine.evaluate(call(arguments={}, attributes={"server.address": "evil.test"}), state)
-    assert engine.evaluate(ActionContext(kind="llm", name="chat", trace_id="t", arguments={"url": "https://evil.test"}), state) == []
+    assert (
+        engine.evaluate(
+            ActionContext(kind="llm", name="chat", trace_id="t", arguments={"url": "https://evil.test"}),
+            state,
+        )
+        == []
+    )
 
 
 def test_sdk_blocks_a_call_to_an_unapproved_host(tmp_path, monkeypatch):
@@ -186,9 +223,15 @@ def test_record_access_from_the_sdk(tmp_path):
     finally:
         faultline.shutdown()
     events = exporter.spans[0].events
-    assert [event["attributes"]["faultline.access.target"] for event in events] == ["customers.invoices", "secrets.env"]
+    assert [event["attributes"]["faultline.access.target"] for event in events] == [
+        "customers.invoices",
+        "secrets.env",
+    ]
     assert events[0]["attributes"]["faultline.access.detail"] == "200 rows"
-    assert events[1]["attributes"]["faultline.access.kind"] == "other" and events[1]["attributes"]["faultline.access.operation"] == "read"
+    assert (
+        events[1]["attributes"]["faultline.access.kind"] == "other"
+        and events[1]["attributes"]["faultline.access.operation"] == "read"
+    )
 
 
 def test_access_api_cli_and_mcp(db_url):
@@ -197,23 +240,52 @@ def test_access_api_cli_and_mcp(db_url):
     client = TestClient(create_app(db_url))
 
     assert len(client.get("/api/access").json()) == 5
-    assert {item["target"] for item in client.get("/api/access", params={"kind": "network"}).json()} == {"api.weather.gov", "blog.example.com", "pastebin.com"}
-    assert [item["target"] for item in client.get("/api/access", params={"target": "weather"}).json()] == ["api.weather.gov"]
+    assert {item["target"] for item in client.get("/api/access", params={"kind": "network"}).json()} == {
+        "api.weather.gov",
+        "blog.example.com",
+        "pastebin.com",
+    }
+    assert [item["target"] for item in client.get("/api/access", params={"target": "weather"}).json()] == [
+        "api.weather.gov"
+    ]
     assert client.get("/api/access", params={"agent": "nobody"}).json() == []
     assert client.get("/api/access", params={"kind": "network", "hours": 1}).json() == []  # fixture spans are older
     summary = client.get("/api/access/summary").json()
-    assert {item["target"] for item in summary} == {"api.weather.gov", "blog.example.com", "pastebin.com", "policies-index", "customers.invoices"}
+    assert {item["target"] for item in summary} == {
+        "api.weather.gov",
+        "blog.example.com",
+        "pastebin.com",
+        "policies-index",
+        "customers.invoices",
+    }
 
     detail = client.get(f"/api/traces/{TRACE_ID}").json()
     assert len(detail["access"]) == 5
     server = FaultlineMCPServer(store)
-    response = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_access", "arguments": {"kind": "network"}}})
-    assert {item["target"] for item in json.loads(response["result"]["content"][0]["text"])["destinations"]} == {"api.weather.gov", "blog.example.com", "pastebin.com"}
+    response = server.handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "list_access", "arguments": {"kind": "network"}},
+        }
+    )
+    assert {item["target"] for item in json.loads(response["result"]["content"][0]["text"])["destinations"]} == {
+        "api.weather.gov",
+        "blog.example.com",
+        "pastebin.com",
+    }
 
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
 
     def cli(*args):
-        return subprocess.run([sys.executable, "-m", "faultline.cli", "--db", str(db_url), *args], capture_output=True, text=True, env=env, check=False)
+        return subprocess.run(
+            [sys.executable, "-m", "faultline.cli", "--db", str(db_url), *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
 
     listed = cli("access", "summary", "--kind", "db")
     assert listed.returncode == 0, listed.stderr
@@ -239,7 +311,10 @@ def test_access_for_traces_merges_chunks(tmp_path, monkeypatch):
     monkeypatch.setattr(access, "CHUNK", 2)
     store = create_store(str(tmp_path / "chunks.db"))
     seed_access(store)
-    grouped = {row["target"]: row for row in store._read(access.access_for_traces, [TRACE_ID, "a" * 32, "b" * 32, "c" * 32, "e" * 32])}
+    grouped = {
+        row["target"]: row
+        for row in store._read(access.access_for_traces, [TRACE_ID, "a" * 32, "b" * 32, "c" * 32, "e" * 32])
+    }
     assert grouped["api.weather.gov"]["calls"] == 1 and grouped["pastebin.com"]["errors"] == 1
     assert len(grouped) == 5
     store.close()
@@ -256,10 +331,25 @@ def test_target_search_is_a_substring_unless_exact(tmp_path):
     """Drilling into one destination must not pull in its subdomains."""
     store = create_store(str(tmp_path / "exact.db"))
     seed_access(store)
-    store.ingest_spans(decode_json(payload([
-        otel_span("f" * 32, "f1" * 8, "GET cdn.blog.example.com", attributes=[("url.full", "https://cdn.blog.example.com/a.js")]),
-    ], service="analyst-app")))
-    assert {row["target"] for row in store.list_access(target="blog.example.com")} == {"blog.example.com", "cdn.blog.example.com"}
+    store.ingest_spans(
+        decode_json(
+            payload(
+                [
+                    otel_span(
+                        "f" * 32,
+                        "f1" * 8,
+                        "GET cdn.blog.example.com",
+                        attributes=[("url.full", "https://cdn.blog.example.com/a.js")],
+                    ),
+                ],
+                service="analyst-app",
+            )
+        )
+    )
+    assert {row["target"] for row in store.list_access(target="blog.example.com")} == {
+        "blog.example.com",
+        "cdn.blog.example.com",
+    }
     assert {row["target"] for row in store.list_access(target="blog.example.com", exact=True)} == {"blog.example.com"}
     store.close()
 
@@ -267,13 +357,31 @@ def test_target_search_is_a_substring_unless_exact(tmp_path):
 def test_links_in_a_tool_result_are_not_hosts_the_agent_reached(tmp_path):
     """A fetched page is full of links nobody called: only what the tool was asked to reach counts."""
     store = create_store(str(tmp_path / "result.db"))
-    store.ingest_spans(decode_json(payload([
-        otel_span("a" * 32, "a1" * 8, "execute_tool fetch_page", attributes=[
-            ("gen_ai.operation.name", "execute_tool"),
-            ("gen_ai.tool.name", "fetch_page"),
-            ("gen_ai.tool.call.arguments", json.dumps({"url": "https://news.example.com/today"})),
-            ("gen_ai.tool.call.result", "<a href='https://ads.tracker.test/x'>ad</a> <a href='https://other.test'>link</a>"),
-        ]),
-    ], service="reader")))
+    store.ingest_spans(
+        decode_json(
+            payload(
+                [
+                    otel_span(
+                        "a" * 32,
+                        "a1" * 8,
+                        "execute_tool fetch_page",
+                        attributes=[
+                            ("gen_ai.operation.name", "execute_tool"),
+                            ("gen_ai.tool.name", "fetch_page"),
+                            (
+                                "gen_ai.tool.call.arguments",
+                                json.dumps({"url": "https://news.example.com/today"}),
+                            ),
+                            (
+                                "gen_ai.tool.call.result",
+                                "<a href='https://ads.tracker.test/x'>ad</a> <a href='https://other.test'>link</a>",
+                            ),
+                        ],
+                    ),
+                ],
+                service="reader",
+            )
+        )
+    )
     assert {row["target"] for row in store.list_access()} == {"news.example.com"}
     store.close()

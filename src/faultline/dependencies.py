@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from importlib import import_module
 
-from faultline.errors import FaultlineError, ErrorKind
+from faultline.errors import ErrorKind, FaultlineError
 
 
 def optional_import(module_name: str, extra: str) -> object:
@@ -14,4 +14,3 @@ def optional_import(module_name: str, extra: str) -> object:
             ErrorKind.VALIDATION,
             {"module": module_name, "extra": extra},
         ) from exc
-

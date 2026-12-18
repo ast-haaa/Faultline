@@ -92,23 +92,25 @@ TABLE_WRITES: dict[str, str] = {
 
 # Written once per span or per trace, so the write contract decides whether a backend keeps up.
 # Everything else is edited by hand or by a scheduler and stays small whatever the traffic.
-HOT_TABLES = frozenset({
-    "spans",
-    "events",
-    "cost_records",
-    "model_calls",
-    "tool_calls",
-    "memory_operations",
-    "rag_retrievals",
-    "resource_access",
-    "policy_decisions",
-    "span_links",
-    "agent_messages_log",
-    "swarms",
-    "swarm_traces",
-    "traces",
-    "workflow_runs",
-})
+HOT_TABLES = frozenset(
+    {
+        "spans",
+        "events",
+        "cost_records",
+        "model_calls",
+        "tool_calls",
+        "memory_operations",
+        "rag_retrievals",
+        "resource_access",
+        "policy_decisions",
+        "span_links",
+        "agent_messages_log",
+        "swarms",
+        "swarm_traces",
+        "traces",
+        "workflow_runs",
+    }
+)
 
 
 def write_mode(table: str) -> str:

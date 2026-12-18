@@ -48,7 +48,19 @@ from faultline.types import JsonObject
 ACTIONS = ("allow", "warn", "require_approval", "deny")
 MODES = ("enforce", "monitor")
 KINDS = ("tool", "llm", "agent", "any")
-MATCH_KEYS = ("kind", "name", "tool", "model", "provider", "agent", "service", "environment", "host", "arguments", "input_regex")
+MATCH_KEYS = (
+    "kind",
+    "name",
+    "tool",
+    "model",
+    "provider",
+    "agent",
+    "service",
+    "environment",
+    "host",
+    "arguments",
+    "input_regex",
+)
 LIMITS: dict[str, str] = {
     "max_steps": "Tool, LLM, and agent calls in one trace",
     "max_llm_calls": "LLM calls in one trace",
@@ -115,7 +127,16 @@ class Policy:
         errors: list[str] = []
         if not isinstance(document, dict):
             raise PolicyError(["policy must be a mapping"])
-        unknown = set(document) - {"name", "description", "mode", "rules", "limits", "swarm", "approval", "enabled"}
+        unknown = set(document) - {
+            "name",
+            "description",
+            "mode",
+            "rules",
+            "limits",
+            "swarm",
+            "approval",
+            "enabled",
+        }
         if unknown:
             errors.append(f"unknown top-level keys: {', '.join(sorted(unknown))}")
         name = document.get("name")
@@ -240,7 +261,10 @@ def _parse_swarm(raw: Any, errors: list[str]) -> tuple[dict[str, float], JsonObj
             for match_key, pattern in value.items():
                 if match_key not in SWARM_MATCH_KEYS:
                     errors.append(f"swarm.match: unknown key '{match_key}' (known: {', '.join(SWARM_MATCH_KEYS)})")
-                elif not (isinstance(pattern, str) or (isinstance(pattern, list) and all(isinstance(item, str) for item in pattern))):
+                elif not (
+                    isinstance(pattern, str)
+                    or (isinstance(pattern, list) and all(isinstance(item, str) for item in pattern))
+                ):
                     errors.append(f"swarm.match.{match_key} must be a pattern or a list of patterns")
                 else:
                     match[match_key] = pattern
@@ -278,7 +302,15 @@ def _parse_rules(raw: Any, errors: list[str]) -> list[Rule]:
         exclude = item.get("except") or {}
         _validate_match(match, f"{where}.match", errors)
         _validate_match(exclude, f"{where}.except", errors)
-        rules.append(Rule(name=name, action=str(action), match=dict(match), exclude=dict(exclude), reason=item.get("reason")))
+        rules.append(
+            Rule(
+                name=name,
+                action=str(action),
+                match=dict(match),
+                exclude=dict(exclude),
+                reason=item.get("reason"),
+            )
+        )
     return rules
 
 
@@ -301,7 +333,9 @@ def _validate_match(match: Any, where: str, errors: list[str]) -> None:
                 re.compile(str(value))
             except re.error as exc:
                 errors.append(f"{where}.input_regex is not a valid regular expression: {exc}")
-        elif not (isinstance(value, str) or (isinstance(value, list) and all(isinstance(entry, str) for entry in value))):
+        elif not (
+            isinstance(value, str) or (isinstance(value, list) and all(isinstance(entry, str) for entry in value))
+        ):
             errors.append(f"{where}.{key} must be a pattern or a list of patterns")
 
 
@@ -419,7 +453,10 @@ class RunState:
         """Depth a new agent under ``parent_span_id`` would have, and the agent that starts it."""
         with self._lock:
             parent = self._nodes.get(parent_span_id) if parent_span_id else None
-            return ((parent.agent_depth if parent else 0) + 1, parent.agent_span_id if parent else None)
+            return (
+                (parent.agent_depth if parent else 0) + 1,
+                parent.agent_span_id if parent else None,
+            )
 
     def record(self, context: ActionContext) -> None:
         """Count an action that was allowed to run."""
@@ -528,12 +565,30 @@ class PolicyEngine:
 
         checks: list[tuple[str, float, str]] = []
         if "max_cost_usd" in limits:
-            checks.append(("max_cost_usd", state.cost_usd, f"Trace spend ${state.cost_usd:.4f} reached the ${limits['max_cost_usd']:.2f} limit"))
+            checks.append(
+                (
+                    "max_cost_usd",
+                    state.cost_usd,
+                    f"Trace spend ${state.cost_usd:.4f} reached the ${limits['max_cost_usd']:.2f} limit",
+                )
+            )
         if "max_tokens" in limits:
-            checks.append(("max_tokens", state.tokens, f"Trace used {state.tokens:,} tokens, reaching the {int(limits['max_tokens']):,} limit"))
+            checks.append(
+                (
+                    "max_tokens",
+                    state.tokens,
+                    f"Trace used {state.tokens:,} tokens, reaching the {int(limits['max_tokens']):,} limit",
+                )
+            )
         if "max_duration_seconds" in limits:
             elapsed = state.clock() - state.started_at
-            checks.append(("max_duration_seconds", elapsed, f"Trace has run {elapsed:.0f}s, past the {limits['max_duration_seconds']:.0f}s limit"))
+            checks.append(
+                (
+                    "max_duration_seconds",
+                    elapsed,
+                    f"Trace has run {elapsed:.0f}s, past the {limits['max_duration_seconds']:.0f}s limit",
+                )
+            )
         breaches: list[Decision] = []
         for limit, used, reason in checks:
             # Spend and tokens are only known after a call finishes, so the call that crosses the
@@ -559,18 +614,31 @@ class PolicyEngine:
             "max_llm_calls": "Trace reached its limit of {max} LLM calls",
             "max_tool_calls": "Trace reached its limit of {max} tool calls",
             "max_calls_per_tool": "Tool '{name}' reached its limit of {max} calls in this trace",
-            "max_repeated_calls": "Tool '{name}' was already called {max} times with the same arguments; stopping a likely loop",
+            "max_repeated_calls": (
+                "Tool '{name}' was already called {max} times with the same arguments; stopping a likely loop"
+            ),
             "max_agent_depth": "Starting agent '{name}' would nest agents {used} deep, past the limit of {max}",
             "max_child_agents": "The calling agent already started {max} agents, its limit",
         }
         for limit, would_be in counted:
             if limit in limits and would_be > limits[limit]:
-                breaches.append(breach(limit, would_be, messages[limit].format(max=int(limits[limit]), name=context.name, used=int(would_be))))
+                breaches.append(
+                    breach(
+                        limit,
+                        would_be,
+                        messages[limit].format(max=int(limits[limit]), name=context.name, used=int(would_be)),
+                    )
+                )
         return breaches
 
 
 def _default_reason(rule: Rule, context: ActionContext) -> str:
-    verb = {"deny": "blocked", "require_approval": "needs approval", "warn": "flagged", "allow": "allowed"}[rule.action]
+    verb = {
+        "deny": "blocked",
+        "require_approval": "needs approval",
+        "warn": "flagged",
+        "allow": "allowed",
+    }[rule.action]
     return f"{context.kind} '{context.target}' {verb} by rule '{rule.name}'"
 
 
@@ -721,7 +789,15 @@ def simulate(policies: Iterable[Policy], traces: Iterable[tuple[JsonObject, list
     recording continues past them), so the report counts every call a policy would have stopped.
     """
     enforced_policies = [
-        Policy(policy.name, "enforce", policy.rules, policy.limits, policy.approval_timeout_seconds, policy.description, policy.policy_id)
+        Policy(
+            policy.name,
+            "enforce",
+            policy.rules,
+            policy.limits,
+            policy.approval_timeout_seconds,
+            policy.description,
+            policy.policy_id,
+        )
         for policy in policies
     ]
     engine = PolicyEngine(enforced_policies)
@@ -749,7 +825,16 @@ def simulate(policies: Iterable[Policy], traces: Iterable[tuple[JsonObject, list
             verdict = PolicyEngine.verdict(decisions)
             for decision in decisions:
                 key = f"{decision.policy_name}::{decision.rule}"
-                entry = by_rule.setdefault(key, {"policy": decision.policy_name, "rule": decision.rule, "action": decision.action, "calls": 0, "traces": set()})
+                entry = by_rule.setdefault(
+                    key,
+                    {
+                        "policy": decision.policy_name,
+                        "rule": decision.rule,
+                        "action": decision.action,
+                        "calls": 0,
+                        "traces": set(),
+                    },
+                )
                 entry["calls"] += 1
                 entry["traces"].add(trace_id)
             if verdict is not None:
@@ -762,17 +847,22 @@ def simulate(policies: Iterable[Policy], traces: Iterable[tuple[JsonObject, list
             if context.kind == "llm" and (usage_tokens or usage_cost):
                 state.add_usage(usage_tokens, usage_cost)
         if first is not None:
-            affected.append({
-                "trace_id": trace_id,
-                "name": trace.get("workflow_name") or trace.get("name"),
-                "status": trace.get("status"),
-                "started_at": trace.get("started_at"),
-                "blocked_calls": counts.get("deny", 0),
-                "approval_calls": counts.get("require_approval", 0),
-                "first": first,
-            })
+            affected.append(
+                {
+                    "trace_id": trace_id,
+                    "name": trace.get("workflow_name") or trace.get("name"),
+                    "status": trace.get("status"),
+                    "started_at": trace.get("started_at"),
+                    "blocked_calls": counts.get("deny", 0),
+                    "approval_calls": counts.get("require_approval", 0),
+                    "first": first,
+                }
+            )
     rules = [
-        {**{key: value for key, value in entry.items() if key != "traces"}, "traces": len(entry["traces"])}
+        {
+            **{key: value for key, value in entry.items() if key != "traces"},
+            "traces": len(entry["traces"]),
+        }
         for entry in by_rule.values()
     ]
     rules.sort(key=lambda entry: (-entry["traces"], -entry["calls"]))

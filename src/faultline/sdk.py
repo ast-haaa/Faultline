@@ -42,7 +42,14 @@ from datetime import UTC, datetime
 from typing import Any, TypeVar
 
 from faultline.ingest import SpanData
-from faultline.settings import DEFAULT_DB_PATH, default_db_path, env_flag, env_float, env_get, env_int
+from faultline.settings import (
+    DEFAULT_DB_PATH,
+    default_db_path,
+    env_flag,
+    env_float,
+    env_get,
+    env_int,
+)
 from faultline.types import JsonObject, redact_secrets, redact_text, safe_json
 
 logger = logging.getLogger("faultline.sdk")
@@ -205,16 +212,14 @@ class HttpExporter(SpanExporter):
                     return min(max(float(retry_after), 0.0), 10.0)
                 except ValueError:
                     pass
-        base = min(self.backoff_seconds * (2 ** attempt), 10.0)
+        base = min(self.backoff_seconds * (2**attempt), 10.0)
         return base * random.uniform(0.8, 1.2)
 
     def _post_bytes(self, path: str, body: bytes) -> None:
         headers = {"Content-Type": "application/json", "User-Agent": self.user_agent}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        request = urllib.request.Request(
-            f"{self.endpoint}{path}", data=body, headers=headers, method="POST"
-        )
+        request = urllib.request.Request(f"{self.endpoint}{path}", data=body, headers=headers, method="POST")
         last_error: Exception | None = None
         total_attempts = 1 + self.max_retries
         for attempt in range(total_attempts):
@@ -418,7 +423,11 @@ class FaultlineClient:
         if backend is None and not config.policies:
             return None
         return Guardrails(
-            backend, list(config.policies), service=config.service_name, environment=config.environment, capture_content=config.capture_content
+            backend,
+            list(config.policies),
+            service=config.service_name,
+            environment=config.environment,
+            capture_content=config.capture_content,
         )
 
     def export(self, span: SpanData) -> None:
@@ -479,13 +488,19 @@ def init(
     resolved_timeout = (
         timeout
         if timeout is not None
-        else env_float("FAULTLINE_TIMEOUT", "AGENTMESH_TIMEOUT", env_float("FAULTLINE_REQUEST_TIMEOUT", None, 10.0))
+        else env_float(
+            "FAULTLINE_TIMEOUT",
+            "AGENTMESH_TIMEOUT",
+            env_float("FAULTLINE_REQUEST_TIMEOUT", None, 10.0),
+        )
     )
     resolved_retries = (
         max_retries if max_retries is not None else env_int("FAULTLINE_MAX_RETRIES", "AGENTMESH_MAX_RETRIES", 3)
     )
     resolved_backoff = (
-        retry_backoff if retry_backoff is not None else env_float("FAULTLINE_RETRY_BACKOFF", "AGENTMESH_RETRY_BACKOFF", 0.25)
+        retry_backoff
+        if retry_backoff is not None
+        else env_float("FAULTLINE_RETRY_BACKOFF", "AGENTMESH_RETRY_BACKOFF", 0.25)
     )
     resolved_max_bytes = (
         max_payload_bytes
@@ -507,7 +522,9 @@ def init(
         or os.getenv("OTEL_SERVICE_NAME")
         or "faultline-app",
         environment=environment or env_get("FAULTLINE_ENVIRONMENT", "AGENTMESH_ENVIRONMENT") or None,
-        enabled=enabled if enabled is not None else env_flag("FAULTLINE_TRACING_ENABLED", "AGENTMESH_TRACING_ENABLED", True),
+        enabled=enabled
+        if enabled is not None
+        else env_flag("FAULTLINE_TRACING_ENABLED", "AGENTMESH_TRACING_ENABLED", True),
         capture_content=capture_content
         if capture_content is not None
         else env_flag("FAULTLINE_CAPTURE_CONTENT", "AGENTMESH_CAPTURE_CONTENT", True),
@@ -517,7 +534,9 @@ def init(
         max_retries=max(min(int(resolved_retries), 10), 0),
         retry_backoff=max(float(resolved_backoff), 0.0),
         max_payload_bytes=max(int(resolved_max_bytes), 1024),
-        guardrails=guardrails if guardrails is not None else env_flag("FAULTLINE_GUARDRAILS", "AGENTMESH_GUARDRAILS", True),
+        guardrails=guardrails
+        if guardrails is not None
+        else env_flag("FAULTLINE_GUARDRAILS", "AGENTMESH_GUARDRAILS", True),
         policies=configured_policies,
         # A worker process started by a swarm joins it through the environment.
         swarm_id=env_get("FAULTLINE_SWARM_ID", "AGENTMESH_SWARM_ID") or None,
@@ -597,7 +616,9 @@ class Span:
         self.links: list[dict[str, Any]] = []
         # The swarm this span belongs to: the innermost agentmesh.swarm(), else its parent's, else
         # the process's (AGENTMESH_SWARM_ID).
-        self._swarm: SwarmRef | None = swarm or _swarm_context.get() or (parent._swarm if parent is not None else None) or _process_swarm()
+        self._swarm: SwarmRef | None = (
+            swarm or _swarm_context.get() or (parent._swarm if parent is not None else None) or _process_swarm()
+        )
         # Guardrails: the agent this span runs under, the raw input policies match against, and
         # whether the span has been checked (spans are checked once, before they first run).
         self._agent_name: str | None = name if kind == "agent" else (parent._agent_name if parent is not None else None)
@@ -725,21 +746,37 @@ class Span:
         return self
 
     def score(
-        self, name: str, value: float | bool | str, *, comment: str | None = None, label: str | None = None
+        self,
+        name: str,
+        value: float | bool | str,
+        *,
+        comment: str | None = None,
+        label: str | None = None,
     ) -> None:
         score(name, value, trace_id=self.trace_id, span_id=self.span_id, comment=comment, label=label)
 
-    def add_link(self, trace_id: str, span_id: str, link_type: str = "link", attributes: dict[str, Any] | None = None) -> Span:
+    def add_link(
+        self,
+        trace_id: str,
+        span_id: str,
+        link_type: str = "link",
+        attributes: dict[str, Any] | None = None,
+    ) -> Span:
         """Link this span to a span in another trace (an OpenTelemetry span link).
 
         ``link_type`` is recorded as ``agentmesh.link.type``: ``spawned_by`` connects an agent's trace
         to the span that started it, ``handoff`` to the agent that handed work over.
         """
-        self.links.append({
-            "trace_id": trace_id,
-            "span_id": span_id,
-            "attributes": {"faultline.link.type": link_type, **{key: _attribute_value(value) for key, value in (attributes or {}).items()}},
-        })
+        self.links.append(
+            {
+                "trace_id": trace_id,
+                "span_id": span_id,
+                "attributes": {
+                    "faultline.link.type": link_type,
+                    **{key: _attribute_value(value) for key, value in (attributes or {}).items()},
+                },
+            }
+        )
         return self
 
     # -- guardrails ----------------------------------------------------------
@@ -852,7 +889,11 @@ class Span:
             return
         input_tokens = int(self.attributes.get("gen_ai.usage.input_tokens") or 0)
         output_tokens = int(self.attributes.get("gen_ai.usage.output_tokens") or 0)
-        cost = self.attributes.get("faultline.cost_usd") if "faultline.cost_usd" in self.attributes else self.attributes.get("agentmesh.cost_usd")
+        cost = (
+            self.attributes.get("faultline.cost_usd")
+            if "faultline.cost_usd" in self.attributes
+            else self.attributes.get("agentmesh.cost_usd")
+        )
         if cost is None and (input_tokens or output_tokens):
             from faultline.pricing import estimate_model_cost
 
@@ -940,7 +981,14 @@ def trace(
     swarm_ref = None
     if spawned_by and spawned_by.get("swarm_id") and _swarm_context.get() is None:
         swarm_ref = SwarmRef(str(spawned_by["swarm_id"]), spawned_by.get("swarm_name"))
-    created = Span(name, kind, attributes, trace_attributes=trace_attributes, root=spawned_by is not None, swarm=swarm_ref)
+    created = Span(
+        name,
+        kind,
+        attributes,
+        trace_attributes=trace_attributes,
+        root=spawned_by is not None,
+        swarm=swarm_ref,
+    )
     if spawned_by and spawned_by.get("trace_id") and spawned_by.get("span_id"):
         created.add_link(str(spawned_by["trace_id"]), str(spawned_by["span_id"]), "spawned_by")
     if input is not None:
@@ -1031,7 +1079,9 @@ def swarm_context() -> dict[str, Any]:
     }
 
 
-def send_message(to: str, content: Any = None, *, kind: str = "message", to_context: dict[str, Any] | None = None) -> None:
+def send_message(
+    to: str, content: Any = None, *, kind: str = "message", to_context: dict[str, Any] | None = None
+) -> None:
     """Record that the current agent sent a message to agent ``to``.
 
     ``to_context`` (the recipient's :func:`swarm_context`) pins the exact recipient when several
@@ -1051,7 +1101,9 @@ def send_message(to: str, content: Any = None, *, kind: str = "message", to_cont
         attributes["faultline.message.to_span_id"] = to_context.get("span_id")
     if content is not None and _capture_content():
         text = content if isinstance(content, str) else json.dumps(_jsonable(content), default=str)
-        attributes["faultline.message.content"] = f"{text[:MAX_MESSAGE_CHARS]}…" if len(text) > MAX_MESSAGE_CHARS else text
+        attributes["faultline.message.content"] = (
+            f"{text[:MAX_MESSAGE_CHARS]}…" if len(text) > MAX_MESSAGE_CHARS else text
+        )
     current.add_event("faultline.agent.message", attributes)
 
 
@@ -1282,7 +1334,11 @@ def _env_flag(name: str, default: bool) -> bool:
 
 
 def _capture_content() -> bool:
-    return _client.config.capture_content if _client is not None else env_flag("FAULTLINE_CAPTURE_CONTENT", "AGENTMESH_CAPTURE_CONTENT", True)
+    return (
+        _client.config.capture_content
+        if _client is not None
+        else env_flag("FAULTLINE_CAPTURE_CONTENT", "AGENTMESH_CAPTURE_CONTENT", True)
+    )
 
 
 FaultlineClient = FaultlineClient

@@ -199,7 +199,11 @@ def test_webhook_ssrf_and_dns_rebinding_protection(monkeypatch):
         assert err
 
     monkeypatch.setenv("FAULTLINE_AUTH_MODE", "api_key")
-    for local_url in ["http://127.0.0.1:9000/hook", "http://localhost:9000/hook", "http://[::1]:9000/hook"]:
+    for local_url in [
+        "http://127.0.0.1:9000/hook",
+        "http://localhost:9000/hook",
+        "http://[::1]:9000/hook",
+    ]:
         with pytest.raises(ValueError):
             validate_webhook_url(local_url)
 
@@ -266,7 +270,9 @@ def test_webhook_ssrf_and_dns_rebinding_protection(monkeypatch):
     monkeypatch.setenv("FAULTLINE_MODE", "cloud")
     with pytest.raises(ValueError, match="cloud mode"):
         validate_webhook_url("https://example.com/hook")
-    assert "cloud mode" in (deliver({"id": "a3", "status": "firing", "channel": {"url": "https://example.com/hook"}}) or "")
+    assert "cloud mode" in (
+        deliver({"id": "a3", "status": "firing", "channel": {"url": "https://example.com/hook"}}) or ""
+    )
 
 
 def test_secret_redaction_covers_raw_telemetry_and_db_fields(tmp_path):
@@ -323,7 +329,13 @@ def test_secret_redaction_covers_raw_telemetry_and_db_fields(tmp_path):
     decisions = store.list_policy_decisions(limit=10, trace_id="t-sec")
     halt = store.create_halt({"scope": "all", "reason": f"halt-{secrets[3]}"})
     rendered = json.dumps(
-        {"trace": trace, "events": events, "evaluations": evaluations, "decisions": decisions, "halt": halt}
+        {
+            "trace": trace,
+            "events": events,
+            "evaluations": evaluations,
+            "decisions": decisions,
+            "halt": halt,
+        }
     )
     for token in secrets:
         assert token not in rendered
@@ -412,9 +424,17 @@ def test_ingestion_limits_rate_limit_proxy_and_streaming_caps(tmp_path, monkeypa
     assert ok_ingest.status_code == 200
 
     # Ingest rate limit kicks in after 3 calls even with spoofed untrusted X-Forwarded-For.
-    third = client.post("/v1/traces", headers={**headers, "X-Forwarded-For": "198.51.100.1"}, json=_otlp_span_payload(1))
+    third = client.post(
+        "/v1/traces",
+        headers={**headers, "X-Forwarded-For": "198.51.100.1"},
+        json=_otlp_span_payload(1),
+    )
     assert third.status_code == 200
-    fourth = client.post("/v1/traces", headers={**headers, "X-Forwarded-For": "198.51.100.2"}, json=_otlp_span_payload(1))
+    fourth = client.post(
+        "/v1/traces",
+        headers={**headers, "X-Forwarded-For": "198.51.100.2"},
+        json=_otlp_span_payload(1),
+    )
     assert fourth.status_code == 429
     assert "retry-after" in fourth.headers
 
@@ -451,7 +471,7 @@ def test_trusted_proxies_header_resolution_when_public_url_unset(tmp_path, monke
 def test_docker_and_production_env_hardening():
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "USER faultline" in dockerfile
-    assert 'pip install --no-cache-dir -e ' not in dockerfile
+    assert "pip install --no-cache-dir -e " not in dockerfile
     assert 'pip install --no-cache-dir ".[otlp,postgres]"' in dockerfile
 
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
@@ -465,7 +485,12 @@ def test_docker_and_production_env_hardening():
 
 def test_cli_demo_seed_reset_fails_in_cloud_mode(tmp_path):
     db_path = tmp_path / "faultline.db"
-    env = {**os.environ, "FAULTLINE_MODE": "cloud", "FAULTLINE_DB": str(db_path), "PYTHONPATH": str(ROOT / "src")}
+    env = {
+        **os.environ,
+        "FAULTLINE_MODE": "cloud",
+        "FAULTLINE_DB": str(db_path),
+        "PYTHONPATH": str(ROOT / "src"),
+    }
     proc = subprocess.run(
         [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "demo", "seed", "--reset"],
         env=env,

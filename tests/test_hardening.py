@@ -21,15 +21,17 @@ from faultline import (
 )
 from faultline.dashboard import create_app
 from faultline.demo import seed_demo_data
-from faultline.pricing import estimate_model_cost
 from faultline.otel_export import export_otel_json
+from faultline.pricing import estimate_model_cost
 from faultline.types import REDACTED, redact_secrets
 from faultline.validation import validate_traces
 
 
 async def _run_context_rich_workflow(store: SQLiteStore):
     retriever = RetrievalEngine(SQLiteVectorStore(store), top_k=1)
-    await retriever.ingest({"faultline.md": "AgentMesh traces model calls, tools, approvals, memory, and RAG retrievals."})
+    await retriever.ingest(
+        {"faultline.md": "AgentMesh traces model calls, tools, approvals, memory, and RAG retrievals."}
+    )
 
     @tool(
         "governed_context",
@@ -39,7 +41,9 @@ async def _run_context_rich_workflow(store: SQLiteStore):
     )
     async def governed_context(arguments, context):
         results = await retriever.retrieve(str(arguments["query"]), context)
-        version = context.store.save_memory(context.agent_name, "workflow", "last_query", arguments["query"], context.trace_id)
+        version = context.store.save_memory(
+            context.agent_name, "workflow", "last_query", arguments["query"], context.trace_id
+        )
         context.recorder.event(
             context.trace_id,
             "memory.write",
@@ -70,7 +74,10 @@ async def _run_context_rich_workflow(store: SQLiteStore):
     workflow.add_agent(agent)
     workflow.add_step(
         "observer",
-        Task("Inspect traceability", tool_calls=[ToolCallRequest("governed_context", {"query": "trace approvals memory"})]),
+        Task(
+            "Inspect traceability",
+            tool_calls=[ToolCallRequest("governed_context", {"query": "trace approvals memory"})],
+        ),
     )
     return await workflow.run({"environment": "local"}, approval_callback=approve)
 

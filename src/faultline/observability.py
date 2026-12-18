@@ -39,7 +39,14 @@ def _seed_workspace_providers(conn: Any, workspace_id: str) -> None:
             (workspace_id, provider, display_name, status, updated_at, metadata_json)
             values (?, ?, ?, ?, ?, ?)
             """,
-            (workspace_id, provider, display_name, status, now, dumps_json({"placeholder": status != "healthy"})),
+            (
+                workspace_id,
+                provider,
+                display_name,
+                status,
+                now,
+                dumps_json({"placeholder": status != "healthy"}),
+            ),
         )
 
 
@@ -194,7 +201,8 @@ def install_schema(conn: sqlite3.Connection, dialect: str = "sqlite") -> None:
         )
         """,
         "create index if not exists idx_spans_ws_trace_time on spans(workspace_id, trace_id, started_at)",
-        "create index if not exists idx_spans_ws_filters on spans(workspace_id, agent_name, provider, model, tool_name, status)",
+        "create index if not exists idx_spans_ws_filters on spans(workspace_id, agent_name, provider, model, tool_name,"
+        " status)",
         "create index if not exists idx_spans_parent on spans(parent_span_id)",
         "create index if not exists idx_spans_error on spans(error_type)",
         """
@@ -346,7 +354,8 @@ def install_schema(conn: sqlite3.Connection, dialect: str = "sqlite") -> None:
         )
         """,
         "create index if not exists idx_cost_records_ws_trace on cost_records(workspace_id, trace_id, timestamp)",
-        "create index if not exists idx_cost_records_ws_dims on cost_records(workspace_id, workflow_name, agent_name, provider, model)",
+        "create index if not exists idx_cost_records_ws_dims on cost_records(workspace_id, workflow_name, agent_name, "
+        "provider, model)",
         """
         create table if not exists provider_health (
           workspace_id text not null default 'default',
@@ -435,12 +444,17 @@ def install_schema(conn: sqlite3.Connection, dialect: str = "sqlite") -> None:
           primary key (workspace_id, checkpoint_id)
         )
         """,
-        "create index if not exists idx_replay_checkpoints_ws_trace on replay_checkpoints(workspace_id, trace_id, created_at)",
+        "create index if not exists idx_replay_checkpoints_ws_trace on replay_checkpoints(workspace_id, trace_id, "
+        "created_at)",
     ]
-    for statement in statements:
+    table_statements = [s for s in statements if not s.strip().lower().startswith("create index")]
+    index_statements = [s for s in statements if s.strip().lower().startswith("create index")]
+    for statement in table_statements:
         conn.execute(statement)
     _apply_lightweight_migrations(conn)
     apply_migrations(conn, dialect=dialect)
+    for statement in index_statements:
+        conn.execute(statement)
     ws = current_workspace_id()
     _seed_workspace_providers(conn, ws)
     now = utc_now()
@@ -453,7 +467,8 @@ def install_schema(conn: sqlite3.Connection, dialect: str = "sqlite") -> None:
         (ws, now),
     )
     conn.execute(
-        "insert or ignore into schema_migrations (version, name, applied_at) values (1, 'initial_observability_schema', ?)",
+        "insert or ignore into schema_migrations (version, name, applied_at) values (1, 'initial_observability_schema',"
+        " ?)",
         (now,),
     )
 
@@ -490,9 +505,16 @@ def _apply_lightweight_migrations(conn: sqlite3.Connection) -> None:
             "service_name": "text",
         }
     )
-    migrations["spans"].update({"name": "text", "span_kind": "text", "cache_write_tokens": "integer not null default 0"})
+    migrations["spans"].update(
+        {"name": "text", "span_kind": "text", "cache_write_tokens": "integer not null default 0"}
+    )
     migrations["model_calls"]["cache_write_tokens"] = "integer not null default 0"
-    migrations["evaluations"] = {"span_id": "text", "label": "text", "comment": "text", "source": "text"}
+    migrations["evaluations"] = {
+        "span_id": "text",
+        "label": "text",
+        "comment": "text",
+        "source": "text",
+    }
     for table, columns in migrations.items():
         existing = {row["name"] for row in conn.execute(f"pragma table_info({table})").fetchall()}
         for column, definition in columns.items():
@@ -502,7 +524,8 @@ def _apply_lightweight_migrations(conn: sqlite3.Connection) -> None:
     conn.execute("create index if not exists idx_workflow_runs_user on workflow_runs(user_id, started_at)")
     conn.execute("create index if not exists idx_evaluations_trace on evaluations(trace_id, created_at)")
     conn.execute(
-        "insert or ignore into schema_migrations (version, name, applied_at) values (2, 'ingestion_sessions_scores', ?)",
+        "insert or ignore into schema_migrations (version, name, applied_at) values (2, 'ingestion_sessions_scores', "
+        "?)",
         (utc_now(),),
     )
     for legacy_table in (
@@ -528,7 +551,8 @@ def _apply_lightweight_migrations(conn: sqlite3.Connection) -> None:
     for statement in DATASET_AND_ALERT_SCHEMA:
         conn.execute(statement)
     conn.execute(
-        "insert or ignore into schema_migrations (version, name, applied_at) values (3, 'datasets_experiments_alerts', ?)",
+        "insert or ignore into schema_migrations (version, name, applied_at) values (3, 'datasets_experiments_alerts', "
+        "?)",
         (utc_now(),),
     )
     from faultline.policy_store import POLICY_SCHEMA
@@ -578,9 +602,14 @@ def _make_swarms_append_only(conn: sqlite3.Connection) -> None:
         )
         """
     )
-    select_cols = "workspace_id, swarm_id, name, service_name, environment, first_seen_at, last_seen_at" if has_ws else "'default', swarm_id, name, service_name, environment, first_seen_at, last_seen_at"
+    select_cols = (
+        "workspace_id, swarm_id, name, service_name, environment, first_seen_at, last_seen_at"
+        if has_ws
+        else "'default', swarm_id, name, service_name, environment, first_seen_at, last_seen_at"
+    )
     conn.execute(
-        f"insert into swarms_rebuilt (workspace_id, swarm_id, name, service_name, environment, first_seen_at, last_seen_at) select {select_cols} from swarms"
+        "insert into swarms_rebuilt (workspace_id, swarm_id, name, service_name, environment, first_seen_at, "
+        f"last_seen_at) select {select_cols} from swarms"
     )
     conn.execute("drop table swarms")
     conn.execute("alter table swarms_rebuilt rename to swarms")
@@ -658,7 +687,8 @@ DATASET_AND_ALERT_SCHEMA = [
       primary key (workspace_id, result_id)
     )
     """,
-    "create index if not exists idx_experiment_results_ws_exp on experiment_results(workspace_id, experiment_id, item_id)",
+    "create index if not exists idx_experiment_results_ws_exp on experiment_results(workspace_id, experiment_id, "
+    "item_id)",
     """
     create table if not exists alert_rules (
       workspace_id text not null default 'default',
@@ -721,7 +751,8 @@ def materialize_workflow_created(conn: sqlite3.Connection, trace_id: str, name: 
     conn.execute(
         """
         insert or replace into workflow_runs
-        (workspace_id, run_id, trace_id, workflow_id, workflow_name, status, started_at, ended_at, duration_ms, input_json, output_json,
+        (workspace_id, run_id, trace_id, workflow_id, workflow_name, status, started_at, ended_at, duration_ms,
+            input_json, output_json,
          error_type, error_message, environment, is_demo, metadata_json)
         values (?, ?, ?, ?, ?, 'running', ?, null, null, ?, null, null, null, ?, ?, ?)
         """,
@@ -741,10 +772,21 @@ def materialize_workflow_created(conn: sqlite3.Connection, trace_id: str, name: 
     conn.execute(
         """
         insert or replace into traces
-        (workspace_id, trace_id, run_id, workflow_id, workflow_name, status, started_at, ended_at, duration_ms, environment, is_demo, metadata_json)
+        (workspace_id, trace_id, run_id, workflow_id, workflow_name, status, started_at, ended_at, duration_ms,
+            environment, is_demo, metadata_json)
         values (?, ?, ?, ?, ?, 'running', ?, null, null, ?, ?, ?)
         """,
-        (ws, trace_id, trace_id, workflow_id, name, now, environment, is_demo, dumps_json({"demo": bool(is_demo)})),
+        (
+            ws,
+            trace_id,
+            trace_id,
+            workflow_id,
+            name,
+            now,
+            environment,
+            is_demo,
+            dumps_json({"demo": bool(is_demo)}),
+        ),
     )
 
 
@@ -812,13 +854,17 @@ def materialize_event(conn: sqlite3.Connection, event: Any) -> None:
     completion_tokens = _int(payload.get("completion_tokens"))
     cached_tokens = _int(payload.get("cached_tokens"))
     reasoning_tokens = _int(payload.get("reasoning_tokens"))
-    total_tokens = _int(payload.get("total_tokens")) or prompt_tokens + completion_tokens + cached_tokens + reasoning_tokens
+    total_tokens = (
+        _int(payload.get("total_tokens")) or prompt_tokens + completion_tokens + cached_tokens + reasoning_tokens
+    )
     cost = _float(payload.get("estimated_cost") or payload.get("cost_usd"))
     latency_ms = _float(payload.get("latency_ms") or payload.get("duration_ms")) or None
     provider = _string(payload.get("provider"))
     model = _string(payload.get("model"))
     tool_payload = payload.get("tool", {})
-    tool_name = _string(payload.get("tool_name") or (payload.get("tool") if isinstance(payload.get("tool"), str) else None))
+    tool_name = _string(
+        payload.get("tool_name") or (payload.get("tool") if isinstance(payload.get("tool"), str) else None)
+    )
     if isinstance(tool_payload, dict):
         tool_name = tool_name or _string(tool_payload.get("name"))
     memory_operation = _memory_operation(event.event_type, payload)
@@ -827,12 +873,15 @@ def materialize_event(conn: sqlite3.Connection, event: Any) -> None:
     conn.execute(
         """
         insert or replace into spans
-        (workspace_id, span_id, trace_id, run_id, workflow_id, workflow_name, parent_span_id, agent_id, agent_name, task_id, task_name,
+        (workspace_id, span_id, trace_id, run_id, workflow_id, workflow_name, parent_span_id, agent_id,
+            agent_name, task_id, task_name,
          event_type, status, started_at, ended_at, duration_ms, input_json, output_json, error_type, error_message,
          retry_count, provider, model, prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, total_tokens,
-         estimated_cost, temperature, top_p, max_tokens, prompt_version, tool_name, memory_operation, rag_document_ids_json,
+         estimated_cost, temperature, top_p, max_tokens, prompt_version, tool_name, memory_operation,
+             rag_document_ids_json,
          environment, is_demo, metadata_json)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             ws,
@@ -855,7 +904,9 @@ def materialize_event(conn: sqlite3.Connection, event: Any) -> None:
             dumps_json(_output_payload(event.event_type, payload)),
             error["type"],
             error["message"],
-            _int(payload.get("retry_count") or payload.get("attempt")) - 1 if _int(payload.get("attempt")) > 1 else _int(payload.get("retry_count")),
+            _int(payload.get("retry_count") or payload.get("attempt")) - 1
+            if _int(payload.get("attempt")) > 1
+            else _int(payload.get("retry_count")),
             provider,
             model,
             prompt_tokens,
@@ -881,7 +932,9 @@ def materialize_event(conn: sqlite3.Connection, event: Any) -> None:
     if event.event_type.startswith("task."):
         _materialize_task(conn, event, payload, workflow, agent_id, agent_name, task_id, task_name, status, error)
     if event.event_type.startswith("model."):
-        _materialize_model_event(conn, event, payload, workflow, agent_id, agent_name, task_id, task_name, status, error)
+        _materialize_model_event(
+            conn, event, payload, workflow, agent_id, agent_name, task_id, task_name, status, error
+        )
     if event.event_type.startswith("tool."):
         _materialize_tool_event(conn, event, payload, agent_id, agent_name, status, error)
     if event.event_type.startswith("memory."):
@@ -898,7 +951,14 @@ def materialize_event(conn: sqlite3.Connection, event: Any) -> None:
             insert into audit_logs (workspace_id, trace_id, actor, action, resource, payload_json, timestamp)
             values (?, ?, ?, 'secret.redacted', ?, ?, ?)
             """,
-            (ws, event.trace_id, event.actor, event.event_type, dumps_json({"redacted": True}), event.timestamp),
+            (
+                ws,
+                event.trace_id,
+                event.actor,
+                event.event_type,
+                dumps_json({"redacted": True}),
+                event.timestamp,
+            ),
         )
 
 
@@ -928,19 +988,34 @@ def list_traces(
         where.append("wr.workflow_name like ?")
         params.append(f"%{filters['workflow']}%")
     if filters.get("agent"):
-        where.append("exists (select 1 from spans s where s.workspace_id = wr.workspace_id and s.trace_id = wr.trace_id and s.agent_name like ?)")
+        where.append(
+            "exists (select 1 from spans s where s.workspace_id = wr.workspace_id and s.trace_id = wr.trace_id and "
+            "s.agent_name like ?)"
+        )
         params.append(f"%{filters['agent']}%")
     if filters.get("task"):
-        where.append("exists (select 1 from spans s where s.workspace_id = wr.workspace_id and s.trace_id = wr.trace_id and s.task_name like ?)")
+        where.append(
+            "exists (select 1 from spans s where s.workspace_id = wr.workspace_id and s.trace_id = wr.trace_id and "
+            "s.task_name like ?)"
+        )
         params.append(f"%{filters['task']}%")
     if filters.get("model"):
-        where.append("exists (select 1 from model_calls mc where mc.workspace_id = wr.workspace_id and mc.trace_id = wr.trace_id and mc.model like ?)")
+        where.append(
+            "exists (select 1 from model_calls mc where mc.workspace_id = wr.workspace_id and mc.trace_id = wr.trace_id"
+            " and mc.model like ?)"
+        )
         params.append(f"%{filters['model']}%")
     if filters.get("provider"):
-        where.append("exists (select 1 from model_calls mc where mc.workspace_id = wr.workspace_id and mc.trace_id = wr.trace_id and mc.provider = ?)")
+        where.append(
+            "exists (select 1 from model_calls mc where mc.workspace_id = wr.workspace_id and mc.trace_id = wr.trace_id"
+            " and mc.provider = ?)"
+        )
         params.append(filters["provider"])
     if filters.get("tool"):
-        where.append("exists (select 1 from tool_calls tc where tc.workspace_id = wr.workspace_id and tc.trace_id = wr.trace_id and tc.tool_name like ?)")
+        where.append(
+            "exists (select 1 from tool_calls tc where tc.workspace_id = wr.workspace_id and tc.trace_id = wr.trace_id "
+            "and tc.tool_name like ?)"
+        )
         params.append(f"%{filters['tool']}%")
     if filters.get("error_type"):
         where.append("wr.error_type = ?")
@@ -993,7 +1068,8 @@ def list_traces(
           select wr.*, coalesce(sum(cr.total_tokens), 0) as total_tokens,
                  coalesce(sum(cr.estimated_cost), 0) as estimated_cost,
                  coalesce(max(cr.latency_ms), wr.duration_ms, 0) as max_latency_ms,
-                 (select count(*) from spans s where s.workspace_id = wr.workspace_id and s.trace_id = wr.trace_id) as span_count
+                 (select count(*) from spans s where s.workspace_id = wr.workspace_id
+                     and s.trace_id = wr.trace_id) as span_count
           from workflow_runs wr
           left join cost_records cr on cr.workspace_id = wr.workspace_id and cr.trace_id = wr.trace_id
           {clause}
@@ -1017,7 +1093,8 @@ def get_trace(conn: sqlite3.Connection, trace_id: str) -> JsonObject | None:
         select wr.*, coalesce(sum(cr.total_tokens), 0) as total_tokens,
                coalesce(sum(cr.estimated_cost), 0) as estimated_cost,
                coalesce(max(cr.latency_ms), wr.duration_ms, 0) as max_latency_ms,
-               (select count(*) from spans s where s.workspace_id = wr.workspace_id and s.trace_id = wr.trace_id) as span_count
+               (select count(*) from spans s where s.workspace_id = wr.workspace_id and s.trace_id =
+                   wr.trace_id) as span_count
         from workflow_runs wr
         left join cost_records cr on cr.workspace_id = wr.workspace_id and cr.trace_id = wr.trace_id
         where wr.workspace_id = ? and wr.trace_id = ?
@@ -1159,7 +1236,11 @@ def overview(conn: sqlite3.Connection) -> JsonObject:
         "recent_failures": [item for item in list_traces(conn, 50) if item["status"] == "failed"][:5],
         "recent_approvals": list_approvals(conn, limit=5),
         "expensive_runs": cost_by_failed_run(conn)[:5],
-        "slowest_runs": sorted(list_traces(conn, 50), key=lambda item: _float(item.get("duration_ms") or item.get("max_latency_ms")), reverse=True)[:5],
+        "slowest_runs": sorted(
+            list_traces(conn, 50),
+            key=lambda item: _float(item.get("duration_ms") or item.get("max_latency_ms")),
+            reverse=True,
+        )[:5],
     }
 
 
@@ -1191,13 +1272,15 @@ def ingestion_status(conn: sqlite3.Connection) -> JsonObject:
         """
         select
           coalesce(sum(case when wr.is_demo = 0 then 1 else 0 end), 0) as real_trace_count,
-          coalesce(sum(case when wr.is_demo = 0 and wr.source in ('otlp', 'sdk') then 1 else 0 end), 0) as external_trace_count,
+          coalesce(sum(case when wr.is_demo = 0 and wr.source in ('otlp', 'sdk') then 1 else 0 end), 0)
+              as external_trace_count,
           coalesce(sum(case when wr.is_demo = 1 then 1 else 0 end), 0) as demo_trace_count,
           max(
             case
               when wr.is_demo = 0 and wr.source in ('otlp', 'sdk')
               then coalesce(
-                case when wc.metadata_json like '%"otlp"%' or wc.metadata_json like '%"sdk"%' then wc.updated_at else null end,
+                case when wc.metadata_json like '%"otlp"%' or wc.metadata_json like '%"sdk"%' then wc.updated_at
+                    else null end,
                 wr.ended_at,
                 wr.started_at
               )
@@ -1261,7 +1344,8 @@ def get_workflow(conn: sqlite3.Connection, workflow_id: str) -> JsonObject | Non
 def workflow_runs(conn: sqlite3.Connection, workflow_id: str) -> list[JsonObject]:
     ws = current_workspace_id()
     rows = conn.execute(
-        "select trace_id from workflow_runs where workspace_id = ? and workflow_id = ? order by started_at desc limit 100",
+        "select trace_id from workflow_runs where workspace_id = ? and workflow_id = ? order by started_at desc limit "
+        "100",
         (ws, workflow_id),
     ).fetchall()
     return [get_trace(conn, row["trace_id"]) for row in rows if get_trace(conn, row["trace_id"]) is not None]
@@ -1270,7 +1354,8 @@ def workflow_runs(conn: sqlite3.Connection, workflow_id: str) -> list[JsonObject
 def workflow_graph(conn: sqlite3.Connection, workflow_id: str) -> JsonObject:
     ws = current_workspace_id()
     run = conn.execute(
-        "select trace_id from workflow_runs where workspace_id = ? and workflow_id = ? order by started_at desc limit 1",
+        "select trace_id from workflow_runs where workspace_id = ? and workflow_id = ? order by started_at desc limit "
+        "1",
         (ws, workflow_id),
     ).fetchone()
     if run is None:
@@ -1294,7 +1379,12 @@ def workflow_graph(conn: sqlite3.Connection, workflow_id: str) -> JsonObject:
         }
         if span.get("parent_span_id"):
             edges.append({"source": span["parent_span_id"], "target": node_id})
-    return {"workflow_id": workflow_id, "trace_id": run["trace_id"], "nodes": list(nodes.values()), "edges": edges}
+    return {
+        "workflow_id": workflow_id,
+        "trace_id": run["trace_id"],
+        "nodes": list(nodes.values()),
+        "edges": edges,
+    }
 
 
 def list_agents(conn: sqlite3.Connection) -> list[JsonObject]:
@@ -1332,7 +1422,8 @@ def agent_runs(conn: sqlite3.Connection, agent_id: str) -> list[JsonObject]:
         """
         select wr.trace_id from workflow_runs wr
         where wr.workspace_id = ?
-          and exists (select 1 from spans s where s.workspace_id = wr.workspace_id and s.trace_id = wr.trace_id and s.agent_id = ?)
+          and exists (select 1 from spans s where s.workspace_id = wr.workspace_id and s.trace_id = wr.trace_id
+              and s.agent_id = ?)
         order by wr.started_at desc
         limit 100
         """,
@@ -1345,7 +1436,8 @@ def agent_runs(conn: sqlite3.Connection, agent_id: str) -> list[JsonObject]:
 def agent_messages(conn: sqlite3.Connection, agent_id: str) -> list[JsonObject]:
     ws = current_workspace_id()
     rows = conn.execute(
-        "select * from spans where workspace_id = ? and agent_id = ? and event_type like 'agent.%' order by started_at desc limit 100",
+        "select * from spans where workspace_id = ? and agent_id = ? and event_type like 'agent.%' order by started_at "
+        "desc limit 100",
         (ws, agent_id),
     ).fetchall()
     return [_span_to_json(row) for row in rows]
@@ -1427,7 +1519,8 @@ def cost_summary(conn: sqlite3.Connection) -> JsonObject:
     succeeded = conn.execute(
         """
         select count(distinct wr.trace_id) as runs, coalesce(sum(cr.estimated_cost), 0) as cost
-        from workflow_runs wr left join cost_records cr on cr.workspace_id = wr.workspace_id and cr.trace_id = wr.trace_id
+        from workflow_runs wr left join cost_records cr on cr.workspace_id = wr.workspace_id
+            and cr.trace_id = wr.trace_id
         where wr.workspace_id = ? and wr.status = 'succeeded'
         """,
         (ws,),
@@ -1497,7 +1590,10 @@ def cost_by_dimension(conn: sqlite3.Connection, dimension: str) -> list[JsonObje
     }
     column = allowed[dimension]
     if dimension == "workflow":
-        source = "cost_records cr left join workflow_runs wr on wr.workspace_id = cr.workspace_id and wr.trace_id = cr.trace_id"
+        source = (
+            "cost_records cr left join workflow_runs wr on wr.workspace_id = cr.workspace_id and wr.trace_id = "
+            "cr.trace_id"
+        )
         name = "coalesce(wr.workflow_name, cr.workflow_name, 'unknown')"
     else:
         source = "cost_records cr"
@@ -1584,14 +1680,19 @@ def prompt_versions(conn: sqlite3.Connection, prompt_id: str) -> list[JsonObject
 
 def compare_prompts(conn: sqlite3.Connection, left: str, right: str) -> JsonObject:
     ws = current_workspace_id()
-    left_row = conn.execute("select * from prompt_versions where workspace_id = ? and prompt_id = ?", (ws, left)).fetchone()
-    right_row = conn.execute("select * from prompt_versions where workspace_id = ? and prompt_id = ?", (ws, right)).fetchone()
+    left_row = conn.execute(
+        "select * from prompt_versions where workspace_id = ? and prompt_id = ?", (ws, left)
+    ).fetchone()
+    right_row = conn.execute(
+        "select * from prompt_versions where workspace_id = ? and prompt_id = ?", (ws, right)
+    ).fetchone()
     return {
         "left": _prompt_version_to_json(left_row) if left_row else None,
         "right": _prompt_version_to_json(right_row) if right_row else None,
         "cost_difference": 0,
         "quality_difference": None,
-        "text_changed": (left_row["user_prompt"] if left_row else "") != (right_row["user_prompt"] if right_row else ""),
+        "text_changed": (left_row["user_prompt"] if left_row else "")
+        != (right_row["user_prompt"] if right_row else ""),
     }
 
 
@@ -1683,7 +1784,8 @@ def save_evaluation(conn: sqlite3.Connection, payload: JsonObject) -> JsonObject
     conn.execute(
         """
         insert or replace into evaluations
-        (workspace_id, evaluation_id, trace_id, workflow_id, workflow_name, agent_id, agent_name, evaluator, evaluator_type, status,
+        (workspace_id, evaluation_id, trace_id, workflow_id, workflow_name, agent_id, agent_name, evaluator,
+            evaluator_type, status,
          score, human_rating, passed, expected_json, actual_json, findings_json, created_at, metadata_json,
          span_id, label, comment, source)
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1791,7 +1893,9 @@ def list_scores(
     ]
 
 
-def list_sessions(conn: sqlite3.Connection, limit: int = 100, user_id: str | None = None, offset: int = 0) -> list[JsonObject]:
+def list_sessions(
+    conn: sqlite3.Connection, limit: int = 100, user_id: str | None = None, offset: int = 0
+) -> list[JsonObject]:
     ws = current_workspace_id()
     params: list[Any] = [ws, ws]
     user_clause = ""
@@ -1842,7 +1946,8 @@ def get_session(conn: sqlite3.Connection, session_id: str) -> JsonObject | None:
     trace_ids = [
         row["trace_id"]
         for row in conn.execute(
-            "select trace_id from workflow_runs where workspace_id = ? and session_id = ? order by started_at asc limit 500",
+            "select trace_id from workflow_runs where workspace_id = ? and session_id = ? order by started_at asc limit"
+            " 500",
             (ws, session_id),
         ).fetchall()
     ]
@@ -1915,30 +2020,56 @@ def prune_traces(conn: sqlite3.Connection, started_before: str, dry_run: bool = 
             )
             deleted["replay_runs"] = deleted.get("replay_runs", 0) + max(cursor.rowcount, 0)
         conn.execute(
-            "delete from workflows_catalog where workspace_id = ? and workflow_id not in (select distinct workflow_id from workflow_runs where workspace_id = ?)",
+            "delete from workflows_catalog where workspace_id = ? and workflow_id not in (select distinct workflow_id "
+            "from workflow_runs where workspace_id = ?)",
             (ws, ws),
         )
         conn.execute(
-            "delete from swarms where workspace_id = ? and swarm_id not in (select distinct swarm_id from swarm_traces where workspace_id = ?)",
+            "delete from swarms where workspace_id = ? and swarm_id not in (select distinct swarm_id from swarm_traces "
+            "where workspace_id = ?)",
             (ws, ws),
         )
         _refresh_provider_health(conn)
-    return {"started_before": started_before, "traces": len(trace_ids), "dry_run": dry_run, "deleted_rows": deleted}
+    return {
+        "started_before": started_before,
+        "traces": len(trace_ids),
+        "dry_run": dry_run,
+        "deleted_rows": deleted,
+    }
 
 
-def create_replay(conn: sqlite3.Connection, trace_id: str, span_id: str | None, mode: str, result: JsonObject) -> JsonObject:
+def create_replay(
+    conn: sqlite3.Connection, trace_id: str, span_id: str | None, mode: str, result: JsonObject
+) -> JsonObject:
     ws = current_workspace_id()
     replay_id = f"replay_{datetime.now(UTC).strftime('%Y%m%d%H%M%S%f')}"
     now = utc_now()
     conn.execute(
         """
         insert into replay_runs
-        (workspace_id, replay_id, source_trace_id, source_span_id, mode, status, created_at, completed_at, result_json, metadata_json)
+        (workspace_id, replay_id, source_trace_id, source_span_id, mode, status, created_at, completed_at,
+            result_json, metadata_json)
         values (?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?)
         """,
-        (ws, replay_id, trace_id, span_id, mode, now, now, dumps_json(result), dumps_json({"side_effects_disabled": True})),
+        (
+            ws,
+            replay_id,
+            trace_id,
+            span_id,
+            mode,
+            now,
+            now,
+            dumps_json(result),
+            dumps_json({"side_effects_disabled": True}),
+        ),
     )
-    return {"replay_id": replay_id, "source_trace_id": trace_id, "source_span_id": span_id, "status": "completed", "result": result}
+    return {
+        "replay_id": replay_id,
+        "source_trace_id": trace_id,
+        "source_span_id": span_id,
+        "status": "completed",
+        "result": result,
+    }
 
 
 def list_replay_runs(conn: sqlite3.Connection) -> list[JsonObject]:
@@ -1962,7 +2093,8 @@ def get_replay(conn: sqlite3.Connection, replay_id: str) -> JsonObject | None:
 def audit_logs(conn: sqlite3.Connection, limit: int = 200) -> list[JsonObject]:
     ws = current_workspace_id()
     rows = conn.execute(
-        "select trace_id, actor, action, resource, payload_json, timestamp from audit_logs where workspace_id = ? order by timestamp desc limit ?",
+        "select trace_id, actor, action, resource, payload_json, timestamp from audit_logs where workspace_id = ? order"
+        " by timestamp desc limit ?",
         (ws, limit),
     ).fetchall()
     return [
@@ -2007,7 +2139,8 @@ def _materialize_agent(
     conn.execute(
         """
         insert into agents
-        (workspace_id, agent_id, agent_name, role, instructions, provider, model, status, current_task, created_at, updated_at, metadata_json)
+        (workspace_id, agent_id, agent_name, role, instructions, provider, model, status, current_task,
+            created_at, updated_at, metadata_json)
         values (?, ?, ?, ?, null, ?, ?, ?, ?, ?, ?, ?)
         on conflict(workspace_id, agent_id) do update set
           role = coalesce(excluded.role, agents.role),
@@ -2017,7 +2150,19 @@ def _materialize_agent(
           current_task = coalesce(excluded.current_task, agents.current_task),
           updated_at = excluded.updated_at
         """,
-        (ws, agent_id, agent_name, role, provider, model, status, task_name, created_at, event.timestamp, dumps_json({})),
+        (
+            ws,
+            agent_id,
+            agent_name,
+            role,
+            provider,
+            model,
+            status,
+            task_name,
+            created_at,
+            event.timestamp,
+            dumps_json({}),
+        ),
     )
 
 
@@ -2046,14 +2191,16 @@ def _materialize_task(
     conn.execute(
         """
         insert into tasks
-        (workspace_id, task_id, trace_id, workflow_id, agent_id, agent_name, task_name, status, started_at, ended_at, duration_ms,
+        (workspace_id, task_id, trace_id, workflow_id, agent_id, agent_name, task_name, status, started_at,
+            ended_at, duration_ms,
          retry_count, input_json, output_json, error_type, error_message, metadata_json)
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         on conflict(workspace_id, task_id) do update set
           status = excluded.status,
           ended_at = coalesce(excluded.ended_at, tasks.ended_at),
           duration_ms = coalesce(excluded.duration_ms, tasks.duration_ms),
-          retry_count = case when excluded.retry_count > tasks.retry_count then excluded.retry_count else tasks.retry_count end,
+          retry_count = case when excluded.retry_count > tasks.retry_count then excluded.retry_count
+              else tasks.retry_count end,
           output_json = coalesce(excluded.output_json, tasks.output_json),
           error_type = coalesce(excluded.error_type, tasks.error_type),
           error_message = coalesce(excluded.error_message, tasks.error_message)
@@ -2100,7 +2247,8 @@ def _materialize_model_event(
         conn.execute(
             """
             insert or replace into model_calls
-            (workspace_id, model_call_id, trace_id, span_id, parent_span_id, agent_id, agent_name, task_id, task_name, provider, model,
+            (workspace_id, model_call_id, trace_id, span_id, parent_span_id, agent_id, agent_name, task_id,
+                task_name, provider, model,
              endpoint_alias, status, started_at, ended_at, duration_ms, prompt_version, prompt_json, output_json,
              prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, total_tokens, estimated_cost,
              cost_status, cost_source, temperature, top_p, max_tokens, context_window, error_type, error_message,
@@ -2138,7 +2286,9 @@ def _materialize_model_event(
         completion_tokens = _int(payload.get("completion_tokens"))
         cached_tokens = _int(payload.get("cached_tokens"))
         reasoning_tokens = _int(payload.get("reasoning_tokens"))
-        total_tokens = _int(payload.get("total_tokens")) or prompt_tokens + completion_tokens + cached_tokens + reasoning_tokens
+        total_tokens = (
+            _int(payload.get("total_tokens")) or prompt_tokens + completion_tokens + cached_tokens + reasoning_tokens
+        )
         cost = _float(payload.get("estimated_cost") or payload.get("cost_usd"))
         cost_status = _string(payload.get("cost_status")) or ("estimated" if cost else "unknown")
         cost_source = _string(payload.get("cost_source"))
@@ -2156,12 +2306,14 @@ def _materialize_model_event(
         conn.execute(
             """
             insert into model_calls
-            (workspace_id, model_call_id, trace_id, span_id, parent_span_id, agent_id, agent_name, task_id, task_name, provider, model,
+            (workspace_id, model_call_id, trace_id, span_id, parent_span_id, agent_id, agent_name, task_id,
+                task_name, provider, model,
              endpoint_alias, status, started_at, ended_at, duration_ms, prompt_version, output_json, prompt_tokens,
              completion_tokens, cached_tokens, reasoning_tokens, total_tokens, estimated_cost, temperature, top_p,
              max_tokens, context_window, error_type, error_message, cost_status, cost_source, request_id, retry_count,
              metadata_json)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?)
             on conflict(workspace_id, model_call_id) do update set
               status = excluded.status,
               provider = excluded.provider,
@@ -2223,7 +2375,8 @@ def _materialize_model_event(
         conn.execute(
             """
             insert or replace into cost_records
-            (workspace_id, cost_record_id, trace_id, workflow_id, workflow_name, agent_id, agent_name, provider, model, status,
+            (workspace_id, cost_record_id, trace_id, workflow_id, workflow_name, agent_id, agent_name, provider,
+                model, status,
              prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, total_tokens, estimated_cost,
              cost_status, cost_source, latency_ms, timestamp, metadata_json)
             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -2266,16 +2419,22 @@ def _materialize_tool_event(
     ws = current_workspace_id()
     tool_value = payload.get("tool", {})
     tool_obj = tool_value if isinstance(tool_value, dict) else {}
-    tool_name = _string(payload.get("tool") if isinstance(payload.get("tool"), str) else None) or _string(tool_obj.get("name")) or "unknown"
+    tool_name = (
+        _string(payload.get("tool") if isinstance(payload.get("tool"), str) else None)
+        or _string(tool_obj.get("name"))
+        or "unknown"
+    )
     if event.event_type == "tool.started":
         conn.execute(
             """
             insert or replace into tool_calls
-            (workspace_id, tool_call_id, trace_id, span_id, parent_span_id, agent_id, agent_name, tool_name, tool_type, status,
+            (workspace_id, tool_call_id, trace_id, span_id, parent_span_id, agent_id, agent_name, tool_name,
+                tool_type, status,
              started_at, ended_at, duration_ms, permission_level, approval_status, risk_level, retry_count, side_effect,
              input_json, output_json, stdout, stderr, error_type, error_message, sandbox_logs_json, mcp_metadata_json,
              side_effects_json, metadata_json)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, null, null, ?, ?, ?, 0, ?, ?, null, null, null, null, null, ?, ?, ?, ?)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, null, null, ?, ?, ?, 0, ?, ?, null, null, null,
+                null, null, ?, ?, ?, ?)
             """,
             (
                 ws,
@@ -2310,7 +2469,8 @@ def _materialize_tool_event(
         conn.execute(
             """
             insert into tool_calls
-            (workspace_id, tool_call_id, trace_id, span_id, parent_span_id, agent_id, agent_name, tool_name, tool_type, status,
+            (workspace_id, tool_call_id, trace_id, span_id, parent_span_id, agent_id, agent_name, tool_name,
+                tool_type, status,
              started_at, ended_at, duration_ms, permission_level, approval_status, risk_level, retry_count, side_effect,
              input_json, output_json, stdout, stderr, error_type, error_message, sandbox_logs_json, mcp_metadata_json,
              side_effects_json, metadata_json)
@@ -2367,7 +2527,8 @@ def _materialize_memory_operation(
     conn.execute(
         """
         insert or replace into memory_operations
-        (workspace_id, operation_id, trace_id, span_id, agent_id, agent_name, memory_type, operation, key, value_preview, value_json,
+        (workspace_id, operation_id, trace_id, span_id, agent_id, agent_name, memory_type, operation, key,
+            value_preview, value_json,
          version, redacted, timestamp, metadata_json)
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
@@ -2378,7 +2539,12 @@ def _materialize_memory_operation(
             event.span_id,
             agent_id,
             agent_name,
-            str(payload.get("memory_type", "long-term" if event.event_type == "memory.write" else "workflow state")),
+            str(
+                payload.get(
+                    "memory_type",
+                    "long-term" if event.event_type == "memory.write" else "workflow state",
+                )
+            ),
             event.event_type.replace("memory.", ""),
             key,
             _preview(value),
@@ -2440,7 +2606,8 @@ def _materialize_replay_checkpoint(conn: sqlite3.Connection, event: Any, payload
     conn.execute(
         """
         insert or ignore into replay_runs
-        (workspace_id, replay_id, source_trace_id, source_span_id, mode, status, created_at, completed_at, result_json, metadata_json)
+        (workspace_id, replay_id, source_trace_id, source_span_id, mode, status, created_at, completed_at,
+            result_json, metadata_json)
         values (?, ?, ?, ?, 'checkpoint', 'available', ?, null, ?, ?)
         """,
         (
@@ -2492,7 +2659,15 @@ def _audit_signal(conn: sqlite3.Connection, event: Any, payload: JsonObject) -> 
         insert into audit_logs (workspace_id, trace_id, actor, action, resource, payload_json, timestamp)
         values (?, ?, ?, ?, ?, ?, ?)
         """,
-        (ws, event.trace_id, event.actor, action, event.event_type, dumps_json(payload), event.timestamp),
+        (
+            ws,
+            event.trace_id,
+            event.actor,
+            action,
+            event.event_type,
+            dumps_json(payload),
+            event.timestamp,
+        ),
     )
 
 
@@ -2535,7 +2710,8 @@ def _refresh_provider_health(conn: sqlite3.Connection) -> None:
         conn.execute(
             """
             insert into provider_health
-            (workspace_id, provider, display_name, status, calls, tokens, cost_usd, avg_latency_ms, p95_latency_ms, error_count,
+            (workspace_id, provider, display_name, status, calls, tokens, cost_usd, avg_latency_ms,
+                p95_latency_ms, error_count,
              error_rate, rate_limit_events, fallback_count, last_error, updated_at, metadata_json)
             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)
             on conflict(workspace_id, provider) do update set
@@ -2573,7 +2749,8 @@ def _refresh_provider_health(conn: sqlite3.Connection) -> None:
 def _workflow_for_trace(conn: sqlite3.Connection, trace_id: str) -> JsonObject:
     ws = current_workspace_id()
     row = conn.execute(
-        "select workflow_id, workflow_name, environment, is_demo from workflow_runs where workspace_id = ? and trace_id = ?",
+        "select workflow_id, workflow_name, environment, is_demo from workflow_runs where workspace_id = ? and trace_id"
+        " = ?",
         (ws, trace_id),
     ).fetchone()
     if row:
@@ -2588,7 +2765,12 @@ def _workflow_for_trace(conn: sqlite3.Connection, trace_id: str) -> JsonObject:
         (ws, trace_id),
     ).fetchone()
     name = legacy["name"] if legacy else "unknown-workflow"
-    return {"workflow_id": _workflow_id(name), "workflow_name": name, "environment": "local", "is_demo": False}
+    return {
+        "workflow_id": _workflow_id(name),
+        "workflow_name": name,
+        "environment": "local",
+        "is_demo": False,
+    }
 
 
 def _workflow_id(name: str) -> str:
@@ -2641,7 +2823,10 @@ def _extract_error(payload: JsonObject) -> JsonObject:
             "type": _string(error.get("kind") or error.get("error_type") or error.get("type")),
             "message": redact_text(_string(error.get("message") or error.get("error_message"))),
         }
-    return {"type": _string(payload.get("error_type")), "message": redact_text(_string(payload.get("error_message")))}
+    return {
+        "type": _string(payload.get("error_type")),
+        "message": redact_text(_string(payload.get("error_message"))),
+    }
 
 
 def _memory_operation(event_type: str, payload: JsonObject) -> str | None:
@@ -2654,7 +2839,11 @@ def _rag_doc_ids(payload: JsonObject) -> list[str]:
     documents = payload.get("documents", payload.get("retrieved_documents", []))
     if not isinstance(documents, list):
         return []
-    return [str(item.get("id") or item.get("document_id") or item.get("chunk_id")) for item in documents if isinstance(item, dict)]
+    return [
+        str(item.get("id") or item.get("document_id") or item.get("chunk_id"))
+        for item in documents
+        if isinstance(item, dict)
+    ]
 
 
 def _span_metadata(payload: JsonObject) -> JsonObject:
@@ -2685,7 +2874,8 @@ def _output_payload(event_type: str, payload: JsonObject) -> JsonValue:
 def _legacy_trace_rows(conn: sqlite3.Connection, limit: int) -> list[JsonObject]:
     ws = current_workspace_id()
     rows = conn.execute(
-        "select trace_id, name, status, started_at, ended_at, error_json from workflows where workspace_id = ? order by started_at desc limit ?",
+        "select trace_id, name, status, started_at, ended_at, error_json from workflows where workspace_id = ? order by"
+        " started_at desc limit ?",
         (ws, limit),
     ).fetchall()
     return [
@@ -2759,7 +2949,14 @@ def _model_call_to_json(row: sqlite3.Row) -> JsonObject:
 
 def _tool_call_to_json(row: sqlite3.Row) -> JsonObject:
     data = _row_dict(row)
-    for key in ["input_json", "output_json", "sandbox_logs_json", "mcp_metadata_json", "side_effects_json", "metadata_json"]:
+    for key in [
+        "input_json",
+        "output_json",
+        "sandbox_logs_json",
+        "mcp_metadata_json",
+        "side_effects_json",
+        "metadata_json",
+    ]:
         target = key.replace("_json", "")
         data[target] = loads_json(row[key])
         data.pop(key, None)
@@ -2779,7 +2976,14 @@ def _memory_operation_to_json(row: sqlite3.Row) -> JsonObject:
 
 def _rag_retrieval_to_json(row: sqlite3.Row) -> JsonObject:
     data = _row_dict(row)
-    for key in ["retrieved_documents_json", "chunk_ids_json", "scores_json", "source_metadata_json", "citation_mapping_json", "metadata_json"]:
+    for key in [
+        "retrieved_documents_json",
+        "chunk_ids_json",
+        "scores_json",
+        "source_metadata_json",
+        "citation_mapping_json",
+        "metadata_json",
+    ]:
         target = key.replace("_json", "")
         data[target] = loads_json(row[key])
         data.pop(key, None)
@@ -2878,7 +3082,8 @@ def _node_type(event_type: str) -> str:
 def _p95_latency_for_provider(conn: sqlite3.Connection, provider: str) -> float:
     ws = current_workspace_id()
     rows = conn.execute(
-        "select duration_ms from model_calls where workspace_id = ? and provider = ? and duration_ms is not null order by duration_ms asc",
+        "select duration_ms from model_calls where workspace_id = ? and provider = ? and duration_ms is not null order "
+        "by duration_ms asc",
         (ws, provider),
     ).fetchall()
     return _p95([_float(row["duration_ms"]) for row in rows])

@@ -6,7 +6,7 @@ from enum import Enum
 from faultline.types import JsonObject
 
 
-class ErrorKind(str, Enum):
+class ErrorKind(str, Enum):  # noqa: UP042 -- Retain the public Enum string and format behavior.
     VALIDATION = "validation"
     WORKFLOW = "workflow"
     MODEL = "model"

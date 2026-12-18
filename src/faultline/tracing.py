@@ -19,7 +19,12 @@ class TraceRecorder:
     def start_workflow(self, name: str, input_value: JsonValue, trace_id: str | None = None) -> str:
         resolved_trace_id = trace_id or new_id("trace")
         self.store.create_workflow(resolved_trace_id, name, input_value)
-        root_span_id = self.event(resolved_trace_id, "workflow.started", "workflow", {"name": name, "input": safe_json(input_value)})
+        root_span_id = self.event(
+            resolved_trace_id,
+            "workflow.started",
+            "workflow",
+            {"name": name, "input": safe_json(input_value)},
+        )
         self.root_spans[resolved_trace_id] = root_span_id
         self.metrics.increment("faultline_workflows_started_total", labels={"workflow": name})
         return resolved_trace_id
@@ -80,7 +85,14 @@ class TraceRecorder:
         self.metrics.increment("faultline_events_total", labels={"event_type": event_type})
         self.logger.info(
             event_type,
-            extra={"faultline": {"trace_id": trace_id, "span_id": resolved_span_id, "actor": actor, "payload": payload or {}}},
+            extra={
+                "faultline": {
+                    "trace_id": trace_id,
+                    "span_id": resolved_span_id,
+                    "actor": actor,
+                    "payload": payload or {},
+                }
+            },
         )
         return resolved_span_id
 

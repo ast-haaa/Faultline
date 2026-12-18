@@ -35,4 +35,3 @@ class Task:
             "timeout_seconds": self.timeout_seconds,
             "retry_policy": self.retry_policy.to_json(),
         }
-
