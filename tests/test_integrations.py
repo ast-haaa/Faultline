@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-import agentmesh
-from agentmesh import InMemoryExporter
+import faultline
+from faultline import InMemoryExporter
 
 httpx2 = pytest.importorskip("httpx2")
 
@@ -12,11 +12,11 @@ httpx2 = pytest.importorskip("httpx2")
 @pytest.fixture
 def memory():
     exporter = InMemoryExporter()
-    agentmesh.init(exporter=exporter)
+    faultline.init(exporter=exporter)
     yield exporter
-    agentmesh.uninstrument_openai()
-    agentmesh.uninstrument_anthropic()
-    agentmesh.shutdown()
+    faultline.uninstrument_openai()
+    faultline.uninstrument_anthropic()
+    faultline.shutdown()
 
 
 def _sse(events):
@@ -87,12 +87,12 @@ def _anthropic_transport():
 
 def test_anthropic_create_stream_and_helper_are_traced(memory):
     anthropic = pytest.importorskip("anthropic")
-    agentmesh.instrument_anthropic()
+    faultline.instrument_anthropic()
     client = anthropic.Anthropic(
         api_key="test", max_retries=0, http_client=httpx2.Client(transport=httpx2.MockTransport(_anthropic_transport()))
     )
 
-    with agentmesh.trace("anthropic-app"):
+    with faultline.trace("anthropic-app"):
         message = client.messages.create(
             model="claude-sonnet-5",
             max_tokens=100,
@@ -113,7 +113,7 @@ def test_anthropic_create_stream_and_helper_are_traced(memory):
         with pytest.raises(anthropic.APIStatusError):
             client.messages.create(model="claude-broken", max_tokens=10, messages=[{"role": "user", "content": "x"}])
 
-    agentmesh.flush()
+    faultline.flush()
     assert message.content[0].text == "Paris." and streamed == "Hello" and helper_text == "Hello"
     llm_spans = [span for span in memory.spans if span.attributes.get("gen_ai.operation.name") == "chat"]
     assert len(llm_spans) == 4
@@ -148,8 +148,8 @@ def test_anthropic_async_client_instance_instrumentation(memory):
     client = anthropic.AsyncAnthropic(
         api_key="test", http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
     )
-    agentmesh.instrument_anthropic(client)
-    agentmesh.instrument_anthropic(client)  # idempotent
+    faultline.instrument_anthropic(client)
+    faultline.instrument_anthropic(client)  # idempotent
 
     async def main():
         await client.messages.create(
@@ -162,7 +162,7 @@ def test_anthropic_async_client_instance_instrumentation(memory):
             pass
 
     asyncio.run(main())
-    agentmesh.flush()
+    faultline.flush()
     assert [span.attributes["gen_ai.usage.output_tokens"] for span in memory.spans] == [20, 12]
 
 
@@ -276,11 +276,11 @@ def _openai_handler(request):
 
 def test_openai_chat_streaming_responses_and_embeddings(memory, tmp_path):
     openai = pytest.importorskip("openai")
-    agentmesh.instrument_openai()
-    agentmesh.instrument_openai()  # idempotent
+    faultline.instrument_openai()
+    faultline.instrument_openai()  # idempotent
     client = openai.OpenAI(api_key="test", http_client=httpx2.Client(transport=httpx2.MockTransport(_openai_handler)))
 
-    with agentmesh.trace("openai-app") as root:
+    with faultline.trace("openai-app") as root:
         completion = client.chat.completions.create(
             model="gpt-4.1-mini", messages=[{"role": "user", "content": "2+2?"}], temperature=0
         )
@@ -295,7 +295,7 @@ def test_openai_chat_streaming_responses_and_embeddings(memory, tmp_path):
         response = client.responses.create(model="gpt-5", input="Plan the migration", reasoning={"effort": "high"})
         client.embeddings.create(model="text-embedding-3-small", input="hello")
 
-    agentmesh.flush()
+    faultline.flush()
     assert completion.choices[0].message.content == "4" and len(chunks) == 4 and response.output_text == "done"
     spans = [span for span in memory.spans if span.parent_span_id == root.span_id]
     chat, stream, responses, embeddings = spans
@@ -316,7 +316,7 @@ def test_openai_chat_streaming_responses_and_embeddings(memory, tmp_path):
     assert embeddings.kind == "CLIENT" and embeddings.attributes["gen_ai.embeddings.dimension.count"] == 3
 
     # The spans land in the dashboard tables with correct costs.
-    from agentmesh.storage import SQLiteStore
+    from faultline.storage import SQLiteStore
 
     store = SQLiteStore(tmp_path / "integration.db")
     store.ingest_spans(memory.spans, source="sdk")
@@ -324,7 +324,7 @@ def test_openai_chat_streaming_responses_and_embeddings(memory, tmp_path):
     assert costs["gpt-4.1-mini-2025-04-14"] == pytest.approx((400 * 0.40 + 600 * 0.10 + 10 * 1.60) / 1_000_000)
     assert costs["gpt-5"] == pytest.approx((500 * 1.25 + 300 * 10) / 1_000_000)
 
-    agentmesh.uninstrument_openai()
+    faultline.uninstrument_openai()
     client.chat.completions.create(model="gpt-4.1-mini", messages=[{"role": "user", "content": "untraced"}])
-    agentmesh.flush()
+    faultline.flush()
     assert len(memory.spans) == 5

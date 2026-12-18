@@ -1,6 +1,6 @@
 # CLI Reference
 
-The `faultline` CLI is the command-line interface for managing workflows, traces, costs, and the dashboard (`agentmesh` remains available as a backward-compatible alias).
+The `faultline` CLI is the command-line interface for managing workflows, traces, costs, and the dashboard.
 
 ---
 
@@ -244,13 +244,13 @@ faultline run examples/researcher_writer_reviewer.py
 Any command accepts `--db` with a PostgreSQL DSN:
 
 ```bash
-faultline --db postgresql://agentmesh:password@localhost:5432/agentmesh traces list
-faultline --db postgresql://agentmesh:password@localhost:5432/agentmesh dashboard
+faultline --db postgresql://faultline:password@localhost:5432/faultline traces list
+faultline --db postgresql://faultline:password@localhost:5432/faultline dashboard
 ```
 
 Or set the environment variable:
 
 ```bash
-export FAULTLINE_DB_URL=postgresql://agentmesh:password@localhost:5432/agentmesh
+export FAULTLINE_DB_URL=postgresql://faultline:password@localhost:5432/faultline
 faultline traces list
 ```

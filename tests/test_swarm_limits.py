@@ -7,13 +7,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-import agentmesh
-from agentmesh import AgentHalted
-from agentmesh.dashboard import create_app
-from agentmesh.otlp import decode_json
-from agentmesh.policy import Policy, PolicyError
-from agentmesh.stores import create_store
-from agentmesh.swarm_limits import applies_to, breaches, check_swarm_limits, swarm_usage
+import faultline
+from faultline import AgentHalted
+from faultline.dashboard import create_app
+from faultline.otlp import decode_json
+from faultline.policy import Policy, PolicyError
+from faultline.stores import create_store
+from faultline.swarm_limits import applies_to, breaches, check_swarm_limits, swarm_usage
 from tests.test_swarm import agent, llm, otel_span, payload, tool
 
 SWARM_ID = "swarm_fleet"
@@ -91,18 +91,18 @@ def test_breaches_are_reported_halt_once_and_stop_agents(db_url):
     assert len(store.list_halts()) == 1 and len(store.list_policy_decisions()) == 2
 
     # An agent that rejoins the swarm is stopped, wherever it runs.
-    agentmesh.init(db_path=str(db_url), service_name="crawler-fleet", flush_interval=0.05)
+    faultline.init(db_path=str(db_url), service_name="crawler-fleet", flush_interval=0.05)
     try:
-        @agentmesh.observe(kind="agent")
+        @faultline.observe(kind="agent")
         def crawler() -> str:
             return "page"
 
-        agentmesh.get_client().guardrails.refresh_seconds = 0
+        faultline.get_client().guardrails.refresh_seconds = 0
         # A swarm halt stops the worker's trace before any agent in it starts.
-        with pytest.raises(AgentHalted, match="past its limit of 4"), agentmesh.swarm(swarm_id=SWARM_ID), agentmesh.trace("another worker"):
+        with pytest.raises(AgentHalted, match="past its limit of 4"), faultline.swarm(swarm_id=SWARM_ID), faultline.trace("another worker"):
             crawler()
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
     store.close()
 
 
@@ -203,7 +203,7 @@ def test_swarm_limits_api_and_cli(db_url, tmp_path):
 
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
     result = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db_url), "swarms", "check", "--no-enforce"],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db_url), "swarms", "check", "--no-enforce"],
         capture_output=True, text=True, env=env, check=False,
     )
     assert result.returncode == 0, result.stderr

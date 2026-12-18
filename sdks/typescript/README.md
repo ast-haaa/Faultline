@@ -1,6 +1,6 @@
-# Faultline TypeScript SDK (`agentmesh-sdk`)
+# Faultline TypeScript SDK (`faultline-sdk`)
 
-Trace, score, and evaluate AI agents written in TypeScript or JavaScript, and see every run in [Faultline](https://github.com/ast-haaa/Faultline), the free, open-source, self-hosted observability platform for AI agents (upstream heritage: [AgentMesh](https://github.com/raghuece455/AgentMesh)).
+Trace, score, and evaluate AI agents written in TypeScript or JavaScript, and see every run in [Faultline](https://github.com/ast-haaa/Faultline), the AI agent observability and debugging platform.
 
 - `observe()`, `trace()`, and `span()` build nested traces across async code, with sessions, users, and tags
 - `instrumentOpenAI()` and `instrumentAnthropic()` record model, tokens (including cache and reasoning tokens), prompts, outputs, and tool calls, streaming included
@@ -15,14 +15,14 @@ Requires Node.js 18+ (or Bun/Deno with Node compatibility). Works from ESM and C
 ```bash
 # Start the Faultline server from your Faultline checkout (http://127.0.0.1:8787)
 pip install -e . && faultline dashboard
-npm install agentmesh-sdk
+npm install ./sdks/typescript   # bundled locally as faultline-sdk (not yet published to npm)
 ```
 
 ## Trace an agent
 
 ```ts
 import OpenAI from "openai";
-import { flush, init, instrumentOpenAI, observe, score, trace } from "agentmesh-sdk";
+import { flush, init, instrumentOpenAI, observe, score, trace } from "faultline-sdk";
 
 init({ serviceName: "support-bot" });             // FAULTLINE_ENDPOINT (or AGENTMESH_ENDPOINT), default http://127.0.0.1:8787
 const openai = instrumentOpenAI(new OpenAI());
@@ -101,7 +101,7 @@ Streaming responses are recorded when the stream finishes. `.withResponse()` kee
 ### Experiments
 
 ```ts
-import { contains, exactMatch, llmJudge, runExperiment } from "agentmesh-sdk";
+import { contains, exactMatch, llmJudge, runExperiment } from "faultline-sdk";
 
 const result = await runExperiment({
   dataset: "refund-questions",                     // a dataset on the server, or [{ input, expected }]

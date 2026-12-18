@@ -1,6 +1,6 @@
 # Security Policy
 
-Faultline is `v0.5.0` — an alpha for local development, evaluation, and single-team self-hosting. It is not yet a hardened multi-tenant platform.
+Faultline is `v0.5.0` (with local CLI mode and hardened multi-tenant cloud controls in `FAULTLINE_MODE=cloud`).
 
 ---
 
@@ -8,9 +8,8 @@ Faultline is `v0.5.0` — an alpha for local development, evaluation, and single
 
 | Version | Supported |
 |---|---|
-| `0.4.x` (current) | ✅ Security fixes accepted |
-| `0.3.x-alpha` | ⚠️ Upgrade to 0.4 — fixes are not backported |
-| `0.1.x` | ❌ No longer maintained |
+| `0.5.x` (current) | Security fixes accepted |
+| `< 0.5.0` | Upgrade to `0.5.x` — fixes are not backported |
 
 ---
 
@@ -18,11 +17,9 @@ Faultline is `v0.5.0` — an alpha for local development, evaluation, and single
 
 **Please do not open a public GitHub issue for security vulnerabilities.**
 
-Report vulnerabilities privately using one of these methods:
+Report vulnerabilities privately through **GitHub Security Advisories**:
 
-1. **GitHub Security Advisories (preferred)** — click **"Report a vulnerability"** on the [Security tab](https://github.com/ast-haaa/Faultline/security/advisories/new) of this repository. GitHub keeps the report private until a fix is released.
-
-2. **Email** — send details to the maintainers (upstream contact `raghuece455@gmail.com`) with the subject line `[Faultline Security] <brief description>`.
+- Click **"Report a vulnerability"** on the [Security tab](https://github.com/ast-haaa/Faultline/security/advisories/new) of this repository. GitHub keeps the report private until a fix is released.
 
 ### What to include
 
@@ -63,7 +60,7 @@ We ask that you give us a reasonable window (typically 30 days) before any publi
 
 ## What Is In Scope
 
-- Vulnerabilities in the Faultline Python package (`src/faultline/`, `src/agentmesh/`), including the tracing SDK and client instrumentation
+- Vulnerabilities in the Faultline Python package (`src/faultline/`), including the tracing SDK and client instrumentation
 - The OTLP receiver (`POST /v1/traces`): parsing, decompression, or resource-exhaustion issues
 - The MCP server (`faultline mcp`)
 - Secret or prompt-content leakage through traces, exports, logs, or when `FAULTLINE_CAPTURE_CONTENT=false`

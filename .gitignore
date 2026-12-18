@@ -24,3 +24,5 @@ dashboard/tsconfig.tsbuildinfo
 
 # Node.js dependencies outside the dashboard (TypeScript SDK)
 node_modules/
+
+.faultline/

@@ -53,7 +53,7 @@ export function trace<T>(name: string, optionsOrFn: TraceOptions | ((span: Span)
   if (options.userId) traceAttributes["user.id"] = options.userId;
   if (options.tags?.length) traceAttributes["tag.tags"] = [...options.tags];
   const attributes: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(options.metadata ?? {})) attributes[`agentmesh.metadata.${key}`] = value;
+  for (const [key, value] of Object.entries(options.metadata ?? {})) attributes[`faultline.metadata.${key}`] = value;
   const root = new Span(name, { kind: options.kind ?? "workflow", attributes, input: options.input, traceAttributes });
   return runInSpan(root, fn, false);
 }

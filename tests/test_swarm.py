@@ -8,13 +8,13 @@ import threading
 import pytest
 from fastapi.testclient import TestClient
 
-import agentmesh
-from agentmesh import AgentHalted, InMemoryExporter
-from agentmesh.dashboard import create_app
-from agentmesh.mcp_server import AgentMeshMCPServer
-from agentmesh.otlp import decode_json, encode_json
-from agentmesh.stores import create_store
-from agentmesh.swarms import analyze_swarm
+import faultline
+from faultline import AgentHalted, InMemoryExporter
+from faultline.dashboard import create_app
+from faultline.mcp_server import FaultlineMCPServer
+from faultline.otlp import decode_json, encode_json
+from faultline.stores import create_store
+from faultline.swarms import analyze_swarm
 
 BASE_NS = 1_780_000_000_000_000_000
 
@@ -167,43 +167,43 @@ def test_spans_arriving_before_their_parents_still_build_the_graph(tmp_path):
 
 def test_sdk_swarm_across_threads_with_messages_and_links(tmp_path):
     db = str(tmp_path / "sdk.db")
-    agentmesh.init(db_path=db, service_name="swarm-app", flush_interval=0.05)
+    faultline.init(db_path=db, service_name="swarm-app", flush_interval=0.05)
     try:
-        @agentmesh.observe(kind="agent")
+        @faultline.observe(kind="agent")
         def researcher(topic: str) -> str:
-            with agentmesh.span("chat gpt-4.1", kind="llm", attributes={"gen_ai.request.model": "gpt-4.1"}) as call:
+            with faultline.span("chat gpt-4.1", kind="llm", attributes={"gen_ai.request.model": "gpt-4.1"}) as call:
                 call.set_attribute("agentmesh.cost_usd", 0.01)
-            agentmesh.send_message("writer", {"topic": topic})
+            faultline.send_message("writer", {"topic": topic})
             return topic
 
         def worker(topic, context):
             # A fresh trace (as in another process), joined to the swarm and linked to the planner.
-            with agentmesh.trace(f"worker {topic}", spawned_by=context):
+            with faultline.trace(f"worker {topic}", spawned_by=context):
                 researcher(topic)
 
-        @agentmesh.observe(kind="agent")
+        @faultline.observe(kind="agent")
         def planner() -> None:
-            context = agentmesh.swarm_context()
+            context = faultline.swarm_context()
             threads = [threading.Thread(target=worker, args=(topic, context)) for topic in ("gpus", "power", "cooling")]
             for thread in threads:
                 thread.start()
             for thread in threads:
                 thread.join()
 
-        @agentmesh.observe(kind="agent")
+        @faultline.observe(kind="agent")
         def writer() -> None:
-            agentmesh.handoff("reviewer", "draft ready")
+            faultline.handoff("reviewer", "draft ready")
 
-        with agentmesh.swarm("datacenter research") as swarm:
-            assert agentmesh.swarm_context()["swarm_id"] == swarm.id
-            with agentmesh.trace("orchestrator") as root:
+        with faultline.swarm("datacenter research") as swarm:
+            assert faultline.swarm_context()["swarm_id"] == swarm.id
+            with faultline.trace("orchestrator") as root:
                 planner()
                 writer()
-        with agentmesh.trace("unrelated") as outside:
+        with faultline.trace("unrelated") as outside:
             pass
-        agentmesh.flush()
+        faultline.flush()
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
 
     store = create_store(db)
     detail = store.get_swarm(swarm.id)
@@ -224,25 +224,25 @@ def test_sdk_swarm_attributes_links_and_process_swarm(monkeypatch):
     exporter = InMemoryExporter()
     monkeypatch.setenv("AGENTMESH_SWARM_ID", "swarm_from_env")
     monkeypatch.setenv("AGENTMESH_SWARM_NAME", "batch")
-    agentmesh.init(exporter=exporter)
+    faultline.init(exporter=exporter)
     try:
-        with agentmesh.trace("env worker"):
-            with agentmesh.swarm("inner", swarm_id="swarm_inner"):
-                with agentmesh.span("nested") as nested:
-                    agentmesh.send_message("peer", "secret plan", to_context={"trace_id": "c" * 32, "span_id": "c" * 16})
-        with agentmesh.trace("spawned", spawned_by={"swarm_id": "swarm_parent", "trace_id": "d" * 32, "span_id": "d" * 16}) as spawned:
+        with faultline.trace("env worker"):
+            with faultline.swarm("inner", swarm_id="swarm_inner"):
+                with faultline.span("nested") as nested:
+                    faultline.send_message("peer", "secret plan", to_context={"trace_id": "c" * 32, "span_id": "c" * 16})
+        with faultline.trace("spawned", spawned_by={"swarm_id": "swarm_parent", "trace_id": "d" * 32, "span_id": "d" * 16}) as spawned:
             pass
-        agentmesh.flush()
+        faultline.flush()
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
     spans = {span.name: span for span in exporter.spans}
-    assert spans["env worker"].attributes["agentmesh.swarm.id"] == "swarm_from_env"
-    assert spans["env worker"].attributes["agentmesh.swarm.name"] == "batch"
-    assert spans["nested"].attributes["agentmesh.swarm.id"] == "swarm_inner"
+    assert spans["env worker"].attributes["faultline.swarm.id"] == "swarm_from_env"
+    assert spans["env worker"].attributes["faultline.swarm.name"] == "batch"
+    assert spans["nested"].attributes["faultline.swarm.id"] == "swarm_inner"
     message = spans["nested"].events[0]
-    assert message["name"] == "agentmesh.agent.message" and message["attributes"]["agentmesh.message.to_span_id"] == "c" * 16
-    assert spans["spawned"].attributes["agentmesh.swarm.id"] == "swarm_parent" and spawned.parent_span_id is None
-    assert spans["spawned"].links == [{"trace_id": "d" * 32, "span_id": "d" * 16, "attributes": {"agentmesh.link.type": "spawned_by"}}]
+    assert message["name"] == "faultline.agent.message" and message["attributes"]["faultline.message.to_span_id"] == "c" * 16
+    assert spans["spawned"].attributes["faultline.swarm.id"] == "swarm_parent" and spawned.parent_span_id is None
+    assert spans["spawned"].links == [{"trace_id": "d" * 32, "span_id": "d" * 16, "attributes": {"faultline.link.type": "spawned_by"}}]
     encoded = encode_json([spans["spawned"]])["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
     assert decode_json({"resourceSpans": [{"resource": {}, "scopeSpans": [{"spans": [encoded]}]}]})[0].links == spans["spawned"].links
     assert nested.trace_id == spans["env worker"].trace_id
@@ -263,7 +263,7 @@ def test_protobuf_links_decode():
     from opentelemetry.proto.common.v1.common_pb2 import AnyValue, KeyValue
     from opentelemetry.proto.trace.v1.trace_pb2 import Span
 
-    from agentmesh.otlp import decode_protobuf
+    from faultline.otlp import decode_protobuf
 
     request = ExportTraceServiceRequest()
     scope = request.resource_spans.add().scope_spans.add()
@@ -291,23 +291,23 @@ def test_analysis_depth_and_cost_insights():
 def test_swarm_halt_stops_every_agent_in_the_swarm(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTMESH_GUARDRAILS_REFRESH_SECONDS", "0")
     db = str(tmp_path / "halt.db")
-    agentmesh.init(db_path=db, service_name="swarm-app", flush_interval=0.05)
+    faultline.init(db_path=db, service_name="swarm-app", flush_interval=0.05)
     store = create_store(db)
     try:
-        @agentmesh.observe(kind="agent")
+        @faultline.observe(kind="agent")
         def worker() -> str:
             return "ok"
 
-        with agentmesh.swarm("runaway", swarm_id="swarm_runaway"):
-            with agentmesh.trace("before"):
+        with faultline.swarm("runaway", swarm_id="swarm_runaway"):
+            with faultline.trace("before"):
                 assert worker() == "ok"
             store.create_halt({"scope": "swarm", "value": "swarm_runaway", "reason": "fan-out spike"})
-            with pytest.raises(AgentHalted, match="fan-out spike"), agentmesh.trace("after"):
+            with pytest.raises(AgentHalted, match="fan-out spike"), faultline.trace("after"):
                 worker()
-        with agentmesh.trace("another swarm"):
+        with faultline.trace("another swarm"):
             assert worker() == "ok"
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
         store.close()
 
 
@@ -327,7 +327,7 @@ def test_swarm_api_cli_and_mcp(db_url):
     halt = client.post("/api/halts", json={"scope": "swarm", "value": "swarm_market"})
     assert halt.status_code == 201 and halt.json()["scope"] == "swarm"
 
-    server = AgentMeshMCPServer(store)
+    server = FaultlineMCPServer(store)
     response = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_swarm", "arguments": {"swarm_id": "swarm_market", "include_agents": True}}})
     result = json.loads(response["result"]["content"][0]["text"])
     assert result["summary"]["agents"] == 8 and len(result["agents"]) == 9
@@ -344,7 +344,7 @@ def test_swarm_cli(tmp_path):
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
 
     def cli(*args):
-        return subprocess.run([sys.executable, "-m", "agentmesh.cli", "--db", str(db), *args], capture_output=True, text=True, env=env, check=False)
+        return subprocess.run([sys.executable, "-m", "faultline.cli", "--db", str(db), *args], capture_output=True, text=True, env=env, check=False)
 
     listed = cli("swarms", "list")
     assert listed.returncode == 0, listed.stderr
@@ -360,7 +360,7 @@ def test_swarm_cli(tmp_path):
 def test_swarm_status_follows_the_traces_that_started_it():
     from collections import Counter
 
-    from agentmesh.swarms import _swarm_status
+    from faultline.swarms import _swarm_status
 
     assert _swarm_status(Counter({"succeeded": 6, "failed": 1}), Counter({"succeeded": 1})) == "succeeded"
     assert _swarm_status(Counter({"succeeded": 6, "failed": 1}), Counter({"failed": 1})) == "failed"
@@ -372,12 +372,12 @@ def test_swarm_status_follows_the_traces_that_started_it():
 async def test_one_swarm_object_can_be_entered_from_many_threads_and_tasks():
     """Workers commonly share the Swarm object; entering it per thread or task must not break."""
     exporter = InMemoryExporter()
-    agentmesh.init(exporter=exporter, service_name="fleet")
+    faultline.init(exporter=exporter, service_name="fleet")
     try:
-        swarm = agentmesh.swarm("fleet", swarm_id="swarm_fleet")
+        swarm = faultline.swarm("fleet", swarm_id="swarm_fleet")
 
         def in_thread(index):
-            with swarm, agentmesh.trace(f"thread {index}"):
+            with swarm, faultline.trace(f"thread {index}"):
                 pass
 
         threads = [threading.Thread(target=in_thread, args=(index,)) for index in range(4)]
@@ -388,29 +388,29 @@ async def test_one_swarm_object_can_be_entered_from_many_threads_and_tasks():
 
         async def in_task(index):
             async with swarm:
-                async with agentmesh.trace(f"task {index}"):
+                async with faultline.trace(f"task {index}"):
                     await asyncio.sleep(0.01)
 
         await asyncio.gather(*(in_task(index) for index in range(4)))
-        agentmesh.flush()
-        assert {span.attributes.get("agentmesh.swarm.id") for span in exporter.spans} == {"swarm_fleet"}
+        faultline.flush()
+        assert {span.attributes.get("faultline.swarm.id") for span in exporter.spans} == {"swarm_fleet"}
         assert len(exporter.spans) == 8
-        assert agentmesh.swarm_context()["swarm_id"] is None  # left cleanly in every context
+        assert faultline.swarm_context()["swarm_id"] is None  # left cleanly in every context
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
 
 
 def test_long_message_content_is_truncated(tmp_path):
     exporter = InMemoryExporter()
-    agentmesh.init(exporter=exporter)
+    faultline.init(exporter=exporter)
     try:
-        with agentmesh.trace("long"):
-            agentmesh.send_message("writer", "x" * 5_000)
-        agentmesh.flush()
-        content = exporter.spans[0].events[0]["attributes"]["agentmesh.message.content"]
+        with faultline.trace("long"):
+            faultline.send_message("writer", "x" * 5_000)
+        faultline.flush()
+        content = exporter.spans[0].events[0]["attributes"]["faultline.message.content"]
         assert len(content) == 2_001 and content.endswith("…")
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
 
 
 def test_pruning_traces_removes_their_swarms_links_and_messages(tmp_path):

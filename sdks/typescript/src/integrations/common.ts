@@ -1,7 +1,7 @@
 import { Span } from "../span.js";
 import { isAsyncIterable, safely } from "../util.js";
 
-const WRAPPED = Symbol.for("agentmesh.wrapped");
+const WRAPPED = Symbol.for("faultline.wrapped");
 
 export interface Accumulator {
   add(event: unknown): void;

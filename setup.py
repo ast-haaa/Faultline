@@ -2,7 +2,7 @@
 
 Project metadata lives in pyproject.toml. The dashboard is built with npm into
 ``dashboard/dist`` (``cd dashboard && npm ci && npm run build``); this hook copies
-it to ``agentmesh/dashboard_dist`` so Faultline wheels serve the full UI.
+it to ``faultline/dashboard_dist`` so Faultline wheels serve the full UI.
 
 Set ``FAULTLINE_REQUIRE_DASHBOARD=1`` (or legacy ``AGENTMESH_REQUIRE_DASHBOARD=1``)
 to fail the build instead of producing a wheel without the dashboard.
@@ -32,7 +32,7 @@ class build_py_with_dashboard(build_py):
                 raise SystemExit(f"error: {message}")
             sys.stderr.write(f"warning: {message} The wheel will only contain the minimal fallback dashboard.\n")
             return
-        target = Path(self.build_lib) / "agentmesh" / "dashboard_dist"
+        target = Path(self.build_lib) / "faultline" / "dashboard_dist"
         if target.exists():
             shutil.rmtree(target)
         shutil.copytree(DASHBOARD_DIST, target)

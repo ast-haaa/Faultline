@@ -8,8 +8,8 @@ POSTGRES_URL = os.getenv("FAULTLINE_TEST_POSTGRES_URL") or os.getenv("AGENTMESH_
 def _reset_postgres(url: str) -> None:
     import psycopg
 
-    from agentmesh.migrations import AUTH_TABLES_SQLITE_DDL, TENANT_TABLES
-    from agentmesh.postgres import normalize_postgres_dsn
+    from faultline.migrations import AUTH_TABLES_SQLITE_DDL, TENANT_TABLES
+    from faultline.postgres import normalize_postgres_dsn
 
     if (os.getenv("FAULTLINE_ENV") or "").strip().lower() == "production":
         raise RuntimeError("Refusing to run destructive _reset_postgres when FAULTLINE_ENV=production.")
@@ -54,7 +54,7 @@ def _reset_postgres(url: str) -> None:
 def db_url(request, tmp_path):
     """A fresh database: a SQLite file, and (when FAULTLINE_TEST_POSTGRES_URL is set) a clean PostgreSQL schema."""
     if request.param == "sqlite":
-        return str(tmp_path / "agentmesh.db")
+        return str(tmp_path / "faultline.db")
     if not POSTGRES_URL:
         pytest.skip("set FAULTLINE_TEST_POSTGRES_URL or AGENTMESH_TEST_POSTGRES_URL to run the PostgreSQL variant")
     _reset_postgres(POSTGRES_URL)

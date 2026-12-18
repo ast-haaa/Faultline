@@ -5,7 +5,7 @@ import {
   Waypoints,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
 import { Badge, StatusDot } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
@@ -76,14 +76,18 @@ export function TracesPage({
   const [search, setSearch] = useState(filters.q ?? '')
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false)
 
-  const set = (patch: TraceFilters) => {
+  const set = useCallback((patch: TraceFilters) => {
     const next = { ...filters, ...patch }
     for (const key of Object.keys(next) as Array<keyof TraceFilters>) {
       if (!next[key])
         delete next[key]
     }
     onFilters(next)
-  }
+  }, [filters, onFilters])
+
+  useEffect(() => {
+    setSearch(filters.q ?? '')
+  }, [filters.q])
 
   // Search debounce
   useEffect(() => {
@@ -91,7 +95,7 @@ export function TracesPage({
       return
     const timer = window.setTimeout(() => set({ q: search }), 300)
     return () => window.clearTimeout(timer)
-  })
+  }, [search, filters.q, set])
 
   const series = useMemo(() => buildSeries(traces, range), [traces, range])
   const maxDuration = Math.max(...traces.map(traceDuration), 1)

@@ -1,10 +1,10 @@
-// Trace a small agent with the Faultline TypeScript SDK (agentmesh-sdk).
+// Trace a small agent with the Faultline TypeScript SDK (faultline-sdk).
 //
 //   faultline dashboard                 # in another terminal
 //   node examples/quickstart.mjs
 //
 // Then open http://127.0.0.1:8787 -> Trace Explorer or Sessions.
-import { flush, init, observe, score, trace } from "agentmesh-sdk";
+import { flush, init, observe, score, trace } from "faultline-sdk";
 
 init({ serviceName: "ts-quickstart", environment: "dev" });
 

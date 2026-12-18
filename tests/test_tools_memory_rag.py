@@ -1,6 +1,6 @@
 import pytest
 
-from agentmesh import (
+from faultline import (
     Agent,
     MockModelProvider,
     PermissionLevel,
@@ -18,7 +18,7 @@ from agentmesh import (
 
 @pytest.mark.asyncio
 async def test_tool_execution_with_human_approval(tmp_path):
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
 
     @tool("sensitive_action", "Sensitive action", permission=PermissionLevel.SENSITIVE, requires_approval=True)
     def sensitive_action(arguments, context):
@@ -48,7 +48,7 @@ async def test_tool_execution_with_human_approval(tmp_path):
 
 
 def test_memory_versions_are_audited(tmp_path):
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     memory = SQLiteMemoryStore(store)
 
     first = memory.put("agent", "profile", "preference", {"tone": "brief"}, "trace_1")
@@ -63,7 +63,7 @@ def test_memory_versions_are_audited(tmp_path):
 
 @pytest.mark.asyncio
 async def test_sqlite_vector_retrieval_is_traced(tmp_path):
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     retriever = RetrievalEngine(SQLiteVectorStore(store), top_k=1)
     await retriever.ingest({"doc.txt": "Tracing records model calls, tools, and retrieved documents."})
 

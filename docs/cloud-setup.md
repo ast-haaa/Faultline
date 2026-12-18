@@ -66,7 +66,7 @@ Execute the generated SQL as your PostgreSQL owner/superuser, then point `DATABA
 
 ## 4. Cloud Environment Variables & Fail-Closed Startup
 
-In `FAULTLINE_MODE=cloud`, startup validation (`AgentMeshSettings.validate_startup()`) rejects:
+In `FAULTLINE_MODE=cloud`, startup validation (`FaultlineSettings.validate_startup()`) rejects:
 
 - Non-PostgreSQL `DATABASE_URL` / `FAULTLINE_DB_URL`
 - `FAULTLINE_AUTH_MODE=none`
@@ -142,7 +142,7 @@ pytest -ra tests/test_cloud_foundation.py
 Run PostgreSQL integration and Row-Level Security tests against a disposable PostgreSQL test database:
 
 ```bash
-AGENTMESH_TEST_POSTGRES_URL="postgresql://postgres:postgres@127.0.0.1:5432/faultline_test" pytest -ra
+FAULTLINE_TEST_POSTGRES_URL="postgresql://postgres:postgres@127.0.0.1:5432/faultline_test" pytest -ra
 ```
 
 Typecheck and build the React dashboard:
@@ -152,3 +152,12 @@ cd dashboard
 npx tsc --noEmit
 npm run build
 ```
+
+---
+
+## 8. OAuth Details, Ingestion Protections & Startup Checklist
+
+- **GitHub OAuth permissions & CSRF:** Requests only `read:user user:email`, enforces OAuth `state` validation and PKCE `S256`, stores HMAC-SHA256 digests in `auth_sessions`, and requires a session-bound `X-Faultline-CSRF` header on authenticated browser mutations.
+- **Ingestion limits & rate limiting:** Configurable via `FAULTLINE_MAX_OTLP_BYTES` (default 8 MB local / capped 32 MB), `FAULTLINE_MAX_SPANS_PER_BATCH` (default 1000), `FAULTLINE_RATE_LIMIT_RPM` (default 120), `FAULTLINE_INGEST_RATE_LIMIT_RPM` (default 300), `FAULTLINE_MAX_SSE_CONNECTIONS` (default 20), and `FAULTLINE_MAX_WS_CONNECTIONS` (default 20). See [`.env.example`](../.env.example).
+- **Dashboard packaging check:** Ensure `dashboard/dist` or packaged `src/faultline/dashboard_dist` is built before deployment.
+- **Health probes:** Verify `GET /healthz` returns `200` (without leaking internal DSNs/paths), `GET /readyz` verifies DB connectivity, and `GET /auth/config` reports `mode`, `oauth_enabled`, and `cloud_ingest_enabled`.

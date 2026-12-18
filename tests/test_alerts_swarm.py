@@ -7,10 +7,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from agentmesh.alerts import MAX_KEY_CHARS, _offender_key, render_payload
-from agentmesh.dashboard import create_app
-from agentmesh.otlp import decode_json
-from agentmesh.stores import create_store
+from faultline.alerts import MAX_KEY_CHARS, _offender_key, render_payload
+from faultline.dashboard import create_app
+from faultline.otlp import decode_json
+from faultline.stores import create_store
 from tests.test_swarm import agent, attr, otel_span, payload
 from tests.test_swarm_limits import SWARM_ID, seed_fleet
 
@@ -266,7 +266,7 @@ def test_swarm_alert_from_the_cli(db_url):
     environment = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
 
     def cli(*args):
-        return subprocess.run([sys.executable, "-m", "agentmesh.cli", "--db", str(db_url), *args], capture_output=True, text=True, env=environment, check=False)
+        return subprocess.run([sys.executable, "-m", "faultline.cli", "--db", str(db_url), *args], capture_output=True, text=True, env=environment, check=False)
 
     add = cli("alerts", "add", "--name", "growth", "--kind", "swarm_agents", "--threshold", "4", "--swarm", "market*")
     assert add.returncode == 0, add.stderr

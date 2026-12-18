@@ -146,7 +146,7 @@ export class Span {
       "gen_ai.usage.cache_read.input_tokens": usage.cacheReadTokens,
       "gen_ai.usage.cache_write.input_tokens": usage.cacheWriteTokens,
       "gen_ai.usage.reasoning.output_tokens": usage.reasoningTokens,
-      "agentmesh.cost_usd": usage.costUsd,
+      "faultline.cost_usd": usage.costUsd,
     });
   }
 

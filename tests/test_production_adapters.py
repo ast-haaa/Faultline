@@ -1,10 +1,10 @@
 import pytest
 
-from agentmesh import AsyncEventBus, TraceRecorder, create_store
-from agentmesh.brokers import NATSEventBus, RedisEventBus
-from agentmesh.dependencies import optional_import
-from agentmesh.errors import AgentMeshError
-from agentmesh.storage import SQLiteStore
+from faultline import AsyncEventBus, TraceRecorder, create_store
+from faultline.brokers import NATSEventBus, RedisEventBus
+from faultline.dependencies import optional_import
+from faultline.errors import FaultlineError
+from faultline.storage import SQLiteStore
 
 
 @pytest.mark.asyncio
@@ -27,19 +27,19 @@ def test_optional_brokers_can_be_constructed_without_services():
     redis_bus = RedisEventBus("redis://localhost:6379/0")
     nats_bus = NATSEventBus(["nats://localhost:4222"])
 
-    assert redis_bus.channel == "agentmesh.events"
-    assert nats_bus.subject == "agentmesh.events"
+    assert redis_bus.channel == "faultline.events"
+    assert nats_bus.subject == "faultline.events"
 
 
 def test_missing_optional_dependency_has_install_hint():
-    with pytest.raises(AgentMeshError) as error:
-        optional_import("agentmesh_definitely_missing_dependency", "example")
+    with pytest.raises(FaultlineError) as error:
+        optional_import("faultline_definitely_missing_dependency", "example")
 
     assert "pip install -e '.[example]'" in str(error.value)
 
 
 def test_create_store_uses_sqlite_for_paths(tmp_path):
-    store = create_store(tmp_path / "agentmesh.db")
+    store = create_store(tmp_path / "faultline.db")
 
     assert isinstance(store, SQLiteStore)
 
@@ -53,7 +53,7 @@ def test_trace_recorder_forwards_events_to_otel_bridge(tmp_path):
             self.events.append(kwargs)
 
     bridge = FakeBridge()
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     recorder = TraceRecorder(store, otel=bridge)
 
     trace_id = recorder.start_workflow("otel-test", {})

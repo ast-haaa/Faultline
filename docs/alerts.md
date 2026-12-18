@@ -108,7 +108,7 @@ Run the scheduler in one server process only. With several replicas, set `FAULTL
 
 The format is detected from the URL (`hooks.slack.com` → Slack, `discord.com` → Discord) or set with `--format` / `channel.format`.
 
-**Slack** receives `{"text": "*[AgentMesh] FIRING: checkout failures*\nFailure rate 42% (11 of 26 runs) in the last 15m; threshold 20% [workflow=checkout]"}`.
+**Slack** receives `{"text": "*[Faultline] FIRING: checkout failures*\nFailure rate 42% (11 of 26 runs) in the last 15m; threshold 20% [workflow=checkout]"}`.
 
 **Discord** receives an embed with the same title and message, colored red for firing and green for resolved.
 
@@ -116,7 +116,7 @@ The format is detected from the URL (`hooks.slack.com` → Slack, `discord.com` 
 
 ```json
 {
-  "type": "agentmesh.alert",
+  "type": "faultline.alert",
   "alert_id": "alertev_3f9c...",
   "status": "firing",
   "rule": {"rule_id": "alert_...", "name": "tool loops", "kind": "loop_detected", "threshold": 4, "window_minutes": 15, "filters": {}},

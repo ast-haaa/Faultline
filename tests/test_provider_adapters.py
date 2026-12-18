@@ -4,10 +4,10 @@ import urllib.error
 
 import pytest
 
-from agentmesh.errors import AgentMeshError, ErrorKind
-from agentmesh.pricing import estimate_model_cost
-from agentmesh.providers import ModelRequest, OllamaProvider, OpenAICompatibleProvider
-from agentmesh.types import REDACTED, redact_secrets
+from faultline.errors import FaultlineError, ErrorKind
+from faultline.pricing import estimate_model_cost
+from faultline.providers import ModelRequest, OllamaProvider, OpenAICompatibleProvider
+from faultline.types import REDACTED, redact_secrets
 
 
 class _FakeHeaders(dict):
@@ -68,7 +68,7 @@ def test_openai_compatible_provider_classifies_rate_limit_timeout_auth_and_malfo
         raise urllib.error.HTTPError("https://llm.example/v1", 429, "Too Many Requests", {}, None)
 
     monkeypatch.setattr("urllib.request.urlopen", rate_limited)
-    with pytest.raises(AgentMeshError) as rate_error:
+    with pytest.raises(FaultlineError) as rate_error:
         asyncio.run(provider.generate(ModelRequest(prompt="hello")))
     assert rate_error.value.kind == ErrorKind.RATE_LIMIT
     assert rate_error.value.retryable is True
@@ -77,7 +77,7 @@ def test_openai_compatible_provider_classifies_rate_limit_timeout_auth_and_malfo
         raise urllib.error.HTTPError("https://llm.example/v1", 401, "Unauthorized", {}, None)
 
     monkeypatch.setattr("urllib.request.urlopen", auth_failed)
-    with pytest.raises(AgentMeshError) as auth_error:
+    with pytest.raises(FaultlineError) as auth_error:
         asyncio.run(provider.generate(ModelRequest(prompt="hello")))
     assert auth_error.value.kind == ErrorKind.SECURITY
     assert "sk-test" not in str(auth_error.value)
@@ -86,7 +86,7 @@ def test_openai_compatible_provider_classifies_rate_limit_timeout_auth_and_malfo
         raise TimeoutError("slow")
 
     monkeypatch.setattr("urllib.request.urlopen", timeout)
-    with pytest.raises(AgentMeshError) as timeout_error:
+    with pytest.raises(FaultlineError) as timeout_error:
         asyncio.run(provider.generate(ModelRequest(prompt="hello")))
     assert timeout_error.value.kind == ErrorKind.TIMEOUT
 
@@ -94,7 +94,7 @@ def test_openai_compatible_provider_classifies_rate_limit_timeout_auth_and_malfo
         return _FakeResponse("{not-json")
 
     monkeypatch.setattr("urllib.request.urlopen", malformed)
-    with pytest.raises(AgentMeshError) as malformed_error:
+    with pytest.raises(FaultlineError) as malformed_error:
         asyncio.run(provider.generate(ModelRequest(prompt="hello")))
     assert "malformed JSON" in malformed_error.value.message
 
@@ -117,7 +117,7 @@ def test_ollama_provider_success_and_unavailable_are_ci_safe(monkeypatch):
         raise urllib.error.URLError("connection refused")
 
     monkeypatch.setattr("urllib.request.urlopen", unavailable)
-    with pytest.raises(AgentMeshError) as unavailable_error:
+    with pytest.raises(FaultlineError) as unavailable_error:
         asyncio.run(provider.generate(ModelRequest(prompt="hello local")))
     assert unavailable_error.value.kind == ErrorKind.MODEL
     assert unavailable_error.value.retryable is True

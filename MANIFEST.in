@@ -1,5 +1,5 @@
 # The wheel is built from the sdist, so the prebuilt dashboard must travel with it.
-include LICENSE README.md .env.example CLOUD_CONFIGURATION.md SDK_QUICKSTART.md
+include LICENSE README.md .env.example docs/cloud-setup.md docs/sdk.md
 recursive-include dashboard/dist *
 prune .faultline
 prune .agentmesh

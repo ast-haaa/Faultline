@@ -6,10 +6,10 @@ import sys
 import pytest
 from fastapi.testclient import TestClient
 
-from agentmesh.dashboard import create_app
-from agentmesh.demo import seed_demo_data
-from agentmesh.postgres import PostgresConnection, Row, _convert
-from agentmesh.stores import create_store
+from faultline.dashboard import create_app
+from faultline.demo import seed_demo_data
+from faultline.postgres import PostgresConnection, Row, _convert
+from faultline.stores import create_store
 from tests.conftest import POSTGRES_URL, _reset_postgres
 
 requires_postgres = pytest.mark.skipif(not POSTGRES_URL, reason="set AGENTMESH_TEST_POSTGRES_URL to run PostgreSQL tests")
@@ -164,7 +164,7 @@ def test_legacy_postgres_schema_is_upgraded():
         ).fetchone()[0]
     assert untouched == "jsonb"
     # The upgraded database accepts everything the SQLite store does, e.g. OTLP ingestion.
-    from agentmesh.otlp import decode_json
+    from faultline.otlp import decode_json
     from tests.test_ingest_otlp import TRACE_ID, otlp, root_span
 
     store.ingest_spans(decode_json(otlp([root_span()])))
@@ -178,7 +178,7 @@ def test_cli_against_postgres():
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src"), "AGENTMESH_DB_URL": POSTGRES_URL}
 
     def cli(*args):
-        completed = subprocess.run([sys.executable, "-m", "agentmesh.cli", *args], capture_output=True, text=True, env=env, timeout=180)
+        completed = subprocess.run([sys.executable, "-m", "faultline.cli", *args], capture_output=True, text=True, env=env, timeout=180)
         assert completed.returncode == 0, completed.stderr
         return completed.stdout
 

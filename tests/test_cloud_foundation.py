@@ -15,20 +15,20 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from agentmesh import Agent, MockModelProvider, SQLiteStore, Workflow
-from agentmesh.api_keys import hash_api_key
-from agentmesh.auth import hash_secret_token
-from agentmesh.dashboard import create_app
-from agentmesh.demo import seed_demo_data
-from agentmesh.ingest import SpanData
-from agentmesh.migrations import (
+from faultline import Agent, MockModelProvider, SQLiteStore, Workflow
+from faultline.api_keys import hash_api_key
+from faultline.auth import hash_secret_token
+from faultline.dashboard import create_app
+from faultline.demo import seed_demo_data
+from faultline.ingest import SpanData
+from faultline.migrations import (
     migration_status,
     postgres_rls_statements,
     rls_role_bootstrap_sql,
 )
-from agentmesh.settings import AgentMeshSettings
-from agentmesh.stores import create_store
-from agentmesh.tenant import workspace_scope
+from faultline.settings import FaultlineSettings
+from faultline.stores import create_store
+from faultline.tenant import workspace_scope
 from tests.conftest import POSTGRES_URL, _reset_postgres
 
 requires_postgres = pytest.mark.skipif(
@@ -120,7 +120,7 @@ def test_cloud_startup_requires_postgres_and_oauth_secrets(tmp_path, monkeypatch
     _configure_cloud_oauth_env(monkeypatch, FAULTLINE_DB_URL=str(db_path))
 
     with pytest.raises(RuntimeError, match="PostgreSQL"):
-        AgentMeshSettings.from_env().validate_startup(require_postgres=True)
+        FaultlineSettings.from_env().validate_startup(require_postgres=True)
     with pytest.raises(RuntimeError, match="PostgreSQL"):
         create_app(db_path)
 
@@ -128,17 +128,17 @@ def test_cloud_startup_requires_postgres_and_oauth_secrets(tmp_path, monkeypatch
     monkeypatch.setenv("FAULTLINE_DB_URL", "postgresql://user:pass@localhost:5432/faultline")
     monkeypatch.setenv("FAULTLINE_SESSION_SECRET", "short")
     with pytest.raises(RuntimeError, match="SESSION_SECRET"):
-        AgentMeshSettings.from_env().validate_startup(require_postgres=True)
+        FaultlineSettings.from_env().validate_startup(require_postgres=True)
 
     # Missing GitHub client secret fails closed.
     monkeypatch.setenv("FAULTLINE_SESSION_SECRET", "strong-production-secret-token-123456")
     monkeypatch.delenv("FAULTLINE_GITHUB_CLIENT_SECRET", raising=False)
     with pytest.raises(RuntimeError, match="GITHUB_CLIENT_"):
-        AgentMeshSettings.from_env().validate_startup(require_postgres=True)
+        FaultlineSettings.from_env().validate_startup(require_postgres=True)
 
     # Valid PostgreSQL DSN + strong OAuth config passes startup validation.
     monkeypatch.setenv("FAULTLINE_GITHUB_CLIENT_SECRET", "valid-gh-secret-999")
-    AgentMeshSettings.from_env().validate_startup(require_postgres=True)
+    FaultlineSettings.from_env().validate_startup(require_postgres=True)
 
 
 def test_github_oauth_pkce_state_idempotent_provisioning_and_sessions(tmp_path, monkeypatch):
@@ -430,11 +430,11 @@ def test_strict_multi_tenant_isolation_api_keys_replay_exports_and_streams(tmp_p
                                             {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}},
                                             {"key": "agentmesh.agent", "value": {"stringValue": f"agent-{secret_tag}"}},
                                             {
-                                                "key": "agentmesh.prompt",
+                                                "key": "faultline.prompt",
                                                 "value": {"stringValue": f"secret prompt {secret_tag}"},
                                             },
                                             {
-                                                "key": "agentmesh.completion",
+                                                "key": "faultline.completion",
                                                 "value": {"stringValue": f"secret output {secret_tag}"},
                                             },
                                         ],
@@ -490,7 +490,7 @@ def test_strict_multi_tenant_isolation_api_keys_replay_exports_and_streams(tmp_p
                                         "startTimeUnixNano": "1700000000000000000",
                                         "endTimeUnixNano": "1700000001000000000",
                                         "attributes": [
-                                            {"key": "agentmesh.checkpoint", "value": {"stringValue": checkpoint_val}},
+                                            {"key": "faultline.checkpoint", "value": {"stringValue": checkpoint_val}},
                                         ],
                                     }
                                 ],
@@ -646,7 +646,7 @@ def test_local_mode_cli_db_commands_and_rls_sql(tmp_path):
         "FAULTLINE_MODE": "local",
     }
     status_proc = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db_path), "db", "status"],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "db", "status"],
         capture_output=True,
         text=True,
         env=env,
@@ -658,7 +658,7 @@ def test_local_mode_cli_db_commands_and_rls_sql(tmp_path):
     assert versions[8] is True and versions[9] is True and versions[10] is True
 
     mig_proc = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db_path), "db", "migrate"],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "db", "migrate"],
         capture_output=True,
         text=True,
         env=env,
@@ -668,7 +668,7 @@ def test_local_mode_cli_db_commands_and_rls_sql(tmp_path):
     assert mig_data["newly_applied"] == []  # Already idempotently applied
 
     rls_proc = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "db", "rls-sql", "--role", "faultline_app"],
+        [sys.executable, "-m", "faultline.cli", "db", "rls-sql", "--role", "faultline_app"],
         capture_output=True,
         text=True,
         env=env,
@@ -737,7 +737,7 @@ def test_postgres_real_multi_tenant_migrations_pooling_and_rls():
 
 
 def test_api_key_rejects_malformed_records_and_enforces_scopes(tmp_path, monkeypatch):
-    from agentmesh.api_keys import authenticate_api_key, generate_api_key
+    from faultline.api_keys import authenticate_api_key, generate_api_key
 
     db_path = tmp_path / "scopes.db"
     _configure_cloud_oauth_env(monkeypatch, FAULTLINE_CLOUD_INGEST_ENABLED="true")
@@ -907,9 +907,9 @@ def test_api_key_rejects_malformed_records_and_enforces_scopes(tmp_path, monkeyp
 
 
 def test_workspace_scope_fail_closed_in_cloud_and_local_minimal_store_compat(tmp_path, monkeypatch):
-    from agentmesh.api_keys import AuthenticatedApiKey, CreatedApiKey, PublicApiKey
-    from agentmesh.storage import TraceSummary
-    from agentmesh.types import JsonObject
+    from faultline.api_keys import AuthenticatedApiKey, CreatedApiKey, PublicApiKey
+    from faultline.storage import TraceSummary
+    from faultline.types import JsonObject
 
     class _MinimalLocalStore:
         def list_traces(self, limit: int = 50) -> list[TraceSummary]:

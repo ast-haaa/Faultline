@@ -44,15 +44,15 @@ The export is an `ExportTraceServiceRequest` in OTLP/JSON form. To move a trace 
     {
       "resource": {
         "attributes": [
-          {"key": "service.name", "value": {"stringValue": "agentmesh"}},
+          {"key": "service.name", "value": {"stringValue": "faultline"}},
           {"key": "service.version", "value": {"stringValue": "0.5.0"}},
-          {"key": "agentmesh.trace_id", "value": {"stringValue": "trace_7e5c1f62f7c5f239"}},
-          {"key": "agentmesh.environment", "value": {"stringValue": "local"}}
+          {"key": "faultline.trace_id", "value": {"stringValue": "trace_7e5c1f62f7c5f239"}},
+          {"key": "faultline.environment", "value": {"stringValue": "local"}}
         ]
       },
       "scopeSpans": [
         {
-          "scope": {"name": "agentmesh.otel_export", "version": "0.5.0"},
+          "scope": {"name": "faultline.otel_export", "version": "0.5.0"},
           "spans": [
             {
               "traceId": "5b8aa5a2d2c872e8321cf37308d69df2",
@@ -80,22 +80,22 @@ Faultline trace and span IDs are hashed to the 32/16 hex characters OpenTelemetr
 
 | Attribute | Description |
 |---|---|
-| `agentmesh.trace_id`, `agentmesh.run_id` | Original Faultline trace/run IDs |
-| `agentmesh.workflow_id`, `agentmesh.workflow_name` | Workflow (or trace) identity |
-| `agentmesh.agent_id`, `agentmesh.agent_name` | Agent that produced the span |
-| `agentmesh.task_id`, `agentmesh.task_name` | Task or step |
-| `agentmesh.event_type` | e.g. `model.response`, `tool.finished`, `task.failed` |
-| `agentmesh.provider`, `agentmesh.model` | Model provider and model |
-| `agentmesh.prompt_tokens`, `agentmesh.completion_tokens`, `agentmesh.total_tokens` | Token usage |
-| `agentmesh.estimated_cost`, `agentmesh.cost_status` | Cost in USD and how it was derived (`exact`, `estimated`, `local/free`, `unknown`) |
-| `agentmesh.tool_name` | Tool called |
-| `agentmesh.retry_count` | Retries before this span |
-| `agentmesh.error_type` | Error class when the span failed |
-| `agentmesh.environment`, `agentmesh.is_demo` | Environment label and demo flag |
+| `faultline.trace_id`, `faultline.run_id` | Original Faultline trace/run IDs |
+| `faultline.workflow_id`, `faultline.workflow_name` | Workflow (or trace) identity |
+| `faultline.agent_id`, `faultline.agent_name` | Agent that produced the span |
+| `faultline.task_id`, `faultline.task_name` | Task or step |
+| `faultline.event_type` | e.g. `model.response`, `tool.finished`, `task.failed` |
+| `faultline.provider`, `faultline.model` | Model provider and model |
+| `faultline.prompt_tokens`, `faultline.completion_tokens`, `faultline.total_tokens` | Token usage |
+| `faultline.estimated_cost`, `faultline.cost_status` | Cost in USD and how it was derived (`exact`, `estimated`, `local/free`, `unknown`) |
+| `faultline.tool_name` | Tool called |
+| `faultline.retry_count` | Retries before this span |
+| `faultline.error_type` | Error class when the span failed |
+| `faultline.environment`, `faultline.is_demo` | Environment label and demo flag |
 
 ### Span Events
 
-Each span carries its recorded events (`agentmesh.event_id`, `agentmesh.actor`, `agentmesh.payload`) plus the related records as named events: `model.call`, `tool.call`, `memory.operation`, `rag.retrieval`, and `approval.request`.
+Each span carries its recorded events (`faultline.event_id`, `faultline.actor`, `faultline.payload`) plus the related records as named events: `model.call`, `tool.call`, `memory.operation`, `rag.retrieval`, and `approval.request`.
 
 ---
 
@@ -115,7 +115,7 @@ bridge = configure_opentelemetry("research-service", otlp_endpoint="http://otel-
 workflow = Workflow("research", store=store, recorder=TraceRecorder(store, otel=bridge))
 ```
 
-Each runtime event (`workflow.started`, `model.response`, `tool.finished`, ...) becomes a span with `agentmesh.*` attributes and its payload fields. These are event-level spans rather than a nested, timed span tree; for full hierarchies in another backend, export stored traces as shown above.
+Each runtime event (`workflow.started`, `model.response`, `tool.finished`, ...) becomes a span with `faultline.*` attributes and its payload fields. These are event-level spans rather than a nested, timed span tree; for full hierarchies in another backend, export stored traces as shown above.
 
 ---
 

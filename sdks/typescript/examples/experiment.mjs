@@ -5,7 +5,7 @@
 //   faultline datasets add capitals --input '{"country": "France"}' --expected Paris
 //   faultline datasets add capitals --input '{"country": "Japan"}' --expected Tokyo
 //   node examples/experiment.mjs
-import { contains, exactMatch, flush, init, llmJudge, runExperiment } from "agentmesh-sdk";
+import { contains, exactMatch, flush, init, llmJudge, runExperiment } from "faultline-sdk";
 
 init({ serviceName: "ts-experiments" });
 

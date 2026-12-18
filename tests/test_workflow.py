@@ -1,11 +1,11 @@
 import pytest
 
-from agentmesh import Agent, MockModelProvider, RetryPolicy, SQLiteStore, Task, Workflow, WorkflowMode
+from faultline import Agent, MockModelProvider, RetryPolicy, SQLiteStore, Task, Workflow, WorkflowMode
 
 
 @pytest.mark.asyncio
 async def test_sequential_workflow_records_trace(tmp_path):
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     provider = MockModelProvider(["first", "second"])
     workflow = Workflow("test-sequential", WorkflowMode.SEQUENTIAL, store=store)
     workflow.add_agent(Agent("a", "First", "Return first.", provider))
@@ -24,7 +24,7 @@ async def test_sequential_workflow_records_trace(tmp_path):
 
 @pytest.mark.asyncio
 async def test_parallel_workflow_runs_all_steps(tmp_path):
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     provider = MockModelProvider(["left", "right"])
     workflow = Workflow("test-parallel", WorkflowMode.PARALLEL, store=store)
     workflow.add_agent(Agent("left", "Left", "Return left.", provider))
@@ -40,7 +40,7 @@ async def test_parallel_workflow_runs_all_steps(tmp_path):
 
 @pytest.mark.asyncio
 async def test_retry_policy_retries_retryable_model_error(tmp_path):
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     provider = MockModelProvider(["recovered"], fail_first=True)
     workflow = Workflow("test-retry", store=store)
     workflow.add_agent(Agent("worker", "Worker", "Recover.", provider))
@@ -55,7 +55,7 @@ async def test_retry_policy_retries_retryable_model_error(tmp_path):
 
 @pytest.mark.asyncio
 async def test_event_driven_workflow(tmp_path):
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     provider = MockModelProvider(["handled start"])
     workflow = Workflow("test-events", WorkflowMode.EVENT_DRIVEN, store=store)
     workflow.add_agent(Agent("handler", "Handler", "Handle event.", provider))
@@ -74,7 +74,7 @@ async def test_finishing_a_run_supersedes_its_rows_instead_of_patching_them(tmp_
 
     SQLite only: the statements are read off sqlite3's trace callback.
     """
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     workflow = Workflow("test-append-only", WorkflowMode.SEQUENTIAL, store=store)
     workflow.add_agent(Agent("a", "First", "Return first.", MockModelProvider(["done"])))
     workflow.add_step("a", "step one")

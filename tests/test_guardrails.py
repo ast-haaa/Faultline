@@ -6,11 +6,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-import agentmesh
-from agentmesh import AgentHalted, ApprovalDenied, InMemoryExporter, PolicyViolation
-from agentmesh.guardrails import Guardrails, HttpBackend, StoreBackend
-from agentmesh.policy import ActionContext, Policy
-from agentmesh.stores import create_store
+import faultline
+from faultline import AgentHalted, ApprovalDenied, InMemoryExporter, PolicyViolation
+from faultline.guardrails import Guardrails, HttpBackend, StoreBackend
+from faultline.policy import ActionContext, Policy
+from faultline.stores import create_store
 
 GUARD = """
 name: guard
@@ -31,28 +31,28 @@ approval: {timeout_seconds: 5}
 def guarded(db_url, monkeypatch):
     """The SDK writing to a database, with guardrails reloading policies and halts on every call."""
     monkeypatch.setenv("AGENTMESH_GUARDRAILS_REFRESH_SECONDS", "0")
-    client = agentmesh.init(db_path=db_url, service_name="support-bot", flush_interval=0.05)
+    client = faultline.init(db_path=db_url, service_name="support-bot", flush_interval=0.05)
     client.guardrails.approval_poll_seconds = 0.02
     store = create_store(db_url)
     yield store
-    agentmesh.shutdown()
+    faultline.shutdown()
     store.close()
 
 
 def _tools():
     calls = []
 
-    @agentmesh.observe(kind="tool")
+    @faultline.observe(kind="tool")
     def delete_user(user_id: str, env: str) -> str:
         calls.append(("delete_user", env))
         return "deleted"
 
-    @agentmesh.observe(kind="tool")
+    @faultline.observe(kind="tool")
     def search(q: str) -> list[str]:
         calls.append(("search", q))
         return [q]
 
-    @agentmesh.observe(kind="tool")
+    @faultline.observe(kind="tool")
     def issue_refund(amount: int) -> str:
         calls.append(("issue_refund", amount))
         return "refunded"
@@ -80,7 +80,7 @@ def test_sdk_blocks_denied_calls_and_breaks_loops(guarded):
     guarded.create_policy({"text": GUARD})
     calls, delete_user, search, _refund = _tools()
 
-    with agentmesh.trace("ticket") as root:
+    with faultline.trace("ticket") as root:
         assert delete_user("u1", env="staging") == "deleted"
         with pytest.raises(PolicyViolation) as blocked:
             delete_user("u1", env="production")
@@ -93,7 +93,7 @@ def test_sdk_blocks_denied_calls_and_breaks_loops(guarded):
         search("different")
 
     assert calls == [("delete_user", "staging"), ("search", "same"), ("search", "same"), ("search", "different")]
-    agentmesh.flush()
+    faultline.flush()
     decisions = guarded.list_policy_decisions(trace_id=root.trace_id)
     assert {(item["rule"], item["action"], item["enforced"]) for item in decisions} == {
         ("no-prod-deletes", "deny", True),
@@ -108,12 +108,12 @@ def test_sdk_blocks_denied_calls_and_breaks_loops(guarded):
 def test_monitor_mode_records_would_block_without_stopping(guarded):
     guarded.create_policy({"text": GUARD.replace("name: guard", "name: guard\nmode: monitor")})
     calls, delete_user, _search, issue_refund = _tools()
-    with agentmesh.trace("monitored") as root:
+    with faultline.trace("monitored") as root:
         delete_user("u1", env="production")
         issue_refund(10)
     assert [name for name, _ in calls] == ["delete_user", "issue_refund"]
     assert guarded.list_approvals(status="pending") == []
-    agentmesh.flush()
+    faultline.flush()
     would_block = guarded.list_policy_decisions(action="would_block", trace_id=root.trace_id)
     assert {item["rule"] for item in would_block} == {"no-prod-deletes", "refunds"}
     assert guarded.policy_decision_summary("2000-01-01")["would_block"] == 2
@@ -123,7 +123,7 @@ def test_sdk_waits_for_approval(guarded):
     guarded.create_policy({"text": GUARD})
     calls, _delete, _search, issue_refund = _tools()
 
-    with agentmesh.trace("refunds") as root:
+    with faultline.trace("refunds") as root:
         approver = _resolve_next_approval(guarded, approved=True)
         assert issue_refund(5) == "refunded"
         approver.join()
@@ -136,7 +136,7 @@ def test_sdk_waits_for_approval(guarded):
     approvals = guarded.list_approvals()
     assert {item["status"] for item in approvals} == {"approved", "rejected"}
     assert all(item["arguments"]["_policy"]["rule"] == "refunds" for item in approvals)
-    agentmesh.flush()
+    faultline.flush()
     outcomes = [item for item in guarded.list_policy_decisions(trace_id=root.trace_id) if item["details"].get("approval")]
     assert sorted(item["action"] for item in outcomes) == ["allow", "deny"]
 
@@ -144,14 +144,14 @@ def test_sdk_waits_for_approval(guarded):
 def test_unanswered_approval_times_out(guarded):
     guarded.create_policy({"text": GUARD.replace("timeout_seconds: 5", "timeout_seconds: 0.2")})
     _calls, _delete, _search, issue_refund = _tools()
-    with agentmesh.trace("slow reviewers"), pytest.raises(ApprovalDenied, match="No approval within"):
+    with faultline.trace("slow reviewers"), pytest.raises(ApprovalDenied, match="No approval within"):
         issue_refund(5)
 
 
 async def test_async_approval_does_not_block_the_event_loop(guarded):
     guarded.create_policy({"text": GUARD})
 
-    @agentmesh.observe(kind="tool")
+    @faultline.observe(kind="tool")
     async def issue_refund(amount: int) -> str:
         return "refunded"
 
@@ -165,7 +165,7 @@ async def test_async_approval_does_not_block_the_event_loop(guarded):
 
     beating = asyncio.create_task(heartbeat())
     approver = _resolve_next_approval(guarded, approved=True, delay=0.3)
-    async with agentmesh.trace("async refunds"):
+    async with faultline.trace("async refunds"):
         assert await issue_refund(5) == "refunded"
     beating.cancel()
     await asyncio.to_thread(approver.join)
@@ -175,40 +175,40 @@ async def test_async_approval_does_not_block_the_event_loop(guarded):
 def test_halts_stop_services_agents_and_traces_until_released(guarded):
     _calls, _delete, search, _refund = _tools()
 
-    @agentmesh.observe(kind="agent")
+    @faultline.observe(kind="agent")
     def researcher(question: str) -> list[str]:
         return search(question)
 
     service_halt = guarded.create_halt({"scope": "service", "value": "support-bot", "reason": "incident 42"})
-    with pytest.raises(AgentHalted, match="incident 42") as halted, agentmesh.trace("during incident"):
+    with pytest.raises(AgentHalted, match="incident 42") as halted, faultline.trace("during incident"):
         search("x")  # a halt stops every span, so the trace itself does not start
     assert halted.value.details["halt_id"] == service_halt["halt_id"]
     guarded.release_halt(service_halt["halt_id"])
-    with agentmesh.trace("after incident"):
+    with faultline.trace("after incident"):
         assert search("x") == ["x"]
 
     agent_halt = guarded.create_halt({"scope": "agent", "value": "researcher"})
-    with agentmesh.trace("agent halted"), pytest.raises(AgentHalted):
+    with faultline.trace("agent halted"), pytest.raises(AgentHalted):
         researcher("q")
-    with agentmesh.trace("tools outside the agent still run"):
+    with faultline.trace("tools outside the agent still run"):
         assert search("q") == ["q"]
     guarded.release_halt(agent_halt["halt_id"])
 
-    with agentmesh.trace("runaway") as runaway:
+    with faultline.trace("runaway") as runaway:
         assert search("a") == ["a"]
         guarded.create_halt({"scope": "trace", "value": runaway.trace_id})
         with pytest.raises(AgentHalted):
             search("b")
-    with agentmesh.trace("other trace"):
+    with faultline.trace("other trace"):
         assert search("c") == ["c"]
     everything = guarded.create_halt({"scope": "all"})
-    with pytest.raises(AgentHalted), agentmesh.trace("stop the world"):
+    with pytest.raises(AgentHalted), faultline.trace("stop the world"):
         researcher("q")
     guarded.release_halt(everything["halt_id"])
 
 
 def test_halt_validation(guarded):
-    from agentmesh.policy import PolicyError
+    from faultline.policy import PolicyError
 
     with pytest.raises(PolicyError):
         guarded.create_halt({"scope": "galaxy"})
@@ -221,17 +221,17 @@ def test_cost_limit_counts_llm_spend_and_disabled_policies_are_ignored(guarded):
     saved = guarded.create_policy({"spec": {"name": "budget", "limits": {"max_cost_usd": 1}}})
 
     def chat():
-        with agentmesh.span("chat", kind="llm", attributes={"gen_ai.request.model": "gpt-4.1"}) as call:
+        with faultline.span("chat", kind="llm", attributes={"gen_ai.request.model": "gpt-4.1"}) as call:
             call.set_attribute("agentmesh.cost_usd", 0.6)
 
-    with agentmesh.trace("expensive"):
+    with faultline.trace("expensive"):
         chat()
         chat()  # spend crosses $1 during this call, which completes
         with pytest.raises(PolicyViolation, match="limit"):
             chat()
 
     guarded.update_policy(saved["policy_id"], {"enabled": False})
-    with agentmesh.trace("expensive again"):
+    with faultline.trace("expensive again"):
         for _ in range(3):
             chat()
 
@@ -239,49 +239,49 @@ def test_cost_limit_counts_llm_spend_and_disabled_policies_are_ignored(guarded):
 def test_policies_in_code_without_a_backend():
     exporter = InMemoryExporter()
     policy = {"name": "code", "rules": [{"name": "refunds", "match": {"tool": "issue_refund"}, "action": "require_approval"}, {"name": "warn-search", "match": {"tool": "search"}, "action": "warn"}]}
-    agentmesh.init(exporter=exporter, policies=[policy])
+    faultline.init(exporter=exporter, policies=[policy])
     try:
         _calls, _delete, search, issue_refund = _tools()
-        with agentmesh.trace("code policies"):
+        with faultline.trace("code policies"):
             assert search("x") == ["x"]
-            with pytest.raises(ApprovalDenied, match="no AgentMesh server or database"):
+            with pytest.raises(ApprovalDenied, match="no Faultline server or database"):
                 issue_refund(1)
-        agentmesh.flush()
+        faultline.flush()
         spans = {span.name.rsplit(".", 1)[-1]: span for span in exporter.spans}
-        warned = [event for event in spans["search"].events if event["name"] == "agentmesh.policy.decision"]
-        assert warned[0]["attributes"]["agentmesh.policy.action"] == "warn"
-        assert spans["issue_refund"].attributes["agentmesh.policy.blocked"] is True
+        warned = [event for event in spans["search"].events if event["name"] == "faultline.policy.decision"]
+        assert warned[0]["attributes"]["faultline.policy.action"] == "warn"
+        assert spans["issue_refund"].attributes["faultline.policy.blocked"] is True
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
 
 
 def test_no_policies_means_no_guardrails_overhead():
-    agentmesh.init(exporter=InMemoryExporter())
+    faultline.init(exporter=InMemoryExporter())
     try:
-        assert agentmesh.get_client().guardrails is None
+        assert faultline.get_client().guardrails is None
     finally:
-        agentmesh.shutdown()
-    agentmesh.init(exporter=InMemoryExporter(), policies=[{"name": "p", "limits": {"max_steps": 1}}], guardrails=False)
+        faultline.shutdown()
+    faultline.init(exporter=InMemoryExporter(), policies=[{"name": "p", "limits": {"max_steps": 1}}], guardrails=False)
     try:
-        assert agentmesh.get_client().guardrails is None
+        assert faultline.get_client().guardrails is None
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
 
 
 def test_policy_file_from_environment(tmp_path, monkeypatch):
     policy_file = tmp_path / "policy.yaml"
     policy_file.write_text("name: from-file\nrules:\n  - {name: no-shell, match: {tool: shell}, action: deny}\n", encoding="utf-8")
     monkeypatch.setenv("AGENTMESH_POLICY_FILE", str(policy_file))
-    agentmesh.init(exporter=InMemoryExporter())
+    faultline.init(exporter=InMemoryExporter())
     try:
-        @agentmesh.observe(kind="tool")
+        @faultline.observe(kind="tool")
         def shell(command: str) -> str:
             return "ran"
 
-        with agentmesh.trace("file"), pytest.raises(PolicyViolation):
+        with faultline.trace("file"), pytest.raises(PolicyViolation):
             shell("rm -rf /")
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
 
 
 def test_openai_call_is_blocked_before_the_request():
@@ -294,16 +294,16 @@ def test_openai_call_is_blocked_before_the_request():
         return httpx2.Response(500, json={"error": {"message": "should not be called"}})
 
     policy = {"name": "models", "rules": [{"name": "approved-models", "match": {"kind": "llm"}, "except": {"model": "gpt-4.1*"}, "action": "deny"}]}
-    agentmesh.init(exporter=InMemoryExporter(), policies=[policy])
-    agentmesh.instrument_openai()
+    faultline.init(exporter=InMemoryExporter(), policies=[policy])
+    faultline.instrument_openai()
     try:
         client = openai.OpenAI(api_key="test", http_client=httpx2.Client(transport=httpx2.MockTransport(handler)), max_retries=0)
-        with agentmesh.trace("openai"), pytest.raises(PolicyViolation, match="approved-models"):
+        with faultline.trace("openai"), pytest.raises(PolicyViolation, match="approved-models"):
             client.chat.completions.create(model="gpt-3.5-turbo", messages=[{"role": "user", "content": "hi"}])
         assert requests == []
     finally:
-        agentmesh.uninstrument_openai()
-        agentmesh.shutdown()
+        faultline.uninstrument_openai()
+        faultline.shutdown()
 
 
 class _FailingBackend:
@@ -354,7 +354,7 @@ def test_invalid_remote_policies_are_skipped():
 
 
 async def test_runtime_tool_calls_and_agents_are_guarded(tmp_path, monkeypatch):
-    from agentmesh import (
+    from faultline import (
         Agent,
         MockModelProvider,
         PermissionLevel,
@@ -365,7 +365,7 @@ async def test_runtime_tool_calls_and_agents_are_guarded(tmp_path, monkeypatch):
         Workflow,
         tool,
     )
-    from agentmesh.errors import AgentMeshError
+    from faultline.errors import FaultlineError
 
     monkeypatch.setenv("AGENTMESH_GUARDRAILS_REFRESH_SECONDS", "0")
     store = SQLiteStore(tmp_path / "runtime.db")
@@ -384,7 +384,7 @@ async def test_runtime_tool_calls_and_agents_are_guarded(tmp_path, monkeypatch):
         flow.add_step("treasurer", Task("pay", tool_calls=[ToolCallRequest("wire_money", {"amount": 100})]))
         return flow
 
-    with pytest.raises(AgentMeshError) as blocked:
+    with pytest.raises(FaultlineError) as blocked:
         await workflow("blocked-wire").run()
     assert isinstance(blocked.value, PolicyViolation)
     assert ran == []
@@ -466,7 +466,7 @@ def test_http_backend_treats_an_old_server_as_nothing_to_enforce(stub_server):
 
 
 def test_store_backend_reads_saved_policies(tmp_path):
-    from agentmesh import SQLiteStore
+    from faultline import SQLiteStore
 
     store = SQLiteStore(tmp_path / "backend.db")
     store.create_policy({"text": GUARD})
@@ -510,7 +510,7 @@ def test_remote_policies_refresh_in_the_background():
 
 def test_load_failures_warn_once(caplog):
     guardrails = Guardrails(_FailingBackend(), refresh_seconds=0)
-    with caplog.at_level("DEBUG", logger="agentmesh.guardrails"):
+    with caplog.at_level("DEBUG", logger="faultline.guardrails"):
         for _ in range(4):
             guardrails.refresh()
     warnings = [record for record in caplog.records if record.levelname == "WARNING"]
@@ -541,7 +541,7 @@ def test_approval_requests_respect_content_capture():
 
 
 def test_missing_policy_file_has_a_clear_error(tmp_path):
-    from agentmesh.policy import PolicyError
+    from faultline.policy import PolicyError
 
     with pytest.raises(PolicyError, match="policy file not found"):
         Guardrails(policies=[str(tmp_path / "missing.yaml")])

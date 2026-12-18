@@ -51,13 +51,13 @@ pip install -e ".[postgres]"
 ```python
 from faultline import PostgreSQLStore
 
-store = PostgreSQLStore("postgresql://agentmesh@localhost:5432/agentmesh")
+store = PostgreSQLStore("postgresql://faultline@localhost:5432/faultline")
 ```
 
 The CLI and dashboard accept PostgreSQL DSNs:
 
 ```bash
-faultline --db postgresql://agentmesh@localhost:5432/agentmesh dashboard
+faultline --db postgresql://faultline@localhost:5432/faultline dashboard
 ```
 
 ## Vector Search

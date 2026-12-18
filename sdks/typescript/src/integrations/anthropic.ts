@@ -2,7 +2,7 @@ import { captureContent, Span } from "../span.js";
 import { safely } from "../util.js";
 import { type Accumulator, given, type Handler, unwrapMethod, wrapMethod } from "./common.js";
 
-const WRAPPED_STREAM = Symbol.for("agentmesh.wrapped.stream");
+const WRAPPED_STREAM = Symbol.for("faultline.wrapped.stream");
 
 /**
  * Trace `messages.create` (including `stream: true`) and `messages.stream` on an `@anthropic-ai/sdk` client.

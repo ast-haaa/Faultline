@@ -5,7 +5,7 @@ services:
       # SQLite on the volume by default; docker-compose.postgres.yml switches to PostgreSQL.
       FAULTLINE_MODE: ${FAULTLINE_MODE:-local}
       FAULTLINE_DB_URL: ${FAULTLINE_DB_URL:-${AGENTMESH_DB_URL:-/data/faultline.db}}
-      FAULTLINE_DEMO_SEED: ${FAULTLINE_DEMO_SEED:-}
+      FAULTLINE_DEMO_SEED: ${FAULTLINE_DEMO_SEED:-true}
       AGENTMESH_DEMO_SEED: ${AGENTMESH_DEMO_SEED:-true}
       # Set FAULTLINE_AUTH_MODE=api_key and FAULTLINE_API_KEY in .env (or your shell) before exposing beyond localhost.
       FAULTLINE_AUTH_MODE: ${FAULTLINE_AUTH_MODE:-${AGENTMESH_AUTH_MODE:-none}}
@@ -31,7 +31,7 @@ services:
       # together with FAULTLINE_AUTH_MODE=api_key and FAULTLINE_API_KEY.
       - "127.0.0.1:8787:8787"
     volumes:
-      - agentmesh-data:/data
+      - faultline-data:/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/healthz', timeout=5).read()"]
       interval: 10s
@@ -39,4 +39,4 @@ services:
       retries: 12
 
 volumes:
-  agentmesh-data:
+  faultline-data:

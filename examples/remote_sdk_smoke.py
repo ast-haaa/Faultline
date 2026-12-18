@@ -102,7 +102,7 @@ def _free_port() -> int:
 
 @contextmanager
 def _ephemeral_server():
-    from agentmesh.dashboard import create_app
+    from faultline.dashboard import create_app
 
     port = _free_port()
     with tempfile.TemporaryDirectory(prefix="faultline-smoke-", ignore_cleanup_errors=True) as tmp:

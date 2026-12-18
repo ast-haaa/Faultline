@@ -6,8 +6,8 @@ import sys
 import pytest
 from fastapi.testclient import TestClient
 
-import agentmesh
-from agentmesh.dashboard import create_app
+import faultline
+from faultline.dashboard import create_app
 
 POLICY = """
 name: support-guardrails
@@ -22,26 +22,26 @@ rules:
 
 
 def _record_looping_trace(db, guardrails=False):
-    agentmesh.init(db_path=str(db), service_name="support-bot", flush_interval=0.05, guardrails=guardrails)
+    faultline.init(db_path=str(db), service_name="support-bot", flush_interval=0.05, guardrails=guardrails)
     try:
-        @agentmesh.observe(kind="tool", name="search")
+        @faultline.observe(kind="tool", name="search")
         def search(q):
             return [q]
 
-        @agentmesh.observe(kind="tool", name="issue_refund")
+        @faultline.observe(kind="tool", name="issue_refund")
         def issue_refund(amount):
             return "ok"
 
-        with agentmesh.trace("looping ticket") as root:
+        with faultline.trace("looping ticket") as root:
             for _ in range(4):
                 search("same")
             issue_refund(5)
-        with agentmesh.trace("healthy ticket"):
+        with faultline.trace("healthy ticket"):
             search("once")
-        agentmesh.flush()
+        faultline.flush()
         return root.trace_id
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
 
 
 def test_policy_api_crud_validation_and_simulation(db_url):
@@ -106,20 +106,20 @@ def test_decisions_halts_and_approvals_api(db_url):
     client = TestClient(create_app(db_url))
     client.post("/api/policies", json={"text": POLICY.replace("mode: monitor", "mode: enforce")})
 
-    agentmesh.init(db_path=str(db_url), service_name="support-bot", flush_interval=0.05)
+    faultline.init(db_path=str(db_url), service_name="support-bot", flush_interval=0.05)
     try:
-        @agentmesh.observe(kind="tool", name="search")
+        @faultline.observe(kind="tool", name="search")
         def search(q):
             return [q]
 
-        with agentmesh.trace("blocked loop") as root:
+        with faultline.trace("blocked loop") as root:
             search("same")
             search("same")
-            with pytest.raises(agentmesh.PolicyViolation):
+            with pytest.raises(faultline.PolicyViolation):
                 search("same")
-        agentmesh.flush()
+        faultline.flush()
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
 
     decisions = client.get("/api/policy-decisions", params={"action": "blocked"}).json()
     assert len(decisions) == 1 and decisions[0]["rule"] == "limit:max_repeated_calls"
@@ -167,7 +167,7 @@ def test_guardrail_endpoints_require_auth(tmp_path, monkeypatch):
 
 def _cli(*args, db):
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
-    return subprocess.run([sys.executable, "-m", "agentmesh.cli", "--db", str(db), *args], capture_output=True, text=True, env=env, check=False)
+    return subprocess.run([sys.executable, "-m", "faultline.cli", "--db", str(db), *args], capture_output=True, text=True, env=env, check=False)
 
 
 def test_policy_and_halt_cli(tmp_path):

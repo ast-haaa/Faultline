@@ -3,41 +3,41 @@ import json
 
 import pytest
 
-import agentmesh
-from agentmesh import InMemoryExporter
-from agentmesh.storage import SQLiteStore
+import faultline
+from faultline import InMemoryExporter
+from faultline.storage import SQLiteStore
 
 
 @pytest.fixture
 def memory():
     exporter = InMemoryExporter()
-    agentmesh.init(exporter=exporter, service_name="sdk-test")
+    faultline.init(exporter=exporter, service_name="sdk-test")
     yield exporter
-    agentmesh.shutdown()
+    faultline.shutdown()
 
 
 def _by_name(exporter):
-    agentmesh.flush()
+    faultline.flush()
     return {span.name: span for span in exporter.spans}
 
 
 def test_observe_builds_a_nested_trace_with_session_and_errors(memory):
-    @agentmesh.observe(kind="tool", name="lookup_order")
+    @faultline.observe(kind="tool", name="lookup_order")
     def lookup_order(order_id: str) -> dict:
         return {"order_id": order_id, "status": "shipped"}
 
-    @agentmesh.observe(kind="tool", name="refund")
+    @faultline.observe(kind="tool", name="refund")
     def refund(order_id: str) -> None:
         raise PermissionError("refunds need approval")
 
-    @agentmesh.observe(kind="agent", name="support_agent")
+    @faultline.observe(kind="agent", name="support_agent")
     def support_agent(question: str) -> str:
         order = lookup_order("A-1")
         with pytest.raises(PermissionError):
             refund("A-1")
         return f"Order is {order['status']}"
 
-    with agentmesh.trace("ticket", session_id="chat-1", user_id="u-1", tags=["beta"]) as root:
+    with faultline.trace("ticket", session_id="chat-1", user_id="u-1", tags=["beta"]) as root:
         answer = support_agent("where is my order?")
         root.set_output(answer)
 
@@ -61,21 +61,21 @@ def test_observe_builds_a_nested_trace_with_session_and_errors(memory):
 
 
 def test_async_concurrency_keeps_parents_straight(memory):
-    @agentmesh.observe(kind="tool")
+    @faultline.observe(kind="tool")
     async def fetch(source: str) -> str:
         await asyncio.sleep(0.01)
         return source.upper()
 
-    @agentmesh.observe(kind="agent", name="researcher")
+    @faultline.observe(kind="agent", name="researcher")
     async def researcher() -> list[str]:
         return list(await asyncio.gather(fetch("a"), fetch("b"), fetch("c")))
 
     async def main():
-        async with agentmesh.trace("parallel-research"):
+        async with faultline.trace("parallel-research"):
             return await asyncio.gather(researcher(), researcher())
 
     asyncio.run(main())
-    agentmesh.flush()
+    faultline.flush()
     agents = [span for span in memory.spans if span.name == "researcher"]
     fetches = [span for span in memory.spans if span.name.endswith("fetch")]
     assert len(agents) == 2 and len(fetches) == 6
@@ -85,19 +85,19 @@ def test_async_concurrency_keeps_parents_straight(memory):
 
 
 def test_generators_manual_spans_usage_and_scores(memory):
-    @agentmesh.observe(name="stream_tokens")
+    @faultline.observe(name="stream_tokens")
     def stream_tokens():
-        with agentmesh.span("inner", kind="retrieval"):
+        with faultline.span("inner", kind="retrieval"):
             pass
         yield "hel"
         yield "lo"
 
-    with agentmesh.trace("streaming") as root:
+    with faultline.trace("streaming") as root:
         assert "".join(stream_tokens()) == "hello"
-        with agentmesh.span("chat claude-haiku-4-5", kind="llm") as llm:
+        with faultline.span("chat claude-haiku-4-5", kind="llm") as llm:
             llm.set_model("claude-haiku-4-5", provider="anthropic", temperature=0.1)
             llm.set_usage(1200, 300, cache_read_tokens=1000)
-        agentmesh.score("user_feedback", 1, comment="nice")
+        faultline.score("user_feedback", 1, comment="nice")
         trace_id = root.trace_id
 
     spans = _by_name(memory)
@@ -120,41 +120,41 @@ def test_generators_manual_spans_usage_and_scores(memory):
 
 def test_capture_content_off_and_disabled_tracing(tmp_path):
     exporter = InMemoryExporter()
-    agentmesh.init(exporter=exporter, capture_content=False)
+    faultline.init(exporter=exporter, capture_content=False)
 
-    @agentmesh.observe
+    @faultline.observe
     def secret(password: str) -> str:
         return "token"
 
     secret("hunter2")
-    agentmesh.flush()
+    faultline.flush()
     assert "input.value" not in exporter.spans[0].attributes
     assert "output.value" not in exporter.spans[0].attributes
 
     disabled = InMemoryExporter()
-    agentmesh.init(exporter=disabled, enabled=False)
+    faultline.init(exporter=disabled, enabled=False)
     secret("x")
-    agentmesh.flush()
+    faultline.flush()
     assert disabled.spans == []
-    agentmesh.shutdown()
+    faultline.shutdown()
 
 
 def test_local_store_exporter_writes_to_dashboard_tables(tmp_path):
     db_path = str(tmp_path / "sdk.db")
-    agentmesh.init(db_path=db_path, service_name="local-app", environment="dev")
+    faultline.init(db_path=db_path, service_name="local-app", environment="dev")
 
-    @agentmesh.observe(kind="llm", name="chat gpt-4o")
+    @faultline.observe(kind="llm", name="chat gpt-4o")
     def call_model(prompt: str) -> str:
-        current = agentmesh.get_current_span()
+        current = faultline.get_current_span()
         current.set_model("gpt-4o", provider="openai")
         current.set_usage(2000, 500)
         return "answer"
 
-    with agentmesh.trace("local-run", session_id="s-1") as root:
+    with faultline.trace("local-run", session_id="s-1") as root:
         call_model("hello")
-        agentmesh.score("correct", True)
-    assert agentmesh.flush()
-    agentmesh.shutdown()
+        faultline.score("correct", True)
+    assert faultline.flush()
+    faultline.shutdown()
 
     store = SQLiteStore(db_path)
     trace = store.get_observable_trace(root.trace_id)
@@ -174,7 +174,7 @@ def server(tmp_path):
     import time
 
     uvicorn = pytest.importorskip("uvicorn")
-    from agentmesh.dashboard import create_app
+    from faultline.dashboard import create_app
 
     db_path = tmp_path / "remote.db"
     with socket.socket() as sock:
@@ -193,17 +193,17 @@ def server(tmp_path):
 
 def test_sdk_http_mode_round_trip(server):
     base_url, db_path = server
-    agentmesh.init(endpoint=base_url, service_name="remote-app")
+    faultline.init(endpoint=base_url, service_name="remote-app")
 
-    @agentmesh.observe(kind="tool")
+    @faultline.observe(kind="tool")
     def add(a: int, b: int) -> int:
         return a + b
 
-    with agentmesh.trace("remote-trace", user_id="u-9") as root:
+    with faultline.trace("remote-trace", user_id="u-9") as root:
         add(2, 3)
-        agentmesh.score("quality", 0.75, comment="ok")
-    assert agentmesh.flush()
-    agentmesh.shutdown()
+        faultline.score("quality", 0.75, comment="ok")
+    assert faultline.flush()
+    faultline.shutdown()
 
     store = SQLiteStore(db_path)
     trace = store.get_observable_trace(root.trace_id)
@@ -215,12 +215,12 @@ def test_sdk_http_mode_round_trip(server):
 
 
 def test_export_failures_never_raise(caplog):
-    agentmesh.init(endpoint="http://127.0.0.1:9", service_name="offline")
+    faultline.init(endpoint="http://127.0.0.1:9", service_name="offline")
 
-    @agentmesh.observe
+    @faultline.observe
     def work() -> int:
         return 42
 
     assert work() == 42
-    assert agentmesh.flush(timeout=30)
-    agentmesh.shutdown()
+    assert faultline.flush(timeout=30)
+    faultline.shutdown()

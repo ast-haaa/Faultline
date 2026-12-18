@@ -4,12 +4,12 @@ import { get } from 'node:http'
 import { resolve, join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const baseUrl = process.env.AGENTMESH_DASHBOARD_URL ?? 'http://127.0.0.1:8790'
+const baseUrl = process.env.FAULTLINE_DASHBOARD_URL ?? process.env.AGENTMESH_DASHBOARD_URL ?? 'http://127.0.0.1:8790'
 const chromePath = process.env.CHROME_PATH ?? findChrome()
-const outDir = resolve(process.env.AGENTMESH_SCREENSHOT_DIR ?? 'screenshots')
-const debugPort = Number(process.env.AGENTMESH_SCREENSHOT_DEBUG_PORT ?? String(9700 + Math.floor(Math.random() * 300)))
-const profileDir = join(tmpdir(), `agentmesh-dashboard-shots-${Date.now()}`)
-const theme = process.env.AGENTMESH_SCREENSHOT_THEME ?? 'dark'
+const outDir = resolve(process.env.FAULTLINE_SCREENSHOT_DIR ?? process.env.AGENTMESH_SCREENSHOT_DIR ?? 'screenshots')
+const debugPort = Number(process.env.FAULTLINE_SCREENSHOT_DEBUG_PORT ?? process.env.AGENTMESH_SCREENSHOT_DEBUG_PORT ?? String(9700 + Math.floor(Math.random() * 300)))
+const profileDir = join(tmpdir(), `faultline-dashboard-shots-${Date.now()}`)
+const theme = process.env.FAULTLINE_SCREENSHOT_THEME ?? process.env.AGENTMESH_SCREENSHOT_THEME ?? 'dark'
 
 async function main() {
   if (!chromePath) {

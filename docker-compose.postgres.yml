@@ -7,13 +7,13 @@ services:
   postgres:
     image: postgres:17
     environment:
-      POSTGRES_USER: agentmesh
-      POSTGRES_PASSWORD: ${FAULTLINE_POSTGRES_PASSWORD:-${AGENTMESH_POSTGRES_PASSWORD:-agentmesh}}
-      POSTGRES_DB: agentmesh
+      POSTGRES_USER: ${FAULTLINE_POSTGRES_USER:-faultline}
+      POSTGRES_PASSWORD: ${FAULTLINE_POSTGRES_PASSWORD:-${AGENTMESH_POSTGRES_PASSWORD:-faultline}}
+      POSTGRES_DB: ${FAULTLINE_POSTGRES_DB:-faultline}
     volumes:
-      - agentmesh-postgres:/var/lib/postgresql/data
+      - faultline-postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U agentmesh -d agentmesh"]
+      test: ["CMD-SHELL", "pg_isready -U faultline -d faultline"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -21,12 +21,12 @@ services:
   dashboard:
     environment:
       # Keep your data: demo seeding resets the database on every start, so it is off here unless you ask for it.
-      FAULTLINE_DEMO_SEED: ${FAULTLINE_DEMO_SEED:-}
+      FAULTLINE_DEMO_SEED: ${FAULTLINE_DEMO_SEED:-false}
       AGENTMESH_DEMO_SEED: ${AGENTMESH_DEMO_SEED:-false}
-      FAULTLINE_DB_URL: postgresql://agentmesh:${FAULTLINE_POSTGRES_PASSWORD:-${AGENTMESH_POSTGRES_PASSWORD:-agentmesh}}@postgres:5432/agentmesh
+      FAULTLINE_DB_URL: postgresql://${FAULTLINE_POSTGRES_USER:-faultline}:${FAULTLINE_POSTGRES_PASSWORD:-${AGENTMESH_POSTGRES_PASSWORD:-faultline}}@postgres:5432/${FAULTLINE_POSTGRES_DB:-faultline}
     depends_on:
       postgres:
         condition: service_healthy
 
 volumes:
-  agentmesh-postgres:
+  faultline-postgres:

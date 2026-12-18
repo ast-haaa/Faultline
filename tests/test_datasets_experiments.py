@@ -6,11 +6,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from fastapi.testclient import TestClient
 
-import agentmesh
-from agentmesh import Contains, ExactMatch, JSONValid, LLMJudge, RegexMatch, Similarity, evaluator
-from agentmesh.dashboard import create_app
-from agentmesh.evaluators import builtin_evaluator, run_evaluator
-from agentmesh.stores import create_store
+import faultline
+from faultline import Contains, ExactMatch, JSONValid, LLMJudge, RegexMatch, Similarity, evaluator
+from faultline.dashboard import create_app
+from faultline.evaluators import builtin_evaluator, run_evaluator
+from faultline.stores import create_store
 
 CAPITALS = [
     {"item_id": "fr", "input": {"country": "France"}, "expected": "Paris"},
@@ -21,10 +21,10 @@ CAPITALS = [
 
 @pytest.fixture
 def local_sdk(db_url):
-    agentmesh.init(db_path=db_url, service_name="experiments-test", flush_interval=0.05)
+    faultline.init(db_path=db_url, service_name="experiments-test", flush_interval=0.05)
     store = create_store(db_url)
     yield store
-    agentmesh.shutdown()
+    faultline.shutdown()
     store.close()
 
 
@@ -41,10 +41,10 @@ def test_run_experiment_scores_every_item_and_links_traces(local_sdk):
     store.add_dataset_items("capitals", CAPITALS)
 
     def v1(input):
-        with agentmesh.span("lookup", kind="tool", input=input):
+        with faultline.span("lookup", kind="tool", input=input):
             return {"France": "Paris", "Japan": "Kyoto", "Peru": "Lima"}[input["country"]]
 
-    result = agentmesh.run_experiment(
+    result = faultline.run_experiment(
         "capitals", v1, [ExactMatch(), LLMJudge("correctness", judge=_judge)], name="v1", max_concurrency=2
     )
 
@@ -78,7 +78,7 @@ def test_compare_experiments_finds_regressions_and_improvements(local_sdk):
     store = local_sdk
     store.create_dataset("capitals")
     store.add_dataset_items("capitals", CAPITALS)
-    v1 = agentmesh.run_experiment(
+    v1 = faultline.run_experiment(
         "capitals", lambda input: {"France": "Paris", "Japan": "Kyoto", "Peru": "Lima"}[input["country"]], [ExactMatch()], name="v1"
     )
 
@@ -88,7 +88,7 @@ def test_compare_experiments_finds_regressions_and_improvements(local_sdk):
             raise TimeoutError("model timed out")
         return {"France": "Paris", "Japan": "Tokyo"}[input["country"]]
 
-    v2_result = agentmesh.run_experiment("capitals", v2, [ExactMatch()], name="v2")
+    v2_result = faultline.run_experiment("capitals", v2, [ExactMatch()], name="v2")
     assert v2_result.summary["errors"] == 1
 
     comparison = store.compare_experiments(v1.experiment_id, v2_result.experiment_id)
@@ -103,9 +103,9 @@ def test_compare_experiments_finds_regressions_and_improvements(local_sdk):
 
 def test_inline_items_and_add_trace_to_dataset(local_sdk):
     store = local_sdk
-    with agentmesh.trace("support", input={"question": "reset password?"}) as root:
+    with faultline.trace("support", input={"question": "reset password?"}) as root:
         root.set_output("Use the reset link on the sign-in page.")
-    agentmesh.flush()
+    faultline.flush()
 
     store.create_dataset("support-regressions")
     item = store.add_trace_to_dataset("support-regressions", root.trace_id)
@@ -120,8 +120,8 @@ def test_inline_items_and_add_trace_to_dataset(local_sdk):
         store.add_trace_to_dataset("support-regressions", "0" * 32)
 
     # Plain dicts work without a stored dataset, and get stable ids so runs compare.
-    first = agentmesh.run_experiment([{"input": "hello"}], lambda text, item: text.upper(), [Contains("HELLO", case_sensitive=True)], name="inline")
-    second = agentmesh.run_experiment([{"input": "hello"}], str.lower, [Contains("HELLO", case_sensitive=True)], name="inline-2")
+    first = faultline.run_experiment([{"input": "hello"}], lambda text, item: text.upper(), [Contains("HELLO", case_sensitive=True)], name="inline")
+    second = faultline.run_experiment([{"input": "hello"}], str.lower, [Contains("HELLO", case_sensitive=True)], name="inline-2")
     assert first.results[0].item_id == second.results[0].item_id
     assert first.score("contains") == 1.0 and second.score("contains") == 0.0
     assert store.compare_experiments(first.experiment_id, second.experiment_id)["counts"]["regressed"] == 1
@@ -174,7 +174,7 @@ def test_builtin_evaluators_and_function_evaluators():
 
 
 def test_llm_judge_with_model_provider():
-    provider = agentmesh.MockModelProvider(['{"score": 0.9, "reason": "grounded"}'])
+    provider = faultline.MockModelProvider(['{"score": 0.9, "reason": "grounded"}'])
     result = asyncio.run(
         run_evaluator(LLMJudge("faithfulness", provider=provider, model="mock-judge"), input="ctx", output="a", expected=None)
     )
@@ -184,19 +184,19 @@ def test_llm_judge_with_model_provider():
 
 def test_evaluate_traces_scores_recorded_traces(db_url):
     store = create_store(db_url)
-    agentmesh.init(db_path=db_url, flush_interval=0.05)
+    faultline.init(db_path=db_url, flush_interval=0.05)
     try:
         for answer in ["Refund issued.", "I cannot help with that."]:
-            with agentmesh.trace("support", input="refund please") as root:
+            with faultline.trace("support", input="refund please") as root:
                 root.set_output(answer)
-        agentmesh.flush()
-        scored = agentmesh.evaluate_traces([Contains("refund", name="mentions_refund")], store=store)
+        faultline.flush()
+        scored = faultline.evaluate_traces([Contains("refund", name="mentions_refund")], store=store)
         assert len(scored) == 2
         values = sorted(item["scores"][0]["score"] for item in scored)
         assert values == [0.0, 1.0]
-        assert agentmesh.evaluate_traces([Contains("refund", name="mentions_refund")], store=store) == []
+        assert faultline.evaluate_traces([Contains("refund", name="mentions_refund")], store=store) == []
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
         store.close()
 
 
@@ -288,17 +288,17 @@ def test_run_experiment_against_a_remote_server():
     server = ThreadingHTTPServer(("127.0.0.1", 0), _AgentMeshStub)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    agentmesh.init(endpoint=f"http://127.0.0.1:{server.server_port}", api_key="k", flush_interval=0.05)
+    faultline.init(endpoint=f"http://127.0.0.1:{server.server_port}", api_key="k", flush_interval=0.05)
     try:
-        result = agentmesh.run_experiment("remote set", lambda value: value * 2, [ExactMatch()], name="remote")
+        result = faultline.run_experiment("remote set", lambda value: value * 2, [ExactMatch()], name="remote")
         assert [item.output for item in result.results] == [4, 6] and result.results[0].scores[0].passed is True
         # The server returned one item per page; the SDK kept reading until it had item_count items.
         assert [path.rsplit("offset=", 1)[1] for path in _AgentMeshStub.pages] == ["0", "1"]
         assert result.url.endswith(f"experiment={result.experiment_id}")
         with pytest.raises(KeyError):
-            agentmesh.run_experiment("missing", lambda value: value, [])
+            faultline.run_experiment("missing", lambda value: value, [])
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
         server.shutdown()
     paths = [path for path, _ in _AgentMeshStub.posted]
     assert "/v1/traces" in paths and "/api/scores" in paths
@@ -316,7 +316,7 @@ def _cli(*args, db):
 
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src"), "AGENTMESH_ENDPOINT": ""}
     return subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db), *args],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db), *args],
         capture_output=True,
         text=True,
         env=env,
@@ -420,10 +420,10 @@ def test_experiments_use_every_item_of_large_datasets(tmp_path):
     store = create_store(str(tmp_path / "large.db"))
     store.create_dataset("large")
     store.add_dataset_items("large", [{"input": index} for index in range(5003)])
-    agentmesh.init(enabled=False)
+    faultline.init(enabled=False)
     try:
-        result = agentmesh.run_experiment("large", lambda value: value, [], name="all-items", max_concurrency=32, store=store)
+        result = faultline.run_experiment("large", lambda value: value, [], name="all-items", max_concurrency=32, store=store)
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
     assert result.summary["items"] == 5003
     store.close()

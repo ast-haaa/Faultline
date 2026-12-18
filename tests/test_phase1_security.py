@@ -10,14 +10,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from agentmesh.alerts import deliver, validate_webhook_url
-from agentmesh.dashboard import DASHBOARD_HTML, create_app
-from agentmesh.demo import seed_demo_data
-from agentmesh.ingest import SpanData
-from agentmesh.otlp import max_request_bytes
-from agentmesh.settings import AgentMeshSettings
-from agentmesh.storage import SQLiteStore
-from agentmesh.types import redact_secrets, redact_text, sanitize_db_target
+from faultline.alerts import deliver, validate_webhook_url
+from faultline.dashboard import DASHBOARD_HTML, create_app
+from faultline.demo import seed_demo_data
+from faultline.ingest import SpanData
+from faultline.otlp import max_request_bytes
+from faultline.settings import FaultlineSettings
+from faultline.storage import SQLiteStore
+from faultline.types import redact_secrets, redact_text, sanitize_db_target
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -121,7 +121,7 @@ def test_metrics_endpoint_protection(tmp_path, monkeypatch):
 
 
 def test_fallback_dashboard_html_has_no_innerhtml_sinks():
-    assert "<!-- AgentMesh Dashboard -->" in DASHBOARD_HTML
+    assert "<!-- Faultline Dashboard -->" in DASHBOARD_HTML
     assert ".innerHTML" not in DASHBOARD_HTML
 
 
@@ -136,7 +136,7 @@ def test_cloud_mode_fails_closed_and_prevents_demo_reset(tmp_path, monkeypatch):
     monkeypatch.setenv("FAULTLINE_MODE", "cloud")
 
     with pytest.raises(RuntimeError):
-        AgentMeshSettings.from_env().validate_startup()
+        FaultlineSettings.from_env().validate_startup()
 
     for bad_auth, key in [
         ("none", ""),
@@ -240,7 +240,7 @@ def test_webhook_ssrf_and_dns_rebinding_protection(monkeypatch):
         raise TimeoutError("stop before network write")
 
     monkeypatch.setattr(socket, "getaddrinfo", _rebinding_getaddrinfo)
-    monkeypatch.setattr("agentmesh.alerts._open_pinned_socket", _fake_open_pinned)
+    monkeypatch.setattr("faultline.alerts._open_pinned_socket", _fake_open_pinned)
     err = deliver({"id": "a2", "status": "firing", "channel": {"url": "http://rebind.example.com/hook"}})
     assert err and "link-local" in err.lower()
     # First attempt pinned the initially validated IP (never touched 169.254.169.254); retry blocked the rebound IP.
@@ -292,10 +292,10 @@ def test_secret_redaction_covers_raw_telemetry_and_db_fields(tmp_path):
         status_message=f"auth failed for {secrets[2]} and {secrets[1]}",
         attributes={
             "authorization": f"Bearer {secrets[0]}",
-            "agentmesh.rag.query": f"select token {secrets[0]}",
-            "agentmesh.memory.key": f"session-{secrets[3]}",
-            "agentmesh.tool.stdout": f"leaked {secrets[1]}",
-            "agentmesh.tool.stderr": f"err {secrets[2]}",
+            "faultline.rag.query": f"select token {secrets[0]}",
+            "faultline.memory.key": f"session-{secrets[3]}",
+            "faultline.tool.stdout": f"leaked {secrets[1]}",
+            "faultline.tool.stderr": f"err {secrets[2]}",
         },
     )
     store.ingest_spans([span], "otlp")
@@ -467,7 +467,7 @@ def test_cli_demo_seed_reset_fails_in_cloud_mode(tmp_path):
     db_path = tmp_path / "faultline.db"
     env = {**os.environ, "FAULTLINE_MODE": "cloud", "FAULTLINE_DB": str(db_path), "PYTHONPATH": str(ROOT / "src")}
     proc = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db_path), "demo", "seed", "--reset"],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "demo", "seed", "--reset"],
         env=env,
         capture_output=True,
         text=True,

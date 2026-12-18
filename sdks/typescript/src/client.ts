@@ -117,14 +117,14 @@ export class HttpExporter implements Exporter {
         // A success is final even when the body is not JSON (a proxy's "OK"); retrying would send the spans twice.
         if (response.ok) return parseBody(text);
         retryAfterHeader = response.headers.get("retry-after");
-        const error = new AgentMeshHttpError(
+        const error = new FaultlineHttpError(
           response.status,
           `${method} ${path} failed with HTTP ${response.status}: ${redactSecretTokens(text.slice(0, 300))}`,
         );
-        if (!RETRYABLE_HTTP.has(response.status) && response.status < 500) throw error;
+        if (!RETRYABLE_HTTP.has(error.status) && response.status < 500) throw error;
         lastError = error;
       } catch (error) {
-        if (error instanceof AgentMeshHttpError && !RETRYABLE_HTTP.has(error.status) && error.status < 500) throw error;
+        if (error instanceof FaultlineHttpError && !RETRYABLE_HTTP.has(error.status) && error.status < 500) throw error;
         lastError = error;
       }
       if (attempt + 1 < totalAttempts) {
@@ -145,13 +145,13 @@ function parseBody(text: string): unknown {
   }
 }
 
-export class AgentMeshHttpError extends Error {
+export class FaultlineHttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
   ) {
     super(message);
-    this.name = "AgentMeshHttpError";
+    this.name = "FaultlineHttpError";
   }
 }
 
@@ -181,7 +181,7 @@ class NoopExporter implements Exporter {
   async sendScore(): Promise<void> {}
 }
 
-export class AgentMeshClient {
+export class FaultlineClient {
   readonly config: ClientConfig;
   readonly resource: Attributes;
   readonly exporter: Exporter;
@@ -294,20 +294,20 @@ export class AgentMeshClient {
   }
 }
 
-let current: AgentMeshClient | undefined;
+let current: FaultlineClient | undefined;
 let exitHookInstalled = false;
 
 /** Configure tracing. Every option falls back to an environment variable. */
-export function init(options: InitOptions = {}): AgentMeshClient {
+export function init(options: InitOptions = {}): FaultlineClient {
   const previous = current;
-  current = new AgentMeshClient(options);
+  current = new FaultlineClient(options);
   if (previous) void previous.shutdown();
   installExitHook();
   return current;
 }
 
 /** The configured client; initializes from environment variables on first use. */
-export function getClient(): AgentMeshClient {
+export function getClient(): FaultlineClient {
   return current ?? init();
 }
 
@@ -319,11 +319,6 @@ export async function flush(): Promise<void> {
 export async function shutdown(): Promise<void> {
   await current?.shutdown();
 }
-
-export const FaultlineClient = AgentMeshClient;
-export type FaultlineClient = AgentMeshClient;
-export const FaultlineHttpError = AgentMeshHttpError;
-export type FaultlineHttpError = AgentMeshHttpError;
 
 function installExitHook(): void {
   if (exitHookInstalled || typeof process === "undefined" || typeof process.once !== "function") return;

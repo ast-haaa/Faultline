@@ -67,7 +67,7 @@ test("observe and trace build a nested trace with session, user, tags, and error
   assert.deepEqual(JSON.parse(spans.lookup_order.attributes["output.value"]), { orderId: "A-1", status: "shipped" });
   assert.equal(spans.support_agent.attributes["gen_ai.agent.name"], "support_agent");
   assert.equal(spans.ticket.attributes["gen_ai.workflow.name"], "ticket");
-  assert.equal(spans.ticket.attributes["agentmesh.metadata.plan"], "pro");
+  assert.equal(spans.ticket.attributes["faultline.metadata.plan"], "pro");
   for (const item of Object.values(spans)) {
     assert.equal(item.attributes["gen_ai.conversation.id"], "chat-1");
     assert.equal(item.attributes["user.id"], "u-1");

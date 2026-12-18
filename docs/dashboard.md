@@ -219,12 +219,10 @@ Answers: *what did the recorded run actually do?*
 
 ![Replay](../dashboard/screenshots/replay-studio.png)
 
-- Pick a trace and replay all of it, or from the span selected in its trace view
-- Deterministic mode uses recorded model and tool outputs, with side effects disabled
+- Pick a trace and inspect its recorded trajectory step by step, or start recorded replay from the span selected in its trace view
+- Recorded replay (`mode="deterministic"`) reconstructs stored model outputs, tool outputs, events, and checkpoints with side effects disabled (no live code or external LLM re-execution occurs in the dashboard or in `FAULTLINE_MODE=cloud`)
 - The replay result: counts of model outputs, tool calls, prompts, and agent events, and the full result as JSON
-- Checkpoints you can resume from
-
-To change memory at a checkpoint and continue from there, use the CLI: `faultline checkpoints patch-memory <checkpoint_id> --set '{...}'` (see [replay.md](replay.md)).
+- Saved checkpoints (`Step` / `time_travel` snapshots) you can inspect and fork via CLI (`faultline checkpoints patch-memory <checkpoint_id> --set '{...}'`) or `Workflow.run_from_checkpoint()` (see [replay.md](replay.md)).
 
 ### Connect
 

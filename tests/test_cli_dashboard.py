@@ -1,12 +1,12 @@
 from fastapi.testclient import TestClient
 
-from agentmesh import Agent, MockModelProvider, SQLiteStore, Workflow
-from agentmesh.dashboard import create_app
-from agentmesh.tracing import TraceReplayer
+from faultline import Agent, MockModelProvider, SQLiteStore, Workflow
+from faultline.dashboard import create_app
+from faultline.tracing import TraceReplayer
 
 
 def test_dashboard_api_returns_traces(tmp_path):
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     workflow = Workflow("dashboard-api-test", store=store)
     workflow.add_agent(Agent("agent", "Agent", "Return ok.", MockModelProvider(["ok"])))
     workflow.add_step("agent", "run")
@@ -14,7 +14,7 @@ def test_dashboard_api_returns_traces(tmp_path):
     import asyncio
 
     result = asyncio.run(workflow.run())
-    client = TestClient(create_app(tmp_path / "agentmesh.db"))
+    client = TestClient(create_app(tmp_path / "faultline.db"))
 
     traces = client.get("/api/traces").json()
     detail = client.get(f"/api/traces/{result.trace_id}").json()
@@ -31,7 +31,7 @@ def test_dashboard_api_returns_traces(tmp_path):
 
 
 def test_trace_replayer_returns_recorded_io(tmp_path):
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     workflow = Workflow("replay-test", store=store)
     workflow.add_agent(Agent("agent", "Agent", "Return ok.", MockModelProvider(["ok"])))
     workflow.add_step("agent", "run")

@@ -81,7 +81,7 @@ def main() -> int:
 
     if args.trigger_failure:
         try:
-            with faultline.trace("openai.weather.workflow.failure", session_id="openai-demo-1") as err_span:
+            with faultline.trace("openai.weather.workflow.failure", session_id="openai-demo-1"):
                 weather_assistant("What is the weather in Tokyo?", "Tokyo", fail_tool=True)
         except RuntimeError as exc:
             print("Captured expected tool failure for diagnosis:", exc)

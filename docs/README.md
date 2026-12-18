@@ -4,7 +4,7 @@
 |---|---|
 | [integrations.md](integrations.md) | **Trace any framework** — OTLP endpoint, OpenAI Agents SDK, Pydantic AI, LangGraph, CrewAI, Vercel AI SDK, attribute mapping, privacy |
 | [sdk.md](sdk.md) | **Python tracing SDK** — `@observe`, `trace()`, `span()`, scores, OpenAI/Anthropic auto-instrumentation |
-| [typescript-sdk.md](typescript-sdk.md) | **TypeScript SDK** — `agentmesh-sdk` for Node.js: tracing, OpenAI/Anthropic instrumentation, experiments |
+| [typescript-sdk.md](typescript-sdk.md) | **TypeScript SDK** — `faultline-sdk` for Node.js: tracing, OpenAI/Anthropic instrumentation, experiments |
 | [datasets-and-experiments.md](datasets-and-experiments.md) | **Evaluate changes** — datasets from traces, experiments, evaluators, LLM-as-judge, comparisons, CI gating |
 | [swarms.md](swarms.md) | **Agent swarms**: many agents across traces and processes as one run, swarm graph, messages, stopping a swarm |
 | [access.md](access.md) | **Egress and data access**: hosts agents reached, data they read, and allowlists that block a call before it is made |
@@ -20,7 +20,7 @@
 | [cost-tracking.md](cost-tracking.md) | Token budgets, cost estimates, pricing overrides, spend analytics |
 | [model-providers.md](model-providers.md) | OpenAI, Anthropic, Gemini, Ollama, vLLM, Mock, custom providers — code for each |
 | [tracing.md](tracing.md) | Trace ID, all event types, queryable tables, CLI and API commands |
-| [replay.md](replay.md) | Deterministic, simulated, and live replay; time-travel debugging with patch-memory |
+| [replay.md](replay.md) | Recorded trajectory replay (`ReplayEngine`), CLI replay modes, and `Workflow.run_from_checkpoint` time-travel debugging |
 | [dashboard.md](dashboard.md) | All dashboard pages explained — Overview, Trace Explorer, Costs, Replay Studio, etc. |
 | [api_reference.md](api_reference.md) | All REST endpoints with descriptions, query parameters, and auth format |
 | [configuration.md](configuration.md) | All environment variables — core, providers, cost, observability, Docker |
@@ -39,9 +39,10 @@
 
 **New to Faultline?** Start here:
 
-1. `README.md` (project root) — what Faultline is and a 2-minute quickstart
-2. `HOW_IT_WORKS.md` (project root) — full walkthrough with architecture diagrams
-3. `Setup.md` (project root) — detailed setup for every provider and environment
+1. `README.md` (project root) — what Faultline is and quickstart
+2. [how-it-works.md](how-it-works.md) — full walkthrough with architecture diagrams
+3. [setup.md](setup.md) — detailed setup for every provider and environment
+4. [cloud-setup.md](cloud-setup.md) — cloud mode (`FAULTLINE_MODE=cloud`), GitHub OAuth, PostgreSQL + RLS, and security controls
 
 Then explore:
 

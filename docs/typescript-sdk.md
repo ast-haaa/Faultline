@@ -1,13 +1,17 @@
 # TypeScript / JavaScript SDK
 
-`agentmesh-sdk` traces Node.js agents, auto-instruments the OpenAI and Anthropic SDKs, attaches scores, and runs experiments. It lives in [`sdks/typescript`](../sdks/typescript) and sends OTLP/JSON to the Faultline server, so traces from TypeScript and Python services appear side by side.
+`faultline-sdk` traces Node.js agents, auto-instruments the OpenAI and Anthropic SDKs, attaches scores, and runs experiments. It lives in [`sdks/typescript`](../sdks/typescript) and sends OTLP/JSON to the Faultline server, so traces from TypeScript and Python services appear side by side.
+
+> **Distribution status:** Install or link locally from [`sdks/typescript`](../sdks/typescript) (`faultline-sdk` is not yet published to npm).
 
 ```bash
-npm install agentmesh-sdk
+cd sdks/typescript
+npm install
+npm run build
 ```
 
 ```ts
-import { init, instrumentAnthropic, observe, trace } from "agentmesh-sdk";
+import { init, instrumentAnthropic, observe, trace } from "faultline-sdk";
 import Anthropic from "@anthropic-ai/sdk";
 
 init({ endpoint: "http://127.0.0.1:8787", serviceName: "research-agent" });
@@ -32,7 +36,7 @@ The [package README](../sdks/typescript/README.md) is the full reference: option
 | SDK | OpenTelemetry attribute | Dashboard |
 |---|---|---|
 | `trace(..., { sessionId })` | `gen_ai.conversation.id` | Sessions |
-| `userId`, `tags`, `metadata` | `user.id`, `tag.tags`, `agentmesh.metadata.*` | Trace badges and filters |
+| `userId`, `tags`, `metadata` | `user.id`, `tag.tags`, `faultline.metadata.*` | Trace badges and filters |
 | `kind: "agent" / "tool" / "llm"` | `gen_ai.operation.name`, `openinference.span.kind`, `gen_ai.agent.name`, `gen_ai.tool.name` | Span tree, Agents, Tools |
 | `setInput` / `setOutput` | `input.value` / `output.value` (tool spans also `gen_ai.tool.call.arguments` / `result`) | Inspector |
 | `setModel`, `setUsage` | `gen_ai.request.model`, `gen_ai.provider.name`, `gen_ai.usage.*` | Models, Costs |

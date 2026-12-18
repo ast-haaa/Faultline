@@ -219,3 +219,22 @@ faultline.evaluate_traces([LLMJudge("helpfulness", judge=call_my_llm)], store=st
 ```
 
 See [datasets-and-experiments.md](datasets-and-experiments.md). For Node.js agents, see [typescript-sdk.md](typescript-sdk.md).
+
+---
+
+## Environment variables & reliability defaults
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `FAULTLINE_ENDPOINT` | `None` | Remote Faultline host (`POST /v1/traces`, `POST /api/scores`). When set, traces stream over HTTP without creating a local SQLite DB. |
+| `FAULTLINE_API_KEY` | `None` | Workspace (`flt_live_...`) or bearer token sent to remote endpoints. |
+| `FAULTLINE_SERVICE_NAME` / `OTEL_SERVICE_NAME` | `faultline-app` | `service.name` resource attribute. |
+| `FAULTLINE_ENVIRONMENT` | `None` | `deployment.environment.name` resource attribute. |
+| `FAULTLINE_TIMEOUT` / `FAULTLINE_REQUEST_TIMEOUT` | `10.0` | HTTP request timeout in seconds. |
+| `FAULTLINE_MAX_RETRIES` | `3` | Bounded exponential-backoff retries on `408`, `429`, `5xx`, and transient socket failures (`401`/`403` fail fast). |
+| `FAULTLINE_RETRY_BACKOFF` | `0.25` | Base backoff duration in seconds with jitter and `Retry-After` handling. |
+| `FAULTLINE_SDK_MAX_BYTES` | `4194304` | Maximum batch payload bytes before automatically splitting oversized batches. |
+| `FAULTLINE_CAPTURE_CONTENT` | `true` | Capture prompts, responses, and tool arguments (secrets remain redacted to `[REDACTED]`). |
+| `FAULTLINE_TRACING_ENABLED` | `true` | Disable emission globally without modifying application code. |
+| `FAULTLINE_GUARDRAILS` | `true` | Poll workspace guardrail rules and halts when enabled. |
+| `FAULTLINE_OTLP_JSON` | `0` | Force OTLP/JSON transport (`1`) instead of OTLP protobuf. |

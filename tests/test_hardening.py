@@ -6,7 +6,7 @@ import sys
 
 from fastapi.testclient import TestClient
 
-from agentmesh import (
+from faultline import (
     Agent,
     MockModelProvider,
     PermissionLevel,
@@ -19,18 +19,17 @@ from agentmesh import (
     Workflow,
     tool,
 )
-from agentmesh.dashboard import create_app
-from agentmesh.demo import seed_demo_data
-from agentmesh.memory import SQLiteMemoryStore
-from agentmesh.pricing import estimate_model_cost
-from agentmesh.otel_export import export_otel_json
-from agentmesh.types import REDACTED, redact_secrets
-from agentmesh.validation import validate_traces
+from faultline.dashboard import create_app
+from faultline.demo import seed_demo_data
+from faultline.pricing import estimate_model_cost
+from faultline.otel_export import export_otel_json
+from faultline.types import REDACTED, redact_secrets
+from faultline.validation import validate_traces
 
 
 async def _run_context_rich_workflow(store: SQLiteStore):
     retriever = RetrievalEngine(SQLiteVectorStore(store), top_k=1)
-    await retriever.ingest({"agentmesh.md": "AgentMesh traces model calls, tools, approvals, memory, and RAG retrievals."})
+    await retriever.ingest({"faultline.md": "AgentMesh traces model calls, tools, approvals, memory, and RAG retrievals."})
 
     @tool(
         "governed_context",
@@ -77,7 +76,7 @@ async def _run_context_rich_workflow(store: SQLiteStore):
 
 
 def test_real_runtime_records_observability_and_validates(tmp_path):
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     result = asyncio.run(_run_context_rich_workflow(store))
 
     assert store.list_observable_traces(10, {"is_demo": False})[0]["trace_id"] == result.trace_id
@@ -91,7 +90,7 @@ def test_real_runtime_records_observability_and_validates(tmp_path):
 
 
 def test_demo_and_real_runs_are_filterable_through_api(tmp_path):
-    db_path = tmp_path / "agentmesh.db"
+    db_path = tmp_path / "faultline.db"
     seed_demo_data(db_path)
     store = SQLiteStore(db_path)
     asyncio.run(_run_context_rich_workflow(store))
@@ -108,7 +107,7 @@ def test_demo_and_real_runs_are_filterable_through_api(tmp_path):
 
 def test_secret_redaction_applies_to_persistence_and_export(tmp_path):
     secret = "sk-test_abcdefghijklmnopqrstuvwxyz"
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     workflow = Workflow("secret-redaction", store=store)
     workflow.add_agent(Agent("redactor", "Redactor", "Never expose secrets.", MockModelProvider(["redacted"])))
     workflow.add_step("redactor", "handle secret")
@@ -128,7 +127,7 @@ def test_secret_redaction_applies_to_persistence_and_export(tmp_path):
 
 
 def test_otel_export_maps_failed_spans_to_error_status(tmp_path):
-    db_path = tmp_path / "agentmesh.db"
+    db_path = tmp_path / "faultline.db"
     seed = seed_demo_data(db_path)
     store = SQLiteStore(db_path)
     failed_trace_id = next(item["trace_id"] for item in store.list_observable_traces(20) if item["status"] == "failed")
@@ -153,13 +152,13 @@ def test_pricing_statuses_are_explicit():
 
 
 def test_cli_trace_validation_command(tmp_path):
-    db_path = tmp_path / "agentmesh.db"
+    db_path = tmp_path / "faultline.db"
     store = SQLiteStore(db_path)
     asyncio.run(_run_context_rich_workflow(store))
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
 
     completed = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db_path), "traces", "validate"],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "traces", "validate"],
         check=True,
         capture_output=True,
         text=True,

@@ -1,4 +1,4 @@
-"""The write contracts in :mod:`agentmesh.backends` have to match what the code actually does.
+"""The write contracts in :mod:`faultline.backends` have to match what the code actually does.
 
 Checked against the source rather than trusted, so that adding a table, or an ``update`` to a table
 that never had one, fails here instead of surfacing when a column-store backend is written.
@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from agentmesh.backends import APPEND, HOT_TABLES, MUTATE, REPLACE, TABLE_WRITES, tables_with, write_mode
-from agentmesh.stores import create_store
+from faultline.backends import APPEND, HOT_TABLES, MUTATE, REPLACE, TABLE_WRITES, tables_with, write_mode
+from faultline.stores import create_store
 
-SOURCE = {path: path.read_text(encoding="utf-8") for path in Path("src/agentmesh").rglob("*.py")}
+SOURCE = {path: path.read_text(encoding="utf-8") for path in Path("src/faultline").rglob("*.py")}
 # Rebuilt by migration 7, and never read or written outside it.
 SCRATCH_TABLES = {"swarms_rebuilt"}
 
@@ -38,7 +38,7 @@ def schema_tables(tmp_path_factory):
 
 def test_every_table_declares_how_its_rows_change(schema_tables):
     undeclared = schema_tables - set(TABLE_WRITES)
-    assert not undeclared, f"new tables must declare a write mode in agentmesh.backends: {sorted(undeclared)}"
+    assert not undeclared, f"new tables must declare a write mode in faultline.backends: {sorted(undeclared)}"
     stale = set(TABLE_WRITES) - schema_tables
     assert not stale, f"declared but no longer in the schema: {sorted(stale)}"
 

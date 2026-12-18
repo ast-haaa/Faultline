@@ -8,10 +8,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from fastapi.testclient import TestClient
 
-import agentmesh
-from agentmesh.alerts import _mask_url, parse_minutes, render_payload
-from agentmesh.dashboard import create_app
-from agentmesh.stores import create_store
+import faultline
+from faultline.alerts import _mask_url, parse_minutes, render_payload
+from faultline.dashboard import create_app
+from faultline.stores import create_store
 
 
 @pytest.fixture
@@ -36,28 +36,28 @@ def webhook():
 
 
 def _record_activity(db_path):
-    agentmesh.init(db_path=str(db_path), flush_interval=0.05)
+    faultline.init(db_path=str(db_path), flush_interval=0.05)
     try:
         for index in range(6):
             try:
-                with agentmesh.trace("checkout", tags=["alerts"]):
+                with faultline.trace("checkout", tags=["alerts"]):
                     if index < 3:
                         raise RuntimeError("payment provider down")
             except RuntimeError:
                 pass
-        with agentmesh.trace("research") as root:
-            with agentmesh.span("summarize", kind="llm") as llm:
+        with faultline.trace("research") as root:
+            with faultline.span("summarize", kind="llm") as llm:
                 llm.set_model("claude-sonnet-4-5", "anthropic")
                 llm.set_usage(input_tokens=1_000_000, output_tokens=1000)
         expensive_trace = root.trace_id
-        with agentmesh.trace("looper") as looper:
+        with faultline.trace("looper") as looper:
             for _ in range(4):
-                with agentmesh.span("search_docs", kind="tool", input={"q": "refund policy"}):
+                with faultline.span("search_docs", kind="tool", input={"q": "refund policy"}):
                     pass
-        agentmesh.flush()
+        faultline.flush()
         return expensive_trace, looper.trace_id
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
 
 
 def test_alert_rules_fire_once_resolve_and_sign_webhooks(db_url, webhook):
@@ -90,14 +90,14 @@ def test_alert_rules_fire_once_resolve_and_sign_webhooks(db_url, webhook):
 
     posts = {post["path"]: post for post in received}
     generic = posts["/generic"]
-    timestamp = generic["headers"]["x-agentmesh-timestamp"]
+    timestamp = generic["headers"]["x-faultline-timestamp"]
     expected = hmac.new(b"s3cr3t", timestamp.encode() + b"." + generic["raw"], hashlib.sha256).hexdigest()
-    assert generic["headers"]["x-agentmesh-signature"] == f"sha256={expected}"
-    assert generic["json"]["type"] == "agentmesh.alert" and generic["json"]["status"] == "firing"
-    assert "x-agentmesh-signature" not in posts["/slack"]["headers"]
-    assert posts["/slack"]["json"]["text"].startswith("*[AgentMesh] FIRING: pricey trace*")
+    assert generic["headers"]["x-faultline-signature"] == f"sha256={expected}"
+    assert generic["json"]["type"] == "faultline.alert" and generic["json"]["status"] == "firing"
+    assert "x-faultline-signature" not in posts["/slack"]["headers"]
+    assert posts["/slack"]["json"]["text"].startswith("*[Faultline] FIRING: pricey trace*")
     assert expensive_trace in posts["/slack"]["json"]["text"]
-    assert posts["/discord"]["json"]["embeds"][0]["title"] == "[AgentMesh] FIRING: tool loops"
+    assert posts["/discord"]["json"]["embeds"][0]["title"] == "[Faultline] FIRING: tool loops"
 
     # Still breached, inside the cooldown, and no new offending traces: nothing new.
     assert store.check_alerts() == []
@@ -160,7 +160,7 @@ def test_alert_api_and_validation(db_url, webhook):
     tested = client.post("/api/alerts/rules/spend/test").json()
     assert tested == {"delivered": True, "error": None}
     assert received[-1]["path"] == "/hooks/secret-path" and received[-1]["json"]["status"] == "test"
-    assert "x-agentmesh-signature" in received[-1]["headers"]
+    assert "x-faultline-signature" in received[-1]["headers"]
 
     assert client.post("/api/alerts/check").json() == {"fired": []}  # disabled
     client.patch("/api/alerts/rules/spend", json={"enabled": True, "threshold": 0})
@@ -179,7 +179,7 @@ def test_duration_parsing_and_payload_rendering():
     with pytest.raises(ValueError):
         parse_minutes("soon", 5)
     event = {"status": "firing", "rule_name": "r", "message": "m", "details": {"traces": [{"trace_id": "abc"}]}, "rule": {}}
-    assert render_payload(event, "slack")["text"] == "*[AgentMesh] FIRING: r*\nm\nTraces: `abc`"
+    assert render_payload(event, "slack")["text"] == "*[Faultline] FIRING: r*\nm\nTraces: `abc`"
     assert render_payload(event, "json")["links"] == []
 
 

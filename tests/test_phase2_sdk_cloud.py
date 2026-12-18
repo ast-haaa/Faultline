@@ -23,13 +23,13 @@ import uvicorn
 from fastapi.testclient import TestClient
 
 import faultline
-from agentmesh.api_keys import DEFAULT_API_KEY_SCOPES
-from agentmesh.dashboard import create_app
-from agentmesh.demo import seed_demo_data
-from agentmesh.otlp import protobuf_available
-from agentmesh.sdk import HttpExporter
-from agentmesh.stores import create_store
-from agentmesh.tenant import workspace_scope
+from faultline.api_keys import DEFAULT_API_KEY_SCOPES
+from faultline.dashboard import create_app
+from faultline.demo import seed_demo_data
+from faultline.otlp import protobuf_available
+from faultline.sdk import HttpExporter
+from faultline.stores import create_store
+from faultline.tenant import workspace_scope
 from tests.conftest import POSTGRES_URL, _reset_postgres
 
 requires_postgres = pytest.mark.skipif(
@@ -330,7 +330,7 @@ def test_integrations_status_distinguishes_demo_from_real_ingestion_and_idempote
                                     "endTimeUnixNano": 1_700_000_000_250_000_000,
                                     "status": {"code": 1},
                                     "attributes": [
-                                        {"key": "agentmesh.span.kind", "value": {"stringValue": "agent"}},
+                                        {"key": "faultline.span.kind", "value": {"stringValue": "agent"}},
                                         {"key": "gen_ai.request.model", "value": {"stringValue": "gpt-4o-mini"}},
                                         {"key": "gen_ai.usage.input_tokens", "value": {"intValue": 50}},
                                         {"key": "gen_ai.usage.output_tokens", "value": {"intValue": 20}},
@@ -642,7 +642,7 @@ def test_postgres_concurrent_ingestion_idempotency_and_rls_isolation(monkeypatch
                                         "startTimeUnixNano": 1_700_000_100_000_000_000,
                                         "endTimeUnixNano": 1_700_000_100_100_000_000,
                                         "status": {"code": 1},
-                                        "attributes": [{"key": "agentmesh.span.kind", "value": {"stringValue": "agent"}}],
+                                        "attributes": [{"key": "faultline.span.kind", "value": {"stringValue": "agent"}}],
                                     }
                                 ],
                             }

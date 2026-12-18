@@ -11,7 +11,7 @@ There are four ways in:
 |---|---|---|
 | **OpenTelemetry exporter** | Frameworks that already emit OTel spans (OpenAI Agents SDK, Pydantic AI, LangGraph/LangChain, CrewAI, Google ADK, Strands, Vercel AI SDK, ...) | Point `OTEL_EXPORTER_OTLP_ENDPOINT` at Faultline |
 | **Faultline Python SDK** | Your own agent loop, scripts, notebooks | `@faultline.observe`, `faultline.trace(...)` — see [sdk.md](sdk.md) |
-| **Faultline TypeScript SDK** | Node.js agents and services | `npm install agentmesh-sdk`, `observe()`, `trace()` — see [typescript-sdk.md](typescript-sdk.md) |
+| **Faultline TypeScript SDK** | Node.js agents and services | Local package `faultline-sdk` (`sdks/typescript`), `observe()`, `trace()` — see [typescript-sdk.md](typescript-sdk.md) |
 | **Auto-instrumentation** | Direct use of the `openai` / `anthropic` clients | Python: `faultline.instrument_openai()` / `instrument_anthropic()`; TypeScript: `instrumentOpenAI(client)` / `instrumentAnthropic(client)` |
 
 All of them produce the same traces: span tree, waterfall, model calls with token and cost
@@ -22,7 +22,7 @@ accounting, tool calls, retrieval, sessions, scores, and automatic insights.
 ## 1. Start Faultline
 
 ```bash
-pip install -e ".[otlp]"      # [otlp] adds protobuf decoding (upstream PyPI: agentmesh-ai[otlp])
+pip install -e ".[otlp]"      # [otlp] adds protobuf decoding
 faultline dashboard --port 8787
 ```
 

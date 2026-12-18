@@ -6,7 +6,7 @@ import sys
 
 from fastapi.testclient import TestClient
 
-from agentmesh import (
+from faultline import (
     Agent,
     MockModelProvider,
     PermissionLevel,
@@ -18,9 +18,9 @@ from agentmesh import (
     Workflow,
     tool,
 )
-from agentmesh.dashboard import create_app
-from agentmesh.stores import create_store
-from agentmesh.demo import seed_demo_data
+from faultline.dashboard import create_app
+from faultline.stores import create_store
+from faultline.demo import seed_demo_data
 
 
 async def _run_observed_workflow(store: SQLiteStore):
@@ -81,7 +81,7 @@ def test_production_dashboard_endpoints(db_url):
 
 
 def test_api_key_auth_mode_protects_sensitive_endpoints(tmp_path, monkeypatch):
-    db_path = tmp_path / "agentmesh.db"
+    db_path = tmp_path / "faultline.db"
     store = SQLiteStore(db_path)
     result = asyncio.run(_run_observed_workflow(store))
     monkeypatch.setenv("AGENTMESH_AUTH_MODE", "api_key")
@@ -117,9 +117,9 @@ def test_otel_export_maps_span_hierarchy_and_failed_status(db_url):
 
 
 def test_observability_demo_endpoints_are_connected(tmp_path):
-    from agentmesh.demo import seed_demo_data
+    from faultline.demo import seed_demo_data
 
-    db_path = tmp_path / "agentmesh.db"
+    db_path = tmp_path / "faultline.db"
     seed = seed_demo_data(db_path)
     client = TestClient(create_app(db_path))
     trace_id = seed["trace_ids"][0]
@@ -162,7 +162,7 @@ def test_observability_demo_endpoints_are_connected(tmp_path):
 
 
 def test_dashboard_list_endpoints_support_pagination_and_filters(tmp_path):
-    db_path = tmp_path / "agentmesh.db"
+    db_path = tmp_path / "faultline.db"
     seed_demo_data(db_path)
     client = TestClient(create_app(db_path))
 
@@ -184,7 +184,7 @@ def test_dashboard_list_endpoints_support_pagination_and_filters(tmp_path):
 
 
 def test_cli_export_import_doctor_version(tmp_path):
-    db_path = tmp_path / "agentmesh.db"
+    db_path = tmp_path / "faultline.db"
     store = SQLiteStore(db_path)
     result = asyncio.run(_run_observed_workflow(store))
     export_path = tmp_path / "trace.json"
@@ -192,14 +192,14 @@ def test_cli_export_import_doctor_version(tmp_path):
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
 
     export = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db_path), "export", result.trace_id, "--out", str(export_path)],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "export", result.trace_id, "--out", str(export_path)],
         check=True,
         capture_output=True,
         text=True,
         env=env,
     )
     imported = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db_path), "import", str(export_path)],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "import", str(export_path)],
         check=True,
         capture_output=True,
         text=True,
@@ -209,7 +209,7 @@ def test_cli_export_import_doctor_version(tmp_path):
         [
             sys.executable,
             "-m",
-            "agentmesh.cli",
+            "faultline.cli",
             "--db",
             str(db_path),
             "traces",
@@ -226,14 +226,14 @@ def test_cli_export_import_doctor_version(tmp_path):
         env=env,
     )
     doctor = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db_path), "doctor"],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "doctor"],
         check=True,
         capture_output=True,
         text=True,
         env=env,
     )
     version = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "version"],
+        [sys.executable, "-m", "faultline.cli", "version"],
         check=True,
         capture_output=True,
         text=True,
@@ -251,27 +251,27 @@ def test_cli_export_import_doctor_version(tmp_path):
 
 
 def test_cli_validate_json_and_replay_modes(tmp_path):
-    db_path = tmp_path / "agentmesh.db"
+    db_path = tmp_path / "faultline.db"
     store = SQLiteStore(db_path)
     result = asyncio.run(_run_observed_workflow(store))
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
 
     validation = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db_path), "validate", "traces", "--json"],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "validate", "traces", "--json"],
         check=True,
         capture_output=True,
         text=True,
         env=env,
     )
     replay = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db_path), "replay", result.trace_id, "--mode", "deterministic"],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "replay", result.trace_id, "--mode", "deterministic"],
         check=True,
         capture_output=True,
         text=True,
         env=env,
     )
     live_without_flag = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db_path), "replay", result.trace_id, "--mode", "live"],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db_path), "replay", result.trace_id, "--mode", "live"],
         capture_output=True,
         text=True,
         env=env,
@@ -287,7 +287,7 @@ def test_websocket_events_require_api_key(tmp_path, monkeypatch):
     import pytest
     from starlette.websockets import WebSocketDisconnect
 
-    db_path = tmp_path / "agentmesh.db"
+    db_path = tmp_path / "faultline.db"
     seed_demo_data(db_path)
     monkeypatch.setenv("AGENTMESH_AUTH_MODE", "api_key")
     monkeypatch.setenv("AGENTMESH_API_KEY", "test-api-key")

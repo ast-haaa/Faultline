@@ -7,10 +7,10 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from agentmesh.dashboard import create_app
-from agentmesh.otlp import decode_json, encode_json
-from agentmesh.storage import SQLiteStore
-from agentmesh.stores import create_store
+from faultline.dashboard import create_app
+from faultline.otlp import decode_json, encode_json
+from faultline.storage import SQLiteStore
+from faultline.stores import create_store
 
 TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 ROOT = "b7ad6b7169203331"
@@ -269,7 +269,7 @@ def test_openinference_and_vercel_ai_sdk_attributes(db_url):
 
 def test_capture_content_can_be_disabled(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTMESH_CAPTURE_CONTENT", "false")
-    store = SQLiteStore(tmp_path / "agentmesh.db")
+    store = SQLiteStore(tmp_path / "faultline.db")
     store.ingest_spans(decode_json(otlp([root_span(), llm_span()])))
 
     call = store.list_model_calls(TRACE_ID)[0]

@@ -163,7 +163,7 @@ faultline experiments run \
 ## TypeScript
 
 ```ts
-import { contains, exactMatch, init, llmJudge, runExperiment } from "agentmesh-sdk";
+import { contains, exactMatch, init, llmJudge, runExperiment } from "faultline-sdk";
 
 init({ endpoint: "http://127.0.0.1:8787" });
 

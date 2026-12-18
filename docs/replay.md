@@ -18,17 +18,19 @@ Replay uses this recorded data to reconstruct the run without making new API cal
 
 ## Three Replay Modes
 
-| Mode | Uses live API? | Use case |
+| Mode | Uses live API? | What it actually does |
 |---|---|---|
-| `deterministic` | No | Exact reproduction — same prompts, same outputs |
-| `simulated` | No | Shape testing — swap in mock outputs for "what if" analysis |
-| `live` | Yes | Verify the current model's behaviour on the same prompts |
+| `deterministic` | No | Recorded replay: reconstructs recorded prompts, model outputs, tool outputs, events, and checkpoints from storage (`side_effects_disabled=True`) |
+| `simulated` | No | Marks the replay record as simulated/mock inspection (`side_effects_disabled=True`) |
+| `live` | Guarded (CLI flag only) | CLI records `live` mode metadata when `--allow-side-effects` is passed (rejected in `FAULTLINE_MODE=cloud` via HTTP); **actual live code/provider re-execution requires `Workflow.run_from_checkpoint()`** |
+
+> **Important distinction:** `ReplayEngine(store).replay(trace_id)` and the dashboard's **Replay** view reconstruct recorded execution events and checkpoints from storage without executing user agent code or external model/tool calls. True re-execution from a saved checkpoint (including modified memory) runs locally via `await Workflow.run_from_checkpoint(checkpoint_id)` with your configured model provider.
 
 ---
 
-## Deterministic Replay
+## Recorded Deterministic Replay
 
-Replays the exact recorded prompts and model outputs. Ideal for debugging — you get the same run every time.
+Reconstructs the exact recorded prompts, model outputs, tool calls, events, and checkpoints from storage without calling external APIs:
 
 ```bash
 faultline replay <trace_id> --mode deterministic
@@ -37,19 +39,20 @@ faultline replay <trace_id> --mode deterministic
 ```python
 from faultline import ReplayEngine, SQLiteStore
 
-store  = SQLiteStore()
+store = SQLiteStore()
 engine = ReplayEngine(store)
 
-result = await engine.replay(trace_id, mode="deterministic")
-print(result["status"])     # "succeeded" or "failed"
-print(result["events"])     # all replayed events
+result = engine.replay(trace_id)
+if result["found"]:
+    print(result["trace"]["status"])  # "succeeded" or "failed"
+    print(len(result["events"]))      # recorded execution events
 ```
 
 ---
 
-## Simulated Replay
+## Simulated Replay Metadata
 
-Replays with mock outputs — useful for testing how your pipeline handles different model responses without calling an API.
+Marks a persisted replay inspection record with `mode="simulated"` (`side_effects_disabled=True`):
 
 ```bash
 faultline replay <trace_id> --mode simulated
@@ -57,15 +60,16 @@ faultline replay <trace_id> --mode simulated
 
 ---
 
-## Live Replay
+## Live Re-execution & Cloud Restrictions
 
-Sends the same recorded prompts to the live model. Use this to verify whether a prompt fix or a new model version changes the outcome. **This makes real API calls and may incur cost.**
+In `FAULTLINE_MODE=cloud`, `POST /api/replay/{trace_id}` with `mode="live"` is rejected (`403 live_replay_disabled_in_cloud`) to prevent untrusted server-side side effects.
+
+To re-run a local Faultline `Workflow` from a checkpoint with real or mock providers, use `Workflow.run_from_checkpoint(checkpoint_id)` in your Python environment:
 
 ```bash
+# CLI requires --allow-side-effects when recording mode="live"
 faultline replay <trace_id> --mode live --allow-side-effects
 ```
-
-The `--allow-side-effects` flag is required to prevent accidental live tool calls. Without it, tools are mocked even in live mode.
 
 ---
 
@@ -106,35 +110,29 @@ After patching, replay from that checkpoint to see how the rest of the workflow 
 
 ---
 
-## Replay Studio (Dashboard)
+## Replay (Dashboard)
 
-Open the **Replay Studio** page to:
+Open the **Replay** page to:
 
-1. Browse all checkpoints for any trace — shown in timeline order
-2. Click any checkpoint to inspect the full memory state at that moment
-3. Patch memory values inline
-4. Launch a replay run from that checkpoint
-5. Compare the original run and the replay run side by side
+1. Select a recorded trace and inspect its chronological recorded events and timeline
+2. Click **Verify recorded replay** (or **Replay from span**) to save and inspect a recorded replay snapshot (`side_effects_disabled=True`)
+3. Browse saved state checkpoints and click **Resume here** to inspect recorded replay from that step/span
+
+To patch memory values in a checkpoint and re-run a workflow locally from that fork, use CLI (`faultline checkpoints patch-memory`) and `Workflow.run_from_checkpoint()`.
 
 ---
 
 ## Programmatic Replay
 
 ```python
-import asyncio
 from faultline import ReplayEngine, SQLiteStore
 
-async def main():
-    store  = SQLiteStore()
-    engine = ReplayEngine(store)
+store = SQLiteStore()
+engine = ReplayEngine(store)
 
-    # Replay the trace
-    result = await engine.replay("trc_abc123", mode="deterministic")
-
-    for event in result["events"]:
-        print(event["type"], event.get("data", {}).get("output", ""))
-
-asyncio.run(main())
+result = engine.replay("trc_abc123")
+for event in result["events"]:
+    print(event["event_type"], event.get("payload", {}))
 ```
 
 ---

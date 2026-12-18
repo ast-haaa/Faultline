@@ -2,7 +2,7 @@ import { ArrowUpRight, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Section } from '../../appTypes'
 import { cn } from '../../lib/utils'
-import { FaultlineLogo } from '../landing/FaultlineLogo'
+import { FaultlineLogo } from '../ui/FaultlineLogo'
 import { FOOTER_ITEMS, NAV_GROUPS, type NavItem } from './nav'
 
 export function Sidebar({

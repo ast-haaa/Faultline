@@ -6,19 +6,18 @@ import sys
 
 from fastapi.testclient import TestClient
 
-import agentmesh
 import faultline
 from faultline.dashboard import create_app
-from faultline.settings import AgentMeshSettings, default_db_path
+from faultline.settings import FaultlineSettings, default_db_path
 
 
 def test_faultline_exports_and_submodules() -> None:
-    assert faultline.FaultlineClient is faultline.sdk.AgentMeshClient
-    assert faultline.FaultlineConfig is faultline.sdk.AgentMeshConfig
-    assert faultline.FaultlineError is faultline.errors.AgentMeshError
-    assert faultline.FaultlinePlugin is agentmesh.AgentMeshPlugin
-    assert faultline.FaultlineSettings is AgentMeshSettings
-    assert faultline.stores.create_store is agentmesh.stores.create_store
+    assert faultline.FaultlineClient is faultline.sdk.FaultlineClient
+    assert faultline.FaultlineConfig is faultline.sdk.FaultlineConfig
+    assert faultline.FaultlineError is faultline.errors.FaultlineError
+    assert faultline.FaultlinePlugin is faultline.plugins.FaultlinePlugin
+    assert faultline.FaultlineSettings is FaultlineSettings
+    assert callable(faultline.stores.create_store)
 
 
 def test_default_db_path_prefers_faultline_unless_legacy_exists(tmp_path, monkeypatch) -> None:
@@ -27,8 +26,8 @@ def test_default_db_path_prefers_faultline_unless_legacy_exists(tmp_path, monkey
 
     legacy = tmp_path / ".agentmesh"
     legacy.mkdir()
-    (legacy / "agentmesh.db").write_bytes(b"")
-    assert default_db_path() == ".agentmesh/agentmesh.db"
+    (legacy / "faultline.db").write_bytes(b"")
+    assert default_db_path() == ".agentmesh/faultline.db"
 
     modern = tmp_path / ".faultline"
     modern.mkdir()
@@ -44,7 +43,7 @@ def test_settings_read_faultline_and_fallback_to_agentmesh(monkeypatch) -> None:
     monkeypatch.setenv("AGENTMESH_AUTH_MODE", "api_key")
     monkeypatch.setenv("AGENTMESH_API_KEY", "legacy-secret")
 
-    legacy_cfg = AgentMeshSettings.from_env()
+    legacy_cfg = FaultlineSettings.from_env()
     assert legacy_cfg.db_url == ".agentmesh/legacy.db"
     assert legacy_cfg.port == 9001
     assert legacy_cfg.auth_mode == "api_key"
@@ -53,7 +52,7 @@ def test_settings_read_faultline_and_fallback_to_agentmesh(monkeypatch) -> None:
     monkeypatch.setenv("FAULTLINE_DB_URL", ".faultline/primary.db")
     monkeypatch.setenv("FAULTLINE_PORT", "9002")
     monkeypatch.setenv("FAULTLINE_API_KEY", "faultline-secret")
-    primary_cfg = AgentMeshSettings.from_env()
+    primary_cfg = FaultlineSettings.from_env()
     assert primary_cfg.db_url == ".faultline/primary.db"
     assert primary_cfg.port == 9002
     assert primary_cfg.api_key == "faultline-secret"

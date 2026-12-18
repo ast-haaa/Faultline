@@ -44,8 +44,8 @@ jobs:
           sdist = glob.glob("dist/*.tar.gz")[0]
 
           wheel_names = set(zipfile.ZipFile(wheel).namelist())
-          assert "agentmesh/dashboard_dist/index.html" in wheel_names, "Missing bundled dashboard index.html in wheel"
-          assert any(n.startswith("agentmesh/dashboard_dist/assets/") and n.endswith(".js") for n in wheel_names)
+          assert "faultline/dashboard_dist/index.html" in wheel_names, "Missing bundled dashboard index.html in wheel"
+          assert any(n.startswith("faultline/dashboard_dist/assets/") and n.endswith(".js") for n in wheel_names)
           assert "faultline/__init__.py" in wheel_names
 
           with tarfile.open(sdist, "r:gz") as tf:
@@ -61,7 +61,7 @@ jobs:
         run: |
           python -m venv /tmp/clean-faultline-venv
           /tmp/clean-faultline-venv/bin/pip install dist/*.whl
-          /tmp/clean-faultline-venv/bin/python -c "import faultline, agentmesh; from agentmesh.dashboard import dashboard_dist_dir; assert dashboard_dist_dir() is not None; print(faultline.__version__)"
+          /tmp/clean-faultline-venv/bin/python -c "import faultline; from faultline.dashboard import dashboard_dist_dir; assert dashboard_dist_dir() is not None; print(faultline.__version__)"
           /tmp/clean-faultline-venv/bin/faultline version
           /tmp/clean-faultline-venv/bin/faultline --help > /dev/null
       - name: Upload dist artifacts

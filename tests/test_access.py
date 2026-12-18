@@ -6,14 +6,14 @@ import sys
 import pytest
 from fastapi.testclient import TestClient
 
-import agentmesh
-from agentmesh import InMemoryExporter, PolicyViolation
-from agentmesh.access import call_hosts, host_of, hosts_in
-from agentmesh.dashboard import create_app
-from agentmesh.mcp_server import AgentMeshMCPServer
-from agentmesh.otlp import decode_json
-from agentmesh.policy import ActionContext, Policy, PolicyEngine, RunState
-from agentmesh.stores import create_store
+import faultline
+from faultline import InMemoryExporter, PolicyViolation
+from faultline.access import call_hosts, host_of, hosts_in
+from faultline.dashboard import create_app
+from faultline.mcp_server import FaultlineMCPServer
+from faultline.otlp import decode_json
+from faultline.policy import ActionContext, Policy, PolicyEngine, RunState
+from faultline.stores import create_store
 from tests.test_swarm import agent, attr, otel_span, payload
 
 TRACE_ID = "d" * 32
@@ -151,22 +151,22 @@ def test_sdk_blocks_a_call_to_an_unapproved_host(tmp_path, monkeypatch):
     db = str(tmp_path / "egress.db")
     store = create_store(db)
     store.create_policy({"text": ALLOWLIST})
-    agentmesh.init(db_path=db, service_name="analyst-app", flush_interval=0.05)
+    faultline.init(db_path=db, service_name="analyst-app", flush_interval=0.05)
     try:
         calls = []
 
-        @agentmesh.observe(kind="tool")
+        @faultline.observe(kind="tool")
         def fetch_page(url: str) -> str:
             calls.append(url)
             return "ok"
 
-        with agentmesh.trace("browsing"):
+        with faultline.trace("browsing"):
             assert fetch_page("https://duckduckgo.com/?q=weather") == "ok"
             with pytest.raises(PolicyViolation, match="not on the allowlist"):
                 fetch_page("https://evil.test/steal")
-        agentmesh.flush()
+        faultline.flush()
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
     assert calls == ["https://duckduckgo.com/?q=weather"]
     # The blocked call is still recorded as a destination the agent tried to reach.
     assert {row["target"] for row in store.list_access()} == {"duckduckgo.com", "evil.test"}
@@ -176,19 +176,19 @@ def test_sdk_blocks_a_call_to_an_unapproved_host(tmp_path, monkeypatch):
 
 def test_record_access_from_the_sdk(tmp_path):
     exporter = InMemoryExporter()
-    agentmesh.init(exporter=exporter)
+    faultline.init(exporter=exporter)
     try:
-        with agentmesh.trace("run"):
-            agentmesh.record_access("customers.invoices", kind="db", operation="read", detail="200 rows")
-            agentmesh.record_access("secrets.env", kind="nonsense", operation="nonsense")
-        agentmesh.record_access("outside", kind="file")  # no span: nothing to record on
-        agentmesh.flush()
+        with faultline.trace("run"):
+            faultline.record_access("customers.invoices", kind="db", operation="read", detail="200 rows")
+            faultline.record_access("secrets.env", kind="nonsense", operation="nonsense")
+        faultline.record_access("outside", kind="file")  # no span: nothing to record on
+        faultline.flush()
     finally:
-        agentmesh.shutdown()
+        faultline.shutdown()
     events = exporter.spans[0].events
-    assert [event["attributes"]["agentmesh.access.target"] for event in events] == ["customers.invoices", "secrets.env"]
-    assert events[0]["attributes"]["agentmesh.access.detail"] == "200 rows"
-    assert events[1]["attributes"]["agentmesh.access.kind"] == "other" and events[1]["attributes"]["agentmesh.access.operation"] == "read"
+    assert [event["attributes"]["faultline.access.target"] for event in events] == ["customers.invoices", "secrets.env"]
+    assert events[0]["attributes"]["faultline.access.detail"] == "200 rows"
+    assert events[1]["attributes"]["faultline.access.kind"] == "other" and events[1]["attributes"]["faultline.access.operation"] == "read"
 
 
 def test_access_api_cli_and_mcp(db_url):
@@ -206,14 +206,14 @@ def test_access_api_cli_and_mcp(db_url):
 
     detail = client.get(f"/api/traces/{TRACE_ID}").json()
     assert len(detail["access"]) == 5
-    server = AgentMeshMCPServer(store)
+    server = FaultlineMCPServer(store)
     response = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_access", "arguments": {"kind": "network"}}})
     assert {item["target"] for item in json.loads(response["result"]["content"][0]["text"])["destinations"]} == {"api.weather.gov", "blog.example.com", "pastebin.com"}
 
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
 
     def cli(*args):
-        return subprocess.run([sys.executable, "-m", "agentmesh.cli", "--db", str(db_url), *args], capture_output=True, text=True, env=env, check=False)
+        return subprocess.run([sys.executable, "-m", "faultline.cli", "--db", str(db_url), *args], capture_output=True, text=True, env=env, check=False)
 
     listed = cli("access", "summary", "--kind", "db")
     assert listed.returncode == 0, listed.stderr
@@ -234,7 +234,7 @@ def test_access_records_are_pruned_with_their_traces(tmp_path):
 
 def test_access_for_traces_merges_chunks(tmp_path, monkeypatch):
     """A swarm can have more traces than SQLite allows variables in one statement."""
-    from agentmesh import access
+    from faultline import access
 
     monkeypatch.setattr(access, "CHUNK", 2)
     store = create_store(str(tmp_path / "chunks.db"))

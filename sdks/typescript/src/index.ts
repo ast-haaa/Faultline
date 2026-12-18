@@ -1,4 +1,4 @@
-export { AgentMeshClient, AgentMeshHttpError, FaultlineClient, FaultlineHttpError, flush, getClient, HttpExporter, InMemoryExporter, init, shutdown } from "./client.js";
+export { FaultlineClient, FaultlineHttpError, flush, getClient, HttpExporter, InMemoryExporter, init, shutdown } from "./client.js";
 export type { ClientConfig, InitOptions } from "./client.js";
 export {
   contains,

@@ -194,7 +194,7 @@ export function ReplayPage({
             Side effects prevented
           </Badge>
         }
-        description="Step-by-step inspection of recorded execution trajectories and deterministic sandbox re-execution."
+        description="Step-by-step inspection of recorded execution trajectories and checkpoint snapshots without live code re-execution."
       />
 
       {/* Top Control Bar: Source Trace Selector & Actions */}
@@ -247,7 +247,7 @@ export function ReplayPage({
               disabled={!traceId || isExecuting}
               onClick={() => handleTriggerReplay()}
             >
-              {isExecuting ? 'Re-executing...' : 'Re-run in sandbox'}
+              {isExecuting ? 'Verifying...' : 'Verify recorded replay'}
             </Button>
 
             {source && (
@@ -273,13 +273,13 @@ export function ReplayPage({
               <div>
                 <div className="flex items-center gap-2.5">
                   <span className="text-[14px] font-semibold text-fg">
-                    Backend Deterministic Replay Verified
+                    Recorded Trajectory Replay Ready
                   </span>
                   <Badge tone="success">{replay.mode}</Badge>
                   <CopyableId value={replay.replay_id} />
                 </div>
                 <p className="mt-0.5 text-[13px] text-fg-muted">
-                  Re-executed against recorded model and tool state with zero external API calls or side effects.
+                  Reconstructed from recorded model responses, tool outputs, and checkpoints with zero external API calls or live side effects.
                 </p>
               </div>
             </div>
@@ -294,7 +294,7 @@ export function ReplayPage({
         <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-5 py-3 text-[13px] text-fg-muted">
           <span className="flex items-center gap-2">
             <ShieldCheck className="size-4 shrink-0 text-fg-subtle" />
-            Viewing recorded execution events locally. Click <strong className="font-medium text-fg">Re-run in sandbox</strong> above to invoke backend deterministic replay.
+            Viewing recorded trace timeline. Click <strong className="font-medium text-fg">Verify recorded replay</strong> above to record a replay inspection snapshot from storage.
           </span>
         </div>
       )}
@@ -512,7 +512,7 @@ export function ReplayPage({
             <Card
               flush
               title="State Checkpoints"
-              description="Saved snapshots allowing deterministic resume without re-running prior steps"
+              description="Saved execution snapshots stored during the run for state inspection and external resume workflows"
               actions={(
                 <Button variant="ghost" size="sm" onClick={() => setShowAllCheckpoints(!showAllCheckpoints)}>
                   {showAllCheckpoints ? 'Show this trace only' : 'Show all traces'}

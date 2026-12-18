@@ -111,9 +111,9 @@ faultline.shutdown()`,
 export FAULTLINE_SERVICE_NAME="my-ai-agent"
 export FAULTLINE_ENVIRONMENT="development"`,
       language: 'typescript',
-      docsNote: 'Bundled in sdks/typescript in this repository (not yet published to npm). Captures model tokens, costs, and span hierarchies automatically.',
+      docsNote: 'Bundled in sdks/typescript in this repository (not yet published to npm; target package name faultline-sdk). Captures model tokens, costs, and span hierarchies automatically.',
       codeSnippet: `import OpenAI from "openai"
-import { init, instrumentOpenAI, observe, trace } from "agentmesh-sdk"
+import { init, instrumentOpenAI, observe, trace } from "faultline-sdk"
 
 init({
   endpoint: "${base}",

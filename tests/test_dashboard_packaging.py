@@ -2,8 +2,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-import agentmesh.dashboard as dashboard
-from agentmesh.dashboard import create_app, dashboard_dist_dir
+import faultline.dashboard as dashboard
+from faultline.dashboard import create_app, dashboard_dist_dir
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,7 +34,7 @@ def test_missing_override_falls_back_to_checkout_then_bundle(tmp_path, monkeypat
 
 def test_app_serves_react_build_and_assets(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTMESH_DASHBOARD_DIR", str(_fake_dist(tmp_path / "dist", "served")))
-    client = TestClient(create_app(tmp_path / "agentmesh.db"))
+    client = TestClient(create_app(tmp_path / "faultline.db"))
 
     assert "served" in client.get("/").text
     assert client.get("/assets/app.js").text == "console.log('dashboard')"
@@ -42,8 +42,8 @@ def test_app_serves_react_build_and_assets(tmp_path, monkeypatch):
 
 def test_app_falls_back_to_minimal_page_without_a_build(tmp_path, monkeypatch):
     monkeypatch.setattr(dashboard, "dashboard_dist_dir", lambda: None)
-    client = TestClient(create_app(tmp_path / "agentmesh.db"))
+    client = TestClient(create_app(tmp_path / "faultline.db"))
 
     page = client.get("/")
-    assert page.status_code == 200 and "AgentMesh Dashboard" in page.text and 'id="root"' not in page.text
+    assert page.status_code == 200 and "Faultline Dashboard" in page.text and 'id="root"' not in page.text
     assert client.get("/assets/app.js").status_code == 404

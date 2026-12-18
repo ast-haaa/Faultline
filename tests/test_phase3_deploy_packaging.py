@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from agentmesh.dashboard import create_app
-from agentmesh.migrations import migration_status, postgres_rls_statements, rls_role_bootstrap_sql
-from agentmesh.postgres import normalize_postgres_dsn
-from agentmesh.settings import AgentMeshSettings, resolve_port
-from agentmesh.types import sanitize_db_target
+from faultline.dashboard import create_app
+from faultline.migrations import migration_status, postgres_rls_statements, rls_role_bootstrap_sql
+from faultline.postgres import normalize_postgres_dsn
+from faultline.settings import FaultlineSettings, resolve_port
+from faultline.types import sanitize_db_target
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -63,7 +63,7 @@ def test_render_port_and_external_url_settings(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://faultline-demo.onrender.com/")
 
     assert resolve_port() == 10000
-    cfg = AgentMeshSettings.from_env()
+    cfg = FaultlineSettings.from_env()
     assert cfg.port == 10000
     assert cfg.public_url == "https://faultline-demo.onrender.com"
     assert cfg.resolved_callback_url() == "https://faultline-demo.onrender.com/auth/github/callback"
@@ -71,7 +71,7 @@ def test_render_port_and_external_url_settings(monkeypatch: pytest.MonkeyPatch) 
     # Explicit FAULTLINE_PORT and FAULTLINE_PUBLIC_URL win over Render defaults
     monkeypatch.setenv("FAULTLINE_PORT", "9443")
     monkeypatch.setenv("FAULTLINE_PUBLIC_URL", "https://app.faultline.example.com/")
-    cfg2 = AgentMeshSettings.from_env()
+    cfg2 = FaultlineSettings.from_env()
     assert cfg2.port == 9443
     assert cfg2.public_url == "https://app.faultline.example.com"
 

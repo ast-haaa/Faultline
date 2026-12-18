@@ -157,7 +157,7 @@ FAULTLINE_PRICING_JSON=./pricing.json
 Switch from SQLite to PostgreSQL (14 or newer) by changing `FAULTLINE_DB_URL`:
 
 ```dotenv
-FAULTLINE_DB_URL=postgresql://agentmesh:secret@localhost:5432/agentmesh
+FAULTLINE_DB_URL=postgresql://faultline:secret@localhost:5432/faultline
 ```
 
 Install the driver:

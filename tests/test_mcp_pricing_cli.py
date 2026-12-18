@@ -6,11 +6,11 @@ import sys
 
 import pytest
 
-from agentmesh import pricing
-from agentmesh.mcp_server import AgentMeshMCPServer
-from agentmesh.otlp import decode_json
-from agentmesh.storage import SQLiteStore
-from agentmesh.stores import create_store
+from faultline import pricing
+from faultline.mcp_server import FaultlineMCPServer
+from faultline.otlp import decode_json
+from faultline.storage import SQLiteStore
+from faultline.stores import create_store
 from tests.test_ingest_otlp import TRACE_ID, llm_span, otlp, root_span, tool_span
 
 
@@ -32,14 +32,14 @@ def seeded_store(db_url):
 
 
 def test_mcp_handshake_and_tool_listing(seeded_store):
-    server = AgentMeshMCPServer(seeded_store)
+    server = FaultlineMCPServer(seeded_store)
     init = _rpc(
         server,
         "initialize",
         {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}},
     )
     assert init["result"]["protocolVersion"] == "2025-06-18"
-    assert init["result"]["serverInfo"]["name"] == "agentmesh"
+    assert init["result"]["serverInfo"]["name"] == "faultline"
     assert _rpc(server, "initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"] == "2025-11-25"
     assert server.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
     assert _rpc(server, "ping")["result"] == {}
@@ -65,7 +65,7 @@ def test_mcp_handshake_and_tool_listing(seeded_store):
 
 
 def test_mcp_tools_answer_debugging_questions(seeded_store):
-    server = AgentMeshMCPServer(seeded_store)
+    server = FaultlineMCPServer(seeded_store)
 
     _, traces = _tool(server, "list_traces", {"limit": 5})
     assert traces["traces"][0]["trace_id"] == TRACE_ID
@@ -122,7 +122,7 @@ def test_mcp_tools_answer_debugging_questions(seeded_store):
 
 
 def test_mcp_stdio_transport(seeded_store):
-    server = AgentMeshMCPServer(seeded_store)
+    server = FaultlineMCPServer(seeded_store)
     requests = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -206,7 +206,7 @@ def test_pricing_overrides_and_litellm_sync_format(tmp_path, monkeypatch):
 def _cli(*args, db):
     env = {**os.environ, "PYTHONPATH": os.path.abspath("src")}
     return subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db), *args],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db), *args],
         capture_output=True,
         text=True,
         env=env,
@@ -258,7 +258,7 @@ def test_cli_mcp_server_speaks_json_rpc_over_stdio(tmp_path):
         },
     ]
     completed = subprocess.run(
-        [sys.executable, "-m", "agentmesh.cli", "--db", str(db), "mcp"],
+        [sys.executable, "-m", "faultline.cli", "--db", str(db), "mcp"],
         input="\n".join(json.dumps(message) for message in messages) + "\n",
         capture_output=True,
         text=True,

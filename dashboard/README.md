@@ -1,6 +1,6 @@
 # Faultline Dashboard
 
-The production dashboard app is served by `faultline.dashboard:create_app` (implemented in `agentmesh.dashboard:create_app`).
+The production dashboard app is served by `faultline.dashboard:create_app`.
 
 This directory contains a React + Tailwind frontend for:
 
@@ -52,4 +52,4 @@ faultline dashboard
 FAULTLINE_DASHBOARD_URL=http://127.0.0.1:8790 npm run screenshots
 ```
 
-Screenshots are written to `dashboard/screenshots/` in the dark theme (set `FAULTLINE_SCREENSHOT_THEME=light` or `AGENTMESH_SCREENSHOT_THEME=light` for light): Overview, Trace detail, Sessions, Trace insights, Workflow graph, Costs, Replay, Connect, Datasets & experiments, Experiment compare, and Alerts. The script needs Chrome or Edge (set `CHROME_PATH` if it is not found) and the seeded demo data, which includes the multi-turn support session used for the Sessions and Insights shots and the experiments and alert rules for the evaluation and alert shots.
+Screenshots are written to `dashboard/screenshots/` in the dark theme (set `FAULTLINE_SCREENSHOT_THEME=light` for light): Overview, Trace detail, Sessions, Trace insights, Workflow graph, Costs, Replay, Connect, Datasets & experiments, Experiment compare, and Alerts. The script needs Chrome or Edge (set `CHROME_PATH` if it is not found) and the seeded demo data, which includes the multi-turn support session used for the Sessions and Insights shots and the experiments and alert rules for the evaluation and alert shots.

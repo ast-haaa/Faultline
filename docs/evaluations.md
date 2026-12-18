@@ -79,7 +79,7 @@ The summary's task-success average only includes values between 0 and 1, and the
 
 ## Runtime evaluators
 
-The Faultline runtime also ships `ContainsEvaluator` and `RunComparator` (`faultline.evaluation`) for simple checks inside workflows, and `POST /api/evaluations/run` records an evaluation with an explicit payload. For new code, prefer the evaluators in `agentmesh.evaluators` / `faultline` (`ExactMatch`, `Contains`, `RegexMatch`, `JSONValid`, `Similarity`, `LLMJudge`, `@evaluator`), which work with experiments and online evaluation.
+The Faultline runtime also ships `ContainsEvaluator` and `RunComparator` (`faultline.evaluation`) for simple checks inside workflows, and `POST /api/evaluations/run` records an evaluation with an explicit payload. For new code, prefer the evaluators exported from `faultline` (`faultline.evaluators`: `ExactMatch`, `Contains`, `RegexMatch`, `JSONValid`, `Similarity`, `LLMJudge`, `@evaluator`), which work with experiments and online evaluation.
 
 ---
 

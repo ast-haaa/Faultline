@@ -1,6 +1,6 @@
 import pytest
 
-from agentmesh.policy import ActionContext, Policy, PolicyEngine, PolicyError, RunState, simulate, span_action
+from faultline.policy import ActionContext, Policy, PolicyEngine, PolicyError, RunState, simulate, span_action
 
 POLICY = """
 name: prod-guard

@@ -43,7 +43,6 @@ Repository = "https://github.com/ast-haaa/Faultline"
 Documentation = "https://github.com/ast-haaa/Faultline/tree/main/docs"
 "Bug Tracker" = "https://github.com/ast-haaa/Faultline/issues"
 Changelog = "https://github.com/ast-haaa/Faultline/blob/main/CHANGELOG.md"
-Upstream = "https://github.com/raghuece455/AgentMesh"
 
 [project.optional-dependencies]
 dev = [
@@ -120,7 +119,6 @@ dev = [
 
 [project.scripts]
 faultline = "faultline.cli:main"
-agentmesh = "agentmesh.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

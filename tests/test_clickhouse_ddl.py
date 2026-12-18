@@ -6,9 +6,9 @@ the half where the irreversible choices live — engine, dedup key, row order.
 
 import pytest
 
-from agentmesh.backends import TABLE_WRITES
-from agentmesh.clickhouse import VERSION_COLUMN, ClickHouseUnsupported, translate_create_table
-from agentmesh.stores import create_store
+from faultline.backends import TABLE_WRITES
+from faultline.clickhouse import VERSION_COLUMN, ClickHouseUnsupported, translate_create_table
+from faultline.stores import create_store
 
 SPANS = """
 create table if not exists spans (

@@ -81,7 +81,7 @@ test("evaluators match the Python SDK", async () => {
   const prompt = judge.buildPrompt({ input: { q: "$& {output}" }, output: "Paris", expected: null });
   assert.ok(prompt.includes('"$& {output}"') && prompt.includes("(none)") && prompt.includes('{"score"'));
 
-  // Inline item ids are computed exactly like agentmesh.datasets.inline_item_id in Python.
+  // Inline item ids are computed exactly like faultline.datasets.inline_item_id in Python.
   assert.equal(inlineItemId({ country: "France", nested: { b: [1, 2.5, null, true], a: "café" } }), "item_05686513f436d005");
   assert.equal(inlineItemId("hello"), "item_a1f2fbfe2c4ad817");
   // Python escapes DEL and every non-ASCII code unit (U+2028, astral characters as surrogate pairs).
