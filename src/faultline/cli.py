@@ -6,14 +6,17 @@ import os
 import platform
 import re
 import runpy
+import shutil
+import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from faultline.alerts import ALERT_KINDS
 from faultline.costs import CostTracker
-from faultline.dashboard import create_app
+from faultline.dashboard import create_app, dashboard_source_dir, ensure_dashboard_build
 from faultline.debug import FailedRunDiagnosis, ReplayEngine, TimeTravelDebugger
 from faultline.settings import FaultlineSettings, default_db_path, env_get, resolve_port
 from faultline.stores import create_store
@@ -29,6 +32,15 @@ def _load_dotenv() -> None:
         load_dotenv()
     except ImportError:
         pass
+
+
+@contextmanager
+def _open_store(db_path: str):
+    store = create_store(db_path)
+    try:
+        yield store
+    finally:
+        store.close()
 
 
 def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
@@ -55,6 +67,11 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     dashboard_parser = subcommands.add_parser("dashboard", help="Run the local Faultline dashboard")
     dashboard_parser.add_argument("--host", default=env_get("FAULTLINE_HOST", "AGENTMESH_HOST", "127.0.0.1"))
     dashboard_parser.add_argument("--port", type=int, default=resolve_port(8787))
+    dashboard_parser.add_argument(
+        "--no-watch",
+        action="store_true",
+        help="Disable automatic frontend rebuilds when dashboard/ files change in local development",
+    )
 
     traces_parser = subcommands.add_parser("traces", help="Inspect traces")
     traces_subcommands = traces_parser.add_subparsers(dest="traces_command", required=True)
@@ -379,7 +396,7 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     elif args.command == "run":
         runpy.run_path(str(Path(args.file).resolve()), run_name="__main__")
     elif args.command == "dashboard":
-        _run_dashboard(args.db, args.host, args.port)
+        _run_dashboard(args.db, args.host, args.port, watch=not args.no_watch)
     elif args.command == "traces":
         _run_traces(args.db, args)
     elif args.command == "replay":
@@ -390,8 +407,8 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
             )
         )
     elif args.command == "export":
-        store = create_store(args.db)
-        payload = _export_trace_payload(store, args.trace_id, args.format)
+        with _open_store(args.db) as store:
+            payload = _export_trace_payload(store, args.trace_id, args.format)
         rendered = json.dumps(payload, indent=2)
         if args.out:
             Path(args.out).write_text(rendered, encoding="utf-8")
@@ -399,31 +416,31 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
         else:
             print(rendered)
     elif args.command == "import":
-        store = create_store(args.db)
-        payload = json.loads(Path(args.file).read_text(encoding="utf-8"))
-        if not isinstance(payload, dict):
-            raise SystemExit("Trace import file must contain a JSON object")
-        trace_id = ReplayEngine(store).import_json(payload)
-        print(json.dumps({"trace_id": trace_id, "imported": True}, indent=2))
+        with _open_store(args.db) as store:
+            payload = json.loads(Path(args.file).read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                raise SystemExit("Trace import file must contain a JSON object")
+            trace_id = ReplayEngine(store).import_json(payload)
+            print(json.dumps({"trace_id": trace_id, "imported": True}, indent=2))
     elif args.command == "diagnose":
-        store = create_store(args.db)
-        print(json.dumps(FailedRunDiagnosis(store).diagnose(args.trace_id), indent=2))
+        with _open_store(args.db) as store:
+            print(json.dumps(FailedRunDiagnosis(store).diagnose(args.trace_id), indent=2))
     elif args.command == "costs":
-        store = create_store(args.db)
-        if args.costs_command == "summary":
-            if args.dimension == "failed-run":
-                payload = store.cost_by_failed_run()
-            elif args.dimension:
-                payload = store.cost_by_dimension(args.dimension)
-            elif hasattr(store, "cost_summary"):
-                payload = store.cost_summary()
+        with _open_store(args.db) as store:
+            if args.costs_command == "summary":
+                if args.dimension == "failed-run":
+                    payload = store.cost_by_failed_run()
+                elif args.dimension:
+                    payload = store.cost_by_dimension(args.dimension)
+                elif hasattr(store, "cost_summary"):
+                    payload = store.cost_summary()
+                else:
+                    payload = CostTracker(store).summarize().to_json()
+            elif args.costs_command == "trace":
+                payload = CostTracker(store).summarize(args.trace_id).to_json()
             else:
                 payload = CostTracker(store).summarize().to_json()
-        elif args.costs_command == "trace":
-            payload = CostTracker(store).summarize(args.trace_id).to_json()
-        else:
-            payload = CostTracker(store).summarize().to_json()
-        print(json.dumps(payload, indent=2))
+            print(json.dumps(payload, indent=2))
     elif args.command == "demo":
         from faultline.demo import seed_demo_data
 
@@ -438,67 +455,65 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     elif args.command == "validate":
         from faultline.validation import validate_traces
 
-        store = create_store(args.db)
-        print(json.dumps(validate_traces(store, args.limit), indent=2))
+        with _open_store(args.db) as store:
+            print(json.dumps(validate_traces(store, args.limit), indent=2))
     elif args.command == "version":
         print(_version())
     elif args.command == "checkpoints":
         _run_checkpoints(args.db, args)
     elif args.command == "sessions":
-        store = create_store(args.db)
-        if not hasattr(store, "list_sessions"):
-            raise SystemExit("Sessions require a Faultline SQLite or PostgreSQL store")
-        if args.sessions_command == "list":
-            print(json.dumps(store.list_sessions(limit=args.limit, user_id=args.user_id), indent=2))
-        else:
-            session = store.get_session(args.session_id)
-            if session is None:
-                raise SystemExit(f"Session not found: {args.session_id}")
-            print(json.dumps(session, indent=2))
+        with _open_store(args.db) as store:
+            if not hasattr(store, "list_sessions"):
+                raise SystemExit("Sessions require a Faultline SQLite or PostgreSQL store")
+            if args.sessions_command == "list":
+                print(json.dumps(store.list_sessions(limit=args.limit, user_id=args.user_id), indent=2))
+            else:
+                session = store.get_session(args.session_id)
+                if session is None:
+                    raise SystemExit(f"Session not found: {args.session_id}")
+                print(json.dumps(session, indent=2))
     elif args.command == "access":
-        store = create_store(args.db)
-        since = None
-        if args.hours:
-            from datetime import UTC, datetime, timedelta
-
-            since = (datetime.now(UTC) - timedelta(hours=args.hours)).isoformat()
-        if args.access_command == "summary":
-            _print(store.access_summary(since=since, limit=args.limit, kind=args.kind))
-        else:
-            _print(
-                store.list_access(
-                    limit=args.limit,
-                    kind=args.kind,
-                    target=args.target,
-                    trace_id=args.trace,
-                    agent=args.agent,
-                    since=since,
-                    exact=args.exact,
+        with _open_store(args.db) as store:
+            since = None
+            if args.hours:
+                since = (datetime.now(UTC) - timedelta(hours=args.hours)).isoformat()
+            if args.access_command == "summary":
+                _print(store.access_summary(since=since, limit=args.limit, kind=args.kind))
+            else:
+                _print(
+                    store.list_access(
+                        limit=args.limit,
+                        kind=args.kind,
+                        target=args.target,
+                        trace_id=args.trace,
+                        agent=args.agent,
+                        since=since,
+                        exact=args.exact,
+                    )
                 )
-            )
     elif args.command == "swarms":
-        store = create_store(args.db)
-        if args.swarms_command == "list":
-            _print(store.list_swarms(limit=args.limit, query=args.query))
-        elif args.swarms_command == "check":
-            _print(store.check_swarm_limits(enforce=not args.no_enforce))
-        else:
-            detail = store.get_swarm(args.swarm_id)
-            if detail is None:
-                raise SystemExit(f"Swarm not found: {args.swarm_id}")
-            if not args.full:
-                detail = {
-                    key: detail[key] for key in ("swarm_id", "name", "service_name", "summary", "roles", "insights")
-                }
-            _print(detail)
+        with _open_store(args.db) as store:
+            if args.swarms_command == "list":
+                _print(store.list_swarms(limit=args.limit, query=args.query))
+            elif args.swarms_command == "check":
+                _print(store.check_swarm_limits(enforce=not args.no_enforce))
+            else:
+                detail = store.get_swarm(args.swarm_id)
+                if detail is None:
+                    raise SystemExit(f"Swarm not found: {args.swarm_id}")
+                if not args.full:
+                    detail = {
+                        key: detail[key] for key in ("swarm_id", "name", "service_name", "summary", "roles", "insights")
+                    }
+                _print(detail)
     elif args.command == "ingest":
         from faultline.otlp import decode_json
 
-        store = create_store(args.db)
-        if not hasattr(store, "ingest_spans"):
-            raise SystemExit("Span ingestion requires a Faultline SQLite or PostgreSQL store")
-        payload = json.loads(Path(args.file).read_text(encoding="utf-8-sig"))
-        print(json.dumps(store.ingest_spans(decode_json(payload), source="file"), indent=2))
+        with _open_store(args.db) as store:
+            if not hasattr(store, "ingest_spans"):
+                raise SystemExit("Span ingestion requires a Faultline SQLite or PostgreSQL store")
+            payload = json.loads(Path(args.file).read_text(encoding="utf-8-sig"))
+            print(json.dumps(store.ingest_spans(decode_json(payload), source="file"), indent=2))
     elif args.command == "mcp":
         from faultline.mcp_server import run_stdio_server
 
@@ -526,21 +541,21 @@ def _run_db(db_path: str, args: argparse.Namespace) -> None:
     if cmd == "rls-sql":
         print(rls_role_bootstrap_sql(args.role))
         return
-    store = create_store(db_path)
-    dialect = getattr(store, "_dialect", "sqlite")
-    with store._lock:
-        if cmd == "migrate":
-            applied = apply_migrations(store._conn, dialect=dialect)
-            store._conn.commit()
-            _print(
-                {
-                    "dialect": dialect,
-                    "newly_applied": applied,
-                    "migrations": migration_status(store._conn, dialect=dialect),
-                }
-            )
-        else:
-            _print({"dialect": dialect, "migrations": migration_status(store._conn, dialect=dialect)})
+    with _open_store(db_path) as store:
+        dialect = getattr(store, "_dialect", "sqlite")
+        with store._lock:
+            if cmd == "migrate":
+                applied = apply_migrations(store._conn, dialect=dialect)
+                store._conn.commit()
+                _print(
+                    {
+                        "dialect": dialect,
+                        "newly_applied": applied,
+                        "migrations": migration_status(store._conn, dialect=dialect),
+                    }
+                )
+            else:
+                _print({"dialect": dialect, "migrations": migration_status(store._conn, dialect=dialect)})
 
 
 def _read_policy_file(path: str) -> str:
@@ -561,72 +576,72 @@ def _run_policy(db_path: str, args: argparse.Namespace) -> None:
         if not result["valid"]:
             raise SystemExit(1)
         return
-    store = create_store(db_path)
-    try:
-        if command == "apply":
-            text = _read_policy_file(args.file)
-            name = Policy.from_spec(text).name
-            payload = {"text": text, "enabled": not args.disabled}
-            existing = store.get_policy(name)
-            _print(store.update_policy(name, payload) if existing else store.create_policy(payload))
-        elif command == "list":
-            _print(store.list_policies())
-        elif command in {"show", "enable", "disable", "remove"}:
-            if command == "show":
-                result = store.get_policy(args.name)
-            elif command == "remove":
-                result = {"deleted": True} if store.delete_policy(args.name) else None
-            else:
-                result = store.update_policy(args.name, {"enabled": command == "enable"})
-            if result is None:
-                raise SystemExit(f"Policy not found: {args.name}")
-            _print(result)
-        elif command == "simulate":
-            if Path(args.target).is_file():
-                policies = [Policy.from_spec(_read_policy_file(args.target))]
-            else:
-                saved = store.get_policy(args.target)
-                if saved is None:
-                    raise SystemExit(f"No policy file or saved policy named: {args.target}")
-                policies = [Policy.from_spec(saved["spec"], policy_id=saved["policy_id"])]
-            since = None
-            if args.hours:
-                from datetime import UTC, datetime, timedelta
-
-                since = (datetime.now(UTC) - timedelta(hours=args.hours)).isoformat()
-            _print(store.simulate_policy(policies, args.limit, since))
-        elif command == "decisions":
-            _print(store.list_policy_decisions(limit=args.limit, trace_id=args.trace, action=args.action))
-    except PolicyError as exc:
-        _print({"valid": False, "errors": exc.errors})
-        raise SystemExit(1) from exc
+    with _open_store(db_path) as store:
+        try:
+            if command == "apply":
+                text = _read_policy_file(args.file)
+                name = Policy.from_spec(text).name
+                payload = {"text": text, "enabled": not args.disabled}
+                existing = store.get_policy(name)
+                _print(store.update_policy(name, payload) if existing else store.create_policy(payload))
+            elif command == "list":
+                _print(store.list_policies())
+            elif command in {"show", "enable", "disable", "remove"}:
+                if command == "show":
+                    result = store.get_policy(args.name)
+                elif command == "remove":
+                    result = {"deleted": True} if store.delete_policy(args.name) else None
+                else:
+                    result = store.update_policy(args.name, {"enabled": command == "enable"})
+                if result is None:
+                    raise SystemExit(f"Policy not found: {args.name}")
+                _print(result)
+            elif command == "simulate":
+                if Path(args.target).is_file():
+                    policies = [Policy.from_spec(_read_policy_file(args.target))]
+                else:
+                    saved = store.get_policy(args.target)
+                    if saved is None:
+                        raise SystemExit(f"No policy file or saved policy named: {args.target}")
+                    policies = [Policy.from_spec(saved["spec"], policy_id=saved["policy_id"])]
+                since = None
+                if args.hours:
+                    since = (datetime.now(UTC) - timedelta(hours=args.hours)).isoformat()
+                _print(store.simulate_policy(policies, args.limit, since))
+            elif command == "decisions":
+                _print(store.list_policy_decisions(limit=args.limit, trace_id=args.trace, action=args.action))
+        except PolicyError as exc:
+            _print({"valid": False, "errors": exc.errors})
+            raise SystemExit(1) from exc
 
 
 def _run_halt(db_path: str, args: argparse.Namespace) -> None:
-    store = create_store(db_path)
     command = args.halt_command
-    if command == "create":
-        scope, value = next(
-            (name, getattr(args, name)) for name in ("all", "swarm", "trace", "agent", "service") if getattr(args, name)
-        )
-        halt = store.create_halt(
-            {
-                "scope": scope,
-                "value": None if scope == "all" else value,
-                "reason": args.reason,
-                "created_by": "cli",
-            }
-        )
-        store.audit(None, "cli", "guardrails.halt", scope, {"halt": halt})
-        _print(halt)
-    elif command == "list":
-        _print(store.list_halts(active_only=not args.all))
-    elif command == "release":
-        halt = store.release_halt(args.halt_id, "cli")
-        if halt is None:
-            raise SystemExit(f"Halt not found: {args.halt_id}")
-        store.audit(None, "cli", "guardrails.release", str(halt["scope"]), {"halt": halt})
-        _print(halt)
+    with _open_store(db_path) as store:
+        if command == "create":
+            scope, value = next(
+                (name, getattr(args, name))
+                for name in ("all", "swarm", "trace", "agent", "service")
+                if getattr(args, name)
+            )
+            halt = store.create_halt(
+                {
+                    "scope": scope,
+                    "value": None if scope == "all" else value,
+                    "reason": args.reason,
+                    "created_by": "cli",
+                }
+            )
+            store.audit(None, "cli", "guardrails.halt", scope, {"halt": halt})
+            _print(halt)
+        elif command == "list":
+            _print(store.list_halts(active_only=not args.all))
+        elif command == "release":
+            halt = store.release_halt(args.halt_id, "cli")
+            if halt is None:
+                raise SystemExit(f"Halt not found: {args.halt_id}")
+            store.audit(None, "cli", "guardrails.release", str(halt["scope"]), {"halt": halt})
+            _print(halt)
 
 
 def _json_arg(value: str | None) -> object:
@@ -649,84 +664,84 @@ def _error_text(exc: Exception) -> str:
 
 
 def _run_datasets(db_path: str, args: argparse.Namespace) -> None:
-    store = create_store(db_path)
     command = args.datasets_command
-    try:
-        if command == "list":
-            _print(store.list_datasets())
-        elif command == "create":
-            _print(store.create_dataset(args.name, args.description))
-        elif command == "show":
-            dataset = store.get_dataset(args.name, limit=args.limit)
-            if dataset is None:
-                raise SystemExit(f"Dataset not found: {args.name}")
-            _print(dataset)
-        elif command == "add":
-            metadata = _json_arg(args.metadata) if args.metadata else {}
-            if not isinstance(metadata, dict):
-                raise SystemExit("--metadata must be a JSON object")
-            item = {
-                "input": _json_arg(args.input),
-                "expected": _json_arg(args.expected),
-                "metadata": metadata,
-            }
-            _print(store.add_dataset_items(args.name, [item]))
-        elif command == "add-trace":
-            if args.no_expected:
-                _print(store.add_trace_to_dataset(args.name, args.trace_id, args.span_id, expected=None))
-            else:
-                _print(store.add_trace_to_dataset(args.name, args.trace_id, args.span_id))
-        elif command == "import":
-            text = Path(args.file).read_text(encoding="utf-8-sig").strip()
-            if text.startswith("["):
-                items = json.loads(text)
-            else:
-                items = [json.loads(line) for line in text.splitlines() if line.strip()]
-            store.create_dataset(args.name, exist_ok=True)
-            added = store.add_dataset_items(args.name, items)
-            _print({"dataset": args.name, "imported": len(added)})
-        elif command == "export":
-            dataset = store.get_dataset(args.name, limit=None)
-            if dataset is None:
-                raise SystemExit(f"Dataset not found: {args.name}")
-            lines = [
-                json.dumps(
-                    {key: item[key] for key in ("item_id", "input", "expected", "metadata")},
-                    ensure_ascii=False,
-                )
-                for item in dataset["items"]
-            ]
-            rendered = "".join(f"{line}\n" for line in lines)
-            if args.out:
-                Path(args.out).write_text(rendered, encoding="utf-8")
-                print(args.out)
-            else:
-                sys.stdout.write(rendered)
-        elif command == "delete":
-            if not store.delete_dataset(args.name):
-                raise SystemExit(f"Dataset not found: {args.name}")
-            _print({"deleted": args.name})
-    except (KeyError, ValueError) as exc:
-        raise SystemExit(_error_text(exc)) from exc
+    with _open_store(db_path) as store:
+        try:
+            if command == "list":
+                _print(store.list_datasets())
+            elif command == "create":
+                _print(store.create_dataset(args.name, args.description))
+            elif command == "show":
+                dataset = store.get_dataset(args.name, limit=args.limit)
+                if dataset is None:
+                    raise SystemExit(f"Dataset not found: {args.name}")
+                _print(dataset)
+            elif command == "add":
+                metadata = _json_arg(args.metadata) if args.metadata else {}
+                if not isinstance(metadata, dict):
+                    raise SystemExit("--metadata must be a JSON object")
+                item = {
+                    "input": _json_arg(args.input),
+                    "expected": _json_arg(args.expected),
+                    "metadata": metadata,
+                }
+                _print(store.add_dataset_items(args.name, [item]))
+            elif command == "add-trace":
+                if args.no_expected:
+                    _print(store.add_trace_to_dataset(args.name, args.trace_id, args.span_id, expected=None))
+                else:
+                    _print(store.add_trace_to_dataset(args.name, args.trace_id, args.span_id))
+            elif command == "import":
+                text = Path(args.file).read_text(encoding="utf-8-sig").strip()
+                if text.startswith("["):
+                    items = json.loads(text)
+                else:
+                    items = [json.loads(line) for line in text.splitlines() if line.strip()]
+                store.create_dataset(args.name, exist_ok=True)
+                added = store.add_dataset_items(args.name, items)
+                _print({"dataset": args.name, "imported": len(added)})
+            elif command == "export":
+                dataset = store.get_dataset(args.name, limit=None)
+                if dataset is None:
+                    raise SystemExit(f"Dataset not found: {args.name}")
+                lines = [
+                    json.dumps(
+                        {key: item[key] for key in ("item_id", "input", "expected", "metadata")},
+                        ensure_ascii=False,
+                    )
+                    for item in dataset["items"]
+                ]
+                rendered = "".join(f"{line}\n" for line in lines)
+                if args.out:
+                    Path(args.out).write_text(rendered, encoding="utf-8")
+                    print(args.out)
+                else:
+                    sys.stdout.write(rendered)
+            elif command == "delete":
+                if not store.delete_dataset(args.name):
+                    raise SystemExit(f"Dataset not found: {args.name}")
+                _print({"deleted": args.name})
+        except (KeyError, ValueError) as exc:
+            raise SystemExit(_error_text(exc)) from exc
 
 
 def _run_experiments(db_path: str, args: argparse.Namespace) -> None:
     command = args.experiments_command
     if command == "run":
         raise SystemExit(_run_experiment_command(db_path, args))
-    store = create_store(db_path)
-    if command == "list":
-        _print(store.list_experiments(dataset=args.dataset, limit=args.limit))
-    elif command == "show":
-        experiment = store.get_experiment(args.experiment_id)
-        if experiment is None:
-            raise SystemExit(f"Experiment not found: {args.experiment_id}")
-        _print(experiment)
-    elif command == "compare":
-        comparison = store.compare_experiments(args.base, args.candidate)
-        if comparison is None:
-            raise SystemExit("Experiment not found")
-        _print(comparison)
+    with _open_store(db_path) as store:
+        if command == "list":
+            _print(store.list_experiments(dataset=args.dataset, limit=args.limit))
+        elif command == "show":
+            experiment = store.get_experiment(args.experiment_id)
+            if experiment is None:
+                raise SystemExit(f"Experiment not found: {args.experiment_id}")
+            _print(experiment)
+        elif command == "compare":
+            comparison = store.compare_experiments(args.base, args.candidate)
+            if comparison is None:
+                raise SystemExit("Experiment not found")
+            _print(comparison)
 
 
 def _run_experiment_command(db_path: str, args: argparse.Namespace) -> int:
@@ -758,34 +773,38 @@ def _run_experiment_command(db_path: str, args: argparse.Namespace) -> int:
         faultline.init(db_path=db_path)
         store = create_store(db_path)
     try:
-        result = faultline.run_experiment(
-            args.dataset,
-            task,
-            evaluators,
-            name=args.name,
-            max_concurrency=args.concurrency,
-            store=store,
-        )
-    except KeyError as exc:
-        raise SystemExit(_error_text(exc)) from exc
+        try:
+            result = faultline.run_experiment(
+                args.dataset,
+                task,
+                evaluators,
+                name=args.name,
+                max_concurrency=args.concurrency,
+                store=store,
+            )
+        except KeyError as exc:
+            raise SystemExit(_error_text(exc)) from exc
+        finally:
+            faultline.shutdown()
+        exit_code = 0
+        failed_thresholds = []
+        for name, minimum in thresholds.items():
+            actual = result.score(name)
+            if actual is None or actual < minimum:
+                failed_thresholds.append({"evaluator": name, "minimum": minimum, "actual": actual})
+                exit_code = 1
+        comparison = None
+        if args.baseline:
+            if store is None:
+                raise SystemExit("--baseline needs a local --db (on a server, use GET /api/experiments/compare)")
+            comparison = store.compare_experiments(args.baseline, result.experiment_id)
+            if comparison is None:
+                raise SystemExit(f"Baseline experiment not found: {args.baseline}")
+            if args.fail_on_regression and comparison["counts"]["regressed"]:
+                exit_code = 1
     finally:
-        faultline.shutdown()
-    exit_code = 0
-    failed_thresholds = []
-    for name, minimum in thresholds.items():
-        actual = result.score(name)
-        if actual is None or actual < minimum:
-            failed_thresholds.append({"evaluator": name, "minimum": minimum, "actual": actual})
-            exit_code = 1
-    comparison = None
-    if args.baseline:
-        if store is None:
-            raise SystemExit("--baseline needs a local --db (on a server, use GET /api/experiments/compare)")
-        comparison = store.compare_experiments(args.baseline, result.experiment_id)
-        if comparison is None:
-            raise SystemExit(f"Baseline experiment not found: {args.baseline}")
-        if args.fail_on_regression and comparison["counts"]["regressed"]:
-            exit_code = 1
+        if store is not None:
+            store.close()
     if args.json:
         payload = {
             **result.to_json(),
@@ -839,63 +858,63 @@ def load_object(ref: str) -> object:
 
 
 def _run_alerts(db_path: str, args: argparse.Namespace) -> None:
-    store = create_store(db_path)
     command = args.alerts_command
-    try:
-        if command == "list":
-            _print(store.list_alert_rules())
-        elif command == "add":
-            filters = {
-                "workflow": args.workflow,
-                "environment": args.environment,
-                "service": args.service,
-                "source": args.source,
-                "min_runs": args.min_runs,
-                "swarm": args.swarm,
-                "access_kind": args.access_kind,
-            }
-            channel = {"url": args.webhook, "format": args.format, "secret": args.secret} if args.webhook else {}
-            payload = {
-                "name": args.name,
-                "kind": args.kind,
-                "threshold": args.threshold,
-                "window": args.window,
-                "cooldown": args.cooldown,
-                "filters": {key: value for key, value in filters.items() if value is not None},
-                "channel": {key: value for key, value in channel.items() if value is not None},
-                "enabled": not args.disabled,
-            }
-            _print(store.create_alert_rule(payload))
-        elif command == "update":
-            changes: dict[str, object] = {
-                "threshold": args.threshold,
-                "window": args.window,
-                "cooldown": args.cooldown,
-                "enabled": args.enabled,
-            }
-            if args.webhook:
-                changes["channel"] = {"url": args.webhook}
-            rule = store.update_alert_rule(
-                args.name, {key: value for key, value in changes.items() if value is not None}
-            )
-            if rule is None:
-                raise SystemExit(f"Alert rule not found: {args.name}")
-            _print(rule)
-        elif command == "remove":
-            if not store.delete_alert_rule(args.name):
-                raise SystemExit(f"Alert rule not found: {args.name}")
-            _print({"deleted": args.name})
-        elif command == "check":
-            _print({"fired": store.check_alerts(deliver=not args.no_deliver)})
-        elif command == "test":
-            result = store.test_alert_rule(args.name)
-            if result is None:
-                raise SystemExit(f"Alert rule not found: {args.name}")
-            _print(result)
-        elif command == "history":
-            _print(store.list_alert_events(limit=args.limit, rule=args.rule))
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
+    with _open_store(db_path) as store:
+        try:
+            if command == "list":
+                _print(store.list_alert_rules())
+            elif command == "add":
+                filters = {
+                    "workflow": args.workflow,
+                    "environment": args.environment,
+                    "service": args.service,
+                    "source": args.source,
+                    "min_runs": args.min_runs,
+                    "swarm": args.swarm,
+                    "access_kind": args.access_kind,
+                }
+                channel = {"url": args.webhook, "format": args.format, "secret": args.secret} if args.webhook else {}
+                payload = {
+                    "name": args.name,
+                    "kind": args.kind,
+                    "threshold": args.threshold,
+                    "window": args.window,
+                    "cooldown": args.cooldown,
+                    "filters": {key: value for key, value in filters.items() if value is not None},
+                    "channel": {key: value for key, value in channel.items() if value is not None},
+                    "enabled": not args.disabled,
+                }
+                _print(store.create_alert_rule(payload))
+            elif command == "update":
+                changes: dict[str, object] = {
+                    "threshold": args.threshold,
+                    "window": args.window,
+                    "cooldown": args.cooldown,
+                    "enabled": args.enabled,
+                }
+                if args.webhook:
+                    changes["channel"] = {"url": args.webhook}
+                rule = store.update_alert_rule(
+                    args.name, {key: value for key, value in changes.items() if value is not None}
+                )
+                if rule is None:
+                    raise SystemExit(f"Alert rule not found: {args.name}")
+                _print(rule)
+            elif command == "remove":
+                if not store.delete_alert_rule(args.name):
+                    raise SystemExit(f"Alert rule not found: {args.name}")
+                _print({"deleted": args.name})
+            elif command == "check":
+                _print({"fired": store.check_alerts(deliver=not args.no_deliver)})
+            elif command == "test":
+                result = store.test_alert_rule(args.name)
+                if result is None:
+                    raise SystemExit(f"Alert rule not found: {args.name}")
+                _print(result)
+            elif command == "history":
+                _print(store.list_alert_events(limit=args.limit, rule=args.rule))
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
 
 
 def _init_project() -> None:
@@ -908,7 +927,27 @@ def _init_project() -> None:
     print(f"Initialized Faultline project in .faultline/ (db_path={db_target})")
 
 
-def _run_dashboard(db_path: str, host: str, port: int) -> None:
+def _start_dashboard_watcher() -> subprocess.Popen[bytes] | None:
+    """Watch dashboard/ sources locally so saved edits automatically rebuild dashboard/dist."""
+    source_dir = dashboard_source_dir()
+    if source_dir is None:
+        return None
+    vite_js = source_dir / "node_modules" / "vite" / "bin" / "vite.js"
+    node_bin = shutil.which("node")
+    if vite_js.is_file() and node_bin is not None:
+        cmd = [node_bin, str(vite_js), "build", "--watch", "--clearScreen", "false"]
+    else:
+        npm_bin = shutil.which("npm")
+        if npm_bin is None or not (source_dir / "node_modules").is_dir():
+            return None
+        cmd = [npm_bin, "exec", "vite", "--", "build", "--watch", "--clearScreen", "false"]
+    try:
+        return subprocess.Popen(cmd, cwd=str(source_dir))
+    except OSError:
+        return None
+
+
+def _run_dashboard(db_path: str, host: str, port: int, *, watch: bool = True) -> None:
     import logging
 
     import uvicorn
@@ -920,6 +959,20 @@ def _run_dashboard(db_path: str, host: str, port: int) -> None:
         raise SystemExit(str(exc)) from exc
     level_name = (settings.log_level or "INFO").strip().upper()
     logging.basicConfig(level=getattr(logging, level_name, logging.INFO))
+
+    watcher: subprocess.Popen[bytes] | None = None
+    local_checkout = (
+        settings.mode != "cloud"
+        and not env_get("FAULTLINE_DASHBOARD_DIR", "AGENTMESH_DASHBOARD_DIR")
+        and not os.getenv("PYTEST_CURRENT_TEST")
+        and dashboard_source_dir() is not None
+    )
+    if local_checkout:
+        ensure_dashboard_build()
+        watch_flag = (env_get("FAULTLINE_DASHBOARD_WATCH", default="1") or "1").strip().lower()
+        if watch and watch_flag not in {"0", "false", "no", "off"}:
+            watcher = _start_dashboard_watcher()
+
     app = create_app(db_path)
     local_base = f"http://{host}:{port}"
     public_base = (settings.public_url or local_base).rstrip("/")
@@ -937,6 +990,8 @@ def _run_dashboard(db_path: str, host: str, port: int) -> None:
         print(f"Faultline dashboard:   {public_base} (listening on {local_base})")
     else:
         print(f"Faultline dashboard:   {local_base}")
+    if watcher is not None:
+        print("Frontend auto-build:   watching dashboard/ into dashboard/dist/")
     print(f"OTLP trace endpoint:   {public_base}/v1/traces  (OTEL_EXPORTER_OTLP_ENDPOINT={public_base})")
     uvicorn_kwargs: dict[str, object] = {
         "host": host,
@@ -949,51 +1004,59 @@ def _run_dashboard(db_path: str, host: str, port: int) -> None:
     if settings.trusted_proxies:
         uvicorn_kwargs["proxy_headers"] = True
         uvicorn_kwargs["forwarded_allow_ips"] = ",".join(settings.trusted_proxies)
-    uvicorn.run(app, **uvicorn_kwargs)
+    try:
+        uvicorn.run(app, **uvicorn_kwargs)
+    finally:
+        if watcher is not None and watcher.poll() is None:
+            watcher.terminate()
+            try:
+                watcher.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                watcher.kill()
 
 
 def _run_traces(db_path: str, args: argparse.Namespace) -> None:
-    store = create_store(db_path)
-    if args.traces_command == "list":
-        traces = (
-            store.list_observable_traces(args.limit)
-            if hasattr(store, "list_observable_traces")
-            else [trace.to_json() for trace in store.list_traces(args.limit)]
-        )
-        print(json.dumps(traces, indent=2))
-    elif args.traces_command == "show":
-        trace = (
-            store.get_observable_trace(args.trace_id)
-            if hasattr(store, "get_observable_trace")
-            else store.get_trace(args.trace_id)
-        )
-        events = store.list_events(args.trace_id)
-        spans = store.list_spans(args.trace_id) if hasattr(store, "list_spans") else []
-        print(json.dumps({"trace": trace, "spans": spans, "events": events}, indent=2))
-    elif args.traces_command == "export":
-        payload = _export_trace_payload(store, args.trace_id, args.format)
-        rendered = json.dumps(payload, indent=2)
-        if args.out:
-            Path(args.out).write_text(rendered, encoding="utf-8")
-            print(args.out)
-        else:
-            print(rendered)
-    elif args.traces_command == "validate":
-        from faultline.validation import validate_traces
+    with _open_store(db_path) as store:
+        if args.traces_command == "list":
+            traces = (
+                store.list_observable_traces(args.limit)
+                if hasattr(store, "list_observable_traces")
+                else [trace.to_json() for trace in store.list_traces(args.limit)]
+            )
+            print(json.dumps(traces, indent=2))
+        elif args.traces_command == "show":
+            trace = (
+                store.get_observable_trace(args.trace_id)
+                if hasattr(store, "get_observable_trace")
+                else store.get_trace(args.trace_id)
+            )
+            events = store.list_events(args.trace_id)
+            spans = store.list_spans(args.trace_id) if hasattr(store, "list_spans") else []
+            print(json.dumps({"trace": trace, "spans": spans, "events": events}, indent=2))
+        elif args.traces_command == "export":
+            payload = _export_trace_payload(store, args.trace_id, args.format)
+            rendered = json.dumps(payload, indent=2)
+            if args.out:
+                Path(args.out).write_text(rendered, encoding="utf-8")
+                print(args.out)
+            else:
+                print(rendered)
+        elif args.traces_command == "validate":
+            from faultline.validation import validate_traces
 
-        print(json.dumps(validate_traces(store, args.limit), indent=2))
-    elif args.traces_command == "insights":
-        from faultline.analysis import trace_insights
+            print(json.dumps(validate_traces(store, args.limit), indent=2))
+        elif args.traces_command == "insights":
+            from faultline.analysis import trace_insights
 
-        result = trace_insights(store, args.trace_id)
-        if not result.get("found"):
-            raise SystemExit(f"Trace not found: {args.trace_id}")
-        print(json.dumps(result, indent=2))
-    elif args.traces_command == "prune":
-        if not hasattr(store, "prune_traces"):
-            raise SystemExit("Pruning requires a Faultline SQLite or PostgreSQL store")
-        cutoff = (datetime.now(UTC) - parse_duration(args.older_than)).isoformat()
-        print(json.dumps(store.prune_traces(cutoff, dry_run=args.dry_run, vacuum=args.vacuum), indent=2))
+            result = trace_insights(store, args.trace_id)
+            if not result.get("found"):
+                raise SystemExit(f"Trace not found: {args.trace_id}")
+            print(json.dumps(result, indent=2))
+        elif args.traces_command == "prune":
+            if not hasattr(store, "prune_traces"):
+                raise SystemExit("Pruning requires a Faultline SQLite or PostgreSQL store")
+            cutoff = (datetime.now(UTC) - parse_duration(args.older_than)).isoformat()
+            print(json.dumps(store.prune_traces(cutoff, dry_run=args.dry_run, vacuum=args.vacuum), indent=2))
 
 
 def parse_duration(value: str) -> timedelta:
@@ -1045,16 +1108,16 @@ def _run_replay(
             "Live replay is non-deterministic and may call external providers/tools. "
             "Re-run with --allow-side-effects if you really want live replay."
         )
-    store = create_store(db_path)
-    result = TraceReplayer(store).replay(trace_id)
-    result["mode"] = mode
-    result["side_effects_disabled"] = mode != "live" or not allow_side_effects
-    result["semantics"] = _replay_semantics(mode)
-    if hasattr(store, "create_replay"):
-        stored_mode = f"{mode}-from-span" if from_span else mode
-        result = store.create_replay(trace_id, from_span, stored_mode, result)
-        result["mode"] = stored_mode
-    return result
+    with _open_store(db_path) as store:
+        result = TraceReplayer(store).replay(trace_id)
+        result["mode"] = mode
+        result["side_effects_disabled"] = mode != "live" or not allow_side_effects
+        result["semantics"] = _replay_semantics(mode)
+        if hasattr(store, "create_replay"):
+            stored_mode = f"{mode}-from-span" if from_span else mode
+            result = store.create_replay(trace_id, from_span, stored_mode, result)
+            result["mode"] = stored_mode
+        return result
 
 
 def _replay_semantics(mode: str) -> str:
@@ -1066,17 +1129,17 @@ def _replay_semantics(mode: str) -> str:
 
 
 def _run_checkpoints(db_path: str, args: argparse.Namespace) -> None:
-    store = create_store(db_path)
-    if args.checkpoints_command == "list":
-        print(json.dumps(store.list_checkpoints(args.trace_id), indent=2))
-    elif args.checkpoints_command == "show":
-        print(json.dumps(TimeTravelDebugger(store).inspect(args.checkpoint_id), indent=2))
-    elif args.checkpoints_command == "patch-memory":
-        updates = json.loads(args.set)
-        if not isinstance(updates, dict):
-            raise SystemExit("--set must be a JSON object")
-        fork_id = TimeTravelDebugger(store).patch_memory(args.checkpoint_id, updates)
-        print(json.dumps({"checkpoint_id": fork_id}, indent=2))
+    with _open_store(db_path) as store:
+        if args.checkpoints_command == "list":
+            print(json.dumps(store.list_checkpoints(args.trace_id), indent=2))
+        elif args.checkpoints_command == "show":
+            print(json.dumps(TimeTravelDebugger(store).inspect(args.checkpoint_id), indent=2))
+        elif args.checkpoints_command == "patch-memory":
+            updates = json.loads(args.set)
+            if not isinstance(updates, dict):
+                raise SystemExit("--set must be a JSON object")
+            fork_id = TimeTravelDebugger(store).patch_memory(args.checkpoint_id, updates)
+            print(json.dumps({"checkpoint_id": fork_id}, indent=2))
 
 
 def _export_trace_payload(store: object, trace_id: str, export_format: str) -> dict[str, object]:
@@ -1136,30 +1199,30 @@ def _doctor(db_path: str) -> dict[str, object]:
             checks["optional_dependencies"][module] = True
         except Exception:
             checks["optional_dependencies"][module] = False
-    store = create_store(db_path)
-    from faultline.validation import validate_traces
+    with _open_store(db_path) as store:
+        from faultline.validation import validate_traces
 
-    checks["database_ok"] = True
-    # Use list_traces(1) just to confirm the DB is readable; count from a summary
-    # query instead of fetching all trace objects.
-    try:
-        if hasattr(store, "list_observable_traces"):
-            sample = store.list_observable_traces(1)
-        else:
-            sample = store.list_traces(1)
-        checks["database_readable"] = True
-        # Get a lightweight count without loading all objects
-        if hasattr(store, "_conn"):
-            row = store._conn.execute("select count(*) as n from workflows").fetchone()
-            checks["trace_count"] = int(row["n"]) if row else 0
-        else:
-            checks["trace_count"] = len(sample)
-    except Exception as exc:
-        checks["database_readable"] = False
-        checks["database_error"] = str(exc)
-        checks["trace_count"] = 0
-    checks["trace_validation"] = validate_traces(store, 200)
-    return checks
+        checks["database_ok"] = True
+        # Use list_traces(1) just to confirm the DB is readable; count from a summary
+        # query instead of fetching all trace objects.
+        try:
+            if hasattr(store, "list_observable_traces"):
+                sample = store.list_observable_traces(1)
+            else:
+                sample = store.list_traces(1)
+            checks["database_readable"] = True
+            # Get a lightweight count without loading all objects
+            if hasattr(store, "_conn"):
+                row = store._conn.execute("select count(*) as n from workflows").fetchone()
+                checks["trace_count"] = int(row["n"]) if row else 0
+            else:
+                checks["trace_count"] = len(sample)
+        except Exception as exc:
+            checks["database_readable"] = False
+            checks["database_error"] = str(exc)
+            checks["trace_count"] = 0
+        checks["trace_validation"] = validate_traces(store, 200)
+        return checks
 
 
 def _version() -> str:

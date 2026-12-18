@@ -4,8 +4,7 @@ type: software
 title: "Faultline"
 abstract: "Open-source observability, failure intelligence, replay, guardrails, and cost intelligence platform for production AI agents and swarms. Upstream core based on AgentMesh."
 authors:
-  - name: "Faultline Contributors"
-  - name: "AgentMesh Contributors"
+  - name: "Astha Adhikari"
 repository-code: "https://github.com/ast-haaa/Faultline"
 url: "https://github.com/ast-haaa/Faultline"
 license: MIT

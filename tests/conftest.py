@@ -50,6 +50,23 @@ def _reset_postgres(url: str) -> None:
                 conn.execute(f'drop table if exists "{table}" cascade')
 
 
+@pytest.fixture(autouse=True)
+def _cleanup_postgres_pools():
+    """Ensure every PostgresConnection pool opened inside a test is closed on teardown."""
+    from faultline.postgres import _OPEN_CONNECTIONS
+
+    before = set(_OPEN_CONNECTIONS)
+    try:
+        yield
+    finally:
+        for conn in list(_OPEN_CONNECTIONS):
+            if conn not in before:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+
 @pytest.fixture(params=["sqlite", "postgres"])
 def db_url(request, tmp_path):
     """A fresh database: a SQLite file, and (when FAULTLINE_TEST_POSTGRES_URL is set) a clean PostgreSQL schema."""

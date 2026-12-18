@@ -2,8 +2,7 @@
   "name": "faultline-sdk",
   "version": "0.5.0",
   "description": "Trace, score, and evaluate AI agents in TypeScript/JavaScript. Sends OpenTelemetry (OTLP/JSON) traces to Faultline.",
-  "license": "MIT",
-  "author": "Faultline Contributors",
+  "author": "Astha Adhikari",
   "homepage": "https://github.com/ast-haaa/Faultline/tree/main/sdks/typescript#readme",
   "repository": {
     "type": "git",

@@ -60,7 +60,7 @@ npm run test:smoke  # requires a running dashboard
 - Redact secrets before logging or persistence (`faultline.types.redact_secrets`).
 - Test offline with `MockModelProvider` rather than calling live external model APIs in unit tests.
 - Run `ruff check src tests examples`, `pytest`, and `python -m compileall -q src` before opening a pull request.
-- If you change `dashboard/src/`, rebuild (`cd dashboard && npm run build`, which syncs `src/faultline/dashboard_dist`) because the packaged wheel ships the built bundle.
+- If you change `dashboard/`, `faultline dashboard` rebuilds stale bundles automatically and watches for edits (or run `cd dashboard && npm run build`; `python -m build` compiles `dashboard/` automatically into `dashboard/dist` and bundles it into the wheel).
 
 ## Releasing (maintainers)
 

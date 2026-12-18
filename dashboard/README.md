@@ -15,7 +15,7 @@ This directory contains a React + Tailwind frontend for:
 
 The UI has a grouped sidebar, a global time range and data scope, a Ctrl/⌘ K command palette, and light and dark themes. Shared building blocks live in `src/components/ui` (buttons, badges, cards, stat cards, tables, tabs, drawers, menus, code and JSON viewers) and use the color tokens defined in `src/index.css`, so new pages match both themes without extra work.
 
-The build in `dist/` is bundled into the Python wheel (see `setup.py`), so commit it after changing the UI.
+The build in `dist/` is generated automatically during Python package builds (`python -m build`) and local `faultline dashboard` startup; do not commit generated `dist/` files or duplicate copies.
 
 ```bash
 npm install
@@ -24,13 +24,13 @@ cd ..
 faultline dashboard
 ```
 
-During development:
+During development (or just run `faultline dashboard`, which auto-watches `dashboard/` and rebuilds `dist/` on save):
 
 ```bash
 npm run dev
 ```
 
-The Vite dev server proxies `/api` and `/metrics` to the FastAPI dashboard backend on port `8787`.
+The Vite dev server proxies `/api`, `/auth`, `/v1`, `/healthz`, `/readyz`, `/metrics`, and `/ws` to the FastAPI dashboard backend on port `8787`.
 
 ## Smoke Test
 

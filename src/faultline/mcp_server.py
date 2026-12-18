@@ -655,4 +655,8 @@ def _depths(spans: list[JsonObject]) -> dict[str, int]:
 def run_stdio_server(db_path: str) -> None:
     from faultline.stores import create_store
 
-    FaultlineMCPServer(create_store(db_path)).serve_stdio()
+    store = create_store(db_path)
+    try:
+        FaultlineMCPServer(store).serve_stdio()
+    finally:
+        store.close()

@@ -5,18 +5,14 @@ import hashlib
 import hmac
 import re
 import secrets
-import sys
 from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
-if sys.version_info >= (3, 12):
+try:
+    from typing_extensions import TypedDict
+except ImportError:  # pragma: no cover - FastAPI/Pydantic pull typing-extensions
     from typing import TypedDict
-else:
-    try:
-        from typing_extensions import TypedDict
-    except ImportError:  # pragma: no cover - FastAPI/Pydantic pull typing-extensions
-        from typing import TypedDict
 
 import httpx
 

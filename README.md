@@ -81,11 +81,7 @@ pip install -e .
 # pip install -e ".[all]"       # All optional extras
 ```
 
-If you modify `dashboard/src/`, rebuild the bundled UI before packaging or running outside dev mode:
-
-```bash
-cd dashboard && npm ci && npm run build && cd ..
-```
+When running from a source checkout, `faultline dashboard` automatically builds and watches `dashboard/` (including `dashboard/landing/index.html`) so UI changes appear on refresh without a manual build-and-copy step. Packaging (`python -m build`) and Docker also compile `dashboard/` automatically into the distributed wheel/image.
 
 ### 2. Seed sample traces & start the dashboard
 
@@ -241,9 +237,3 @@ Browse the full documentation index in [`docs/README.md`](docs/README.md):
 - [Security Policy](SECURITY.md)
 
 ---
-
-## License & Attribution
-
-Licensed under the **MIT License** — see [LICENSE](LICENSE).
-
-`Copyright (c) 2026 Faultline Contributors`. Faultline builds upon the upstream MIT-licensed [AgentMesh](https://github.com/raghuece455/AgentMesh) project (`Copyright (c) 2026 AgentMesh Contributors`), retaining backward-compatible environment/header fallbacks where documented.

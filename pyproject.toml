@@ -9,8 +9,8 @@ description = "Faultline — Open-source, self-hosted observability, failure int
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [
-  { name = "Faultline Contributors" },
-  { name = "AgentMesh Contributors" },
+  { name = "Astha Adhikari" },
+
 ]
 keywords = ["faultline", "agents", "llm", "multi-agent", "observability", "traceability", "opentelemetry", "genai-semantic-conventions", "otlp", "mcp", "llmops", "replay", "cost-tracking", "evals", "llm-as-judge", "experiments", "alerting", "guardrails", "postgresql"]
 classifiers = [

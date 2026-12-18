@@ -22,10 +22,13 @@ def seed_demo_data(db_path: str | Path | None = None, reset: bool = False) -> Js
         from faultline.stores import create_store
 
         store = create_store(str(db_path))
-        if reset:
-            store.reset_local_data()
-            reset_mode = "in_place"
-        return _seed(store, str(db_path), reset, reset_mode)
+        try:
+            if reset:
+                store.reset_local_data()
+                reset_mode = "in_place"
+            return _seed(store, str(db_path), reset, reset_mode)
+        finally:
+            store.close()
     path = Path(str(db_path).removeprefix("sqlite:///"))
     if reset and path.exists():
         try:
@@ -55,7 +58,10 @@ def seed_demo_data(db_path: str | Path | None = None, reset: bool = False) -> Js
             store = SQLiteStore(path)
     else:
         store = SQLiteStore(path)
-    return _seed(store, str(path), reset, reset_mode)
+    try:
+        return _seed(store, str(path), reset, reset_mode)
+    finally:
+        store.close()
 
 
 def _seed(store: SQLiteStore, database: str, reset: bool, reset_mode: str) -> JsonObject:

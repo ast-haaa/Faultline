@@ -1400,8 +1400,9 @@ class SQLiteStore:
         from faultline.observability import prune_traces
 
         result = self._write(prune_traces, started_before, dry_run)
-        if vacuum and not dry_run:
-            self._write(lambda conn: conn.execute("vacuum"))
+        if vacuum and not dry_run and getattr(self, "_dialect", "sqlite") == "sqlite":
+            with self._lock:
+                self._conn.execute("vacuum")
         return result
 
     def search_spans(

@@ -145,6 +145,13 @@ class LocalStoreExporter(SpanExporter):
     def send_score(self, payload: JsonObject) -> None:
         self.store.save_score(payload)
 
+    def shutdown(self) -> None:
+        with self._lock:
+            store = self._store
+            self._store = None
+        if store is not None and hasattr(store, "close"):
+            store.close()
+
 
 DEFAULT_SDK_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
 _RETRYABLE_HTTP_STATUS = frozenset({408, 429, 500, 502, 503, 504})

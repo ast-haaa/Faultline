@@ -7,6 +7,8 @@ import json
 import logging
 import re
 import secrets
+import shutil
+import subprocess
 import threading
 import time
 import weakref
@@ -276,6 +278,50 @@ DASHBOARD_HTML = """
 """
 
 
+def dashboard_source_dir() -> Path | None:
+    """Return the local ``dashboard/`` source directory when running from a source checkout."""
+    package_dir = Path(__file__).resolve().parent
+    candidate = package_dir.parents[1] / "dashboard"
+    return candidate if (candidate / "package.json").is_file() else None
+
+
+def _latest_dashboard_source_mtime(source_dir: Path) -> float:
+    latest = 0.0
+    for rel in ("index.html", "package.json", "package-lock.json", "tsconfig.json", "vite.config.ts"):
+        path = source_dir / rel
+        if path.is_file():
+            latest = max(latest, path.stat().st_mtime)
+    for folder in ("src", "landing"):
+        root = source_dir / folder
+        if root.is_dir():
+            for child in root.rglob("*"):
+                if child.is_file():
+                    latest = max(latest, child.stat().st_mtime)
+    return latest
+
+
+def ensure_dashboard_build(*, allow_install: bool = True) -> Path | None:
+    """Build or refresh ``dashboard/dist`` from ``dashboard/`` when running locally in a source checkout."""
+    if is_cloud_mode() or env_get("FAULTLINE_DASHBOARD_DIR", "AGENTMESH_DASHBOARD_DIR"):
+        return dashboard_dist_dir()
+    source_dir = dashboard_source_dir()
+    if source_dir is None:
+        return dashboard_dist_dir()
+    dist_dir = source_dir / "dist"
+    dist_index = dist_dir / "index.html"
+    stale = not dist_index.is_file() or _latest_dashboard_source_mtime(source_dir) > dist_index.stat().st_mtime
+    if stale:
+        npm_bin = shutil.which("npm")
+        if npm_bin is not None:
+            try:
+                if allow_install and not (source_dir / "node_modules").is_dir():
+                    subprocess.run([npm_bin, "ci"], cwd=str(source_dir), check=True)
+                subprocess.run([npm_bin, "run", "build"], cwd=str(source_dir), check=True)
+            except (OSError, subprocess.CalledProcessError) as exc:
+                logger.warning("Automatic dashboard build failed (%s); falling back if an earlier build exists.", exc)
+    return dashboard_dist_dir()
+
+
 def dashboard_dist_dir() -> Path | None:
     """Locate the built React dashboard, or ``None`` to use the minimal fallback page.
 
@@ -426,8 +472,7 @@ def create_app(
         WebSocketDisconnect,
     )
     from fastapi.middleware.cors import CORSMiddleware
-    from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
-    from fastapi.staticfiles import StaticFiles
+    from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
 
     from faultline import __version__
     from faultline.alerts import ALERT_KINDS, KIND_GROUPS, AlertScheduler, scheduler_interval
@@ -711,9 +756,20 @@ def create_app(
         return response
 
     job_service = BackgroundJobService()
-    dashboard_dist = dashboard_dist_dir()
-    if dashboard_dist is not None and (dashboard_dist / "assets").is_dir():
-        app.mount("/assets", StaticFiles(directory=dashboard_dist / "assets"), name="assets")
+
+    @app.get("/assets/{asset_path:path}")
+    def dashboard_asset(asset_path: str) -> Response:
+        dist = dashboard_dist_dir()
+        if dist is None:
+            raise HTTPException(status_code=404, detail={"error": "not_found"})
+        assets_root = (dist / "assets").resolve()
+        if not assets_root.is_dir():
+            raise HTTPException(status_code=404, detail={"error": "not_found"})
+        candidate = (assets_root / asset_path).resolve()
+        if candidate == assets_root or not candidate.is_relative_to(assets_root) or not candidate.is_file():
+            raise HTTPException(status_code=404, detail={"error": "not_found"})
+        headers = {"Cache-Control": "no-store"} if not is_cloud_mode() else None
+        return FileResponse(candidate, headers=headers)
 
     def _authenticate(
         *,
@@ -1012,13 +1068,15 @@ def create_app(
         )
 
     def _render_index() -> str:
-        if dashboard_dist is not None:
-            return (dashboard_dist / "index.html").read_text(encoding="utf-8")
+        dist = dashboard_dist_dir()
+        if dist is not None:
+            return (dist / "index.html").read_text(encoding="utf-8")
         return DASHBOARD_HTML
 
     @app.get("/", response_class=HTMLResponse)
-    def root_index() -> str:
-        return _render_index()
+    def root_index() -> HTMLResponse:
+        headers = {"Cache-Control": "no-store"} if not is_cloud_mode() else None
+        return HTMLResponse(_render_index(), headers=headers)
 
     @app.get("/dashboard", response_class=HTMLResponse)
     @app.get("/dashboard/{full_path:path}", response_class=HTMLResponse)
@@ -1032,7 +1090,8 @@ def create_app(
                 return RedirectResponse(
                     url=f"/auth/github/login?redirect_to={quote(target, safe='/')}", status_code=302
                 )
-        return HTMLResponse(_render_index())
+        headers = {"Cache-Control": "no-store"} if not is_cloud_mode() else None
+        return HTMLResponse(_render_index(), headers=headers)
 
     # -- Auth & Workspaces ----------------------------------------------------------------
 

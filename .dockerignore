@@ -16,6 +16,8 @@ venv
 **/*.pyo
 node_modules
 dashboard/node_modules
+dashboard/dist
+src/faultline/dashboard_dist
 sdks/typescript/node_modules
 sdks/typescript/dist
 dashboard/smoke-artifacts

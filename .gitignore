@@ -10,8 +10,9 @@ __pycache__/
 .venv/
 dist/
 build/
-!dashboard/dist/
-!dashboard/dist/**
+dashboard/dist/
+dashboard/.vite/
+src/faultline/dashboard_dist/
 dashboard/node_modules/
 dashboard/smoke-artifacts/
 dashboard/tsconfig.tsbuildinfo

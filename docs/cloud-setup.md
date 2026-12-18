@@ -159,5 +159,5 @@ npm run build
 
 - **GitHub OAuth permissions & CSRF:** Requests only `read:user user:email`, enforces OAuth `state` validation and PKCE `S256`, stores HMAC-SHA256 digests in `auth_sessions`, and requires a session-bound `X-Faultline-CSRF` header on authenticated browser mutations.
 - **Ingestion limits & rate limiting:** Configurable via `FAULTLINE_MAX_OTLP_BYTES` (default 8 MB local / capped 32 MB), `FAULTLINE_MAX_SPANS_PER_BATCH` (default 1000), `FAULTLINE_RATE_LIMIT_RPM` (default 120), `FAULTLINE_INGEST_RATE_LIMIT_RPM` (default 300), `FAULTLINE_MAX_SSE_CONNECTIONS` (default 20), and `FAULTLINE_MAX_WS_CONNECTIONS` (default 20). See [`.env.example`](../.env.example).
-- **Dashboard packaging check:** Ensure `dashboard/dist` or packaged `src/faultline/dashboard_dist` is built before deployment.
+- **Dashboard packaging check:** `python -m build` and `Dockerfile` automatically compile `dashboard/` into `dashboard/dist` and bundle `faultline/dashboard_dist` inside the distribution wheel/image. Set `FAULTLINE_REQUIRE_DASHBOARD=1` in release builds to fail if Node/npm cannot produce the UI bundle.
 - **Health probes:** Verify `GET /healthz` returns `200` (without leaking internal DSNs/paths), `GET /readyz` verifies DB connectivity, and `GET /auth/config` reports `mode`, `oauth_enabled`, and `cloud_ingest_enabled`.

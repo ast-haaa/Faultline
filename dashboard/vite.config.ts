@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
+    emptyOutDir: true,
     chunkSizeWarningLimit: 900,
     rollupOptions: {
       output: {
@@ -17,7 +18,15 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': 'http://127.0.0.1:8787',
+      '/auth': 'http://127.0.0.1:8787',
+      '/v1': 'http://127.0.0.1:8787',
+      '/healthz': 'http://127.0.0.1:8787',
+      '/readyz': 'http://127.0.0.1:8787',
       '/metrics': 'http://127.0.0.1:8787',
+      '/ws': {
+        target: 'ws://127.0.0.1:8787',
+        ws: true,
+      },
     },
   },
 })

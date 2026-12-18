@@ -1,12 +1,17 @@
-# The wheel is built from the sdist, so the prebuilt dashboard must travel with it.
+# The wheel is built from the sdist; setup.py builds dashboard/dist from dashboard/ automatically.
 include LICENSE README.md .env.example docs/cloud-setup.md docs/sdk.md
+include dashboard/package.json dashboard/package-lock.json dashboard/index.html dashboard/tsconfig.json dashboard/vite.config.ts
+recursive-include dashboard/src *
+recursive-include dashboard/landing *
 recursive-include dashboard/dist *
+prune src/faultline/dashboard_dist
 prune .faultline
 prune .agentmesh
 prune .venv
 prune venv
 prune node_modules
 prune dashboard/node_modules
+prune dashboard/.vite
 prune dashboard/smoke-artifacts
 prune dashboard/screenshots
 prune smoke-artifacts

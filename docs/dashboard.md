@@ -251,7 +251,7 @@ Theme, the API key saved in this browser, budgets, provider configuration, and t
 The dashboard has two modes:
 
 1. **HTML fallback** — FastAPI serves a minimal single-page app. Works with no build step. Good for quick local use.
-2. **React build** — Full production UI with all features.
+2. **React build** — Full production UI with all features. `faultline dashboard` builds and watches `dashboard/` automatically in local checkouts (disable with `--no-watch`), and `python -m build` compiles `dashboard/` automatically into Python wheels and sdists.
 
 ```bash
 cd dashboard
