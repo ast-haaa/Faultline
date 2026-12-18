@@ -314,7 +314,9 @@ def ensure_dashboard_build(*, allow_install: bool = True) -> Path | None:
         npm_bin = shutil.which("npm")
         if npm_bin is not None:
             try:
-                if allow_install and not (source_dir / "node_modules").is_dir():
+                if not (source_dir / "node_modules").is_dir():
+                    if not allow_install:
+                        return dashboard_dist_dir()
                     subprocess.run([npm_bin, "ci"], cwd=str(source_dir), check=True)
                 subprocess.run([npm_bin, "run", "build"], cwd=str(source_dir), check=True)
             except (OSError, subprocess.CalledProcessError) as exc:

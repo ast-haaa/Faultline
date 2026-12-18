@@ -98,8 +98,9 @@ jobs:
           python -m faultline.cli --db .faultline/ts.db datasets create capitals
           python -m faultline.cli --db .faultline/ts.db datasets add capitals --input '{"country": "France"}' --expected Paris
           python -m faultline.cli --db .faultline/ts.db datasets add capitals --input '{"country": "Japan"}' --expected Tokyo
-          python -m faultline.cli --db .faultline/ts.db dashboard --host 127.0.0.1 --port 8797 &
-          sleep 5
+          python -m faultline.cli --db .faultline/ts.db dashboard --host 127.0.0.1 --port 8797 --no-watch &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8797/healthz > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8797/healthz > /dev/null
           export FAULTLINE_ENDPOINT=http://127.0.0.1:8797
           (cd sdks/typescript && node examples/quickstart.mjs && node examples/experiment.mjs capitals ts-ci)
           curl -sf http://127.0.0.1:8797/api/sessions/ts-chat-1 | grep -q '"trace_count": *2'
@@ -133,8 +134,9 @@ jobs:
           cd /tmp
           /tmp/wheel-venv/bin/faultline --db /tmp/wheel.db demo seed --reset
           /tmp/wheel-venv/bin/faultline --help > /dev/null
-          /tmp/wheel-venv/bin/faultline --db /tmp/wheel.db dashboard --host 127.0.0.1 --port 8796 &
-          sleep 5
+          /tmp/wheel-venv/bin/faultline --db /tmp/wheel.db dashboard --host 127.0.0.1 --port 8796 --no-watch &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8796/healthz > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8796/healthz > /dev/null
           curl -sf http://127.0.0.1:8796/ -o index.html
           grep -q 'id="root"' index.html
           asset=$(grep -o '/assets/index-[^"]*\.js' index.html | head -n 1)
@@ -163,8 +165,9 @@ jobs:
         run: |
           python -m pip install -e .
           python -m faultline.cli --db .faultline/dashboard-ci.db demo seed --reset
-          python -m faultline.cli --db .faultline/dashboard-ci.db dashboard --host 127.0.0.1 --port 8795 &
-          sleep 5
+          python -m faultline.cli --db .faultline/dashboard-ci.db dashboard --host 127.0.0.1 --port 8795 --no-watch &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8795/healthz > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8795/healthz > /dev/null
           curl -sf http://127.0.0.1:8795/ > /dev/null
           curl -sf http://127.0.0.1:8795/healthz > /dev/null
           curl -sf http://127.0.0.1:8795/api/traces > /dev/null

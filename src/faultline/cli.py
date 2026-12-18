@@ -968,7 +968,7 @@ def _run_dashboard(db_path: str, host: str, port: int, *, watch: bool = True) ->
         and dashboard_source_dir() is not None
     )
     if local_checkout:
-        ensure_dashboard_build()
+        ensure_dashboard_build(allow_install=False)
         watch_flag = (env_get("FAULTLINE_DASHBOARD_WATCH", default="1") or "1").strip().lower()
         if watch and watch_flag not in {"0", "false", "no", "off"}:
             watcher = _start_dashboard_watcher()

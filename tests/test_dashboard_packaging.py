@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 import faultline.dashboard as dashboard
@@ -77,15 +78,43 @@ def test_single_frontend_source_of_truth_and_vite_proxy():
         assert prefix in vite_cfg
 
 
-def test_setup_py_build_detection_handles_sdist_and_checkouts(tmp_path, monkeypatch):
+def _load_setup_module(monkeypatch, *, force_stub: bool = False):
     import importlib.util
-    import time
+    import sys
+    from types import ModuleType
+
+    if force_stub or importlib.util.find_spec("setuptools") is None:
+        st_mod = ModuleType("setuptools")
+        st_mod.__path__ = []  # type: ignore[attr-defined]
+        st_cmd = ModuleType("setuptools.command")
+        st_cmd.__path__ = []  # type: ignore[attr-defined]
+        st_build_py = ModuleType("setuptools.command.build_py")
+        st_sdist = ModuleType("setuptools.command.sdist")
+        st_mod.setup = lambda **kwargs: None  # type: ignore[attr-defined]
+        st_mod.command = st_cmd  # type: ignore[attr-defined]
+        st_build_py.build_py = object  # type: ignore[attr-defined]
+        st_sdist.sdist = object  # type: ignore[attr-defined]
+        st_cmd.build_py = st_build_py  # type: ignore[attr-defined]
+        st_cmd.sdist = st_sdist  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "setuptools", st_mod)
+        monkeypatch.setitem(sys.modules, "setuptools.command", st_cmd)
+        monkeypatch.setitem(sys.modules, "setuptools.command.build_py", st_build_py)
+        monkeypatch.setitem(sys.modules, "setuptools.command.sdist", st_sdist)
+    else:
+        monkeypatch.setattr("setuptools.setup", lambda **kwargs: None)
 
     spec = importlib.util.spec_from_file_location("faultline_setup_mod", REPO_ROOT / "setup.py")
     assert spec is not None and spec.loader is not None
     setup_mod = importlib.util.module_from_spec(spec)
-    monkeypatch.setattr("setuptools.setup", lambda **kwargs: None)
     spec.loader.exec_module(setup_mod)
+    return setup_mod
+
+
+@pytest.mark.parametrize("force_stub", [False, True])
+def test_setup_py_build_detection_handles_sdist_and_checkouts(tmp_path, monkeypatch, force_stub):
+    import time
+
+    setup_mod = _load_setup_module(monkeypatch, force_stub=force_stub)
 
     root = tmp_path / "pkg"
     dash = root / "dashboard"
@@ -113,4 +142,33 @@ def test_setup_py_build_detection_handles_sdist_and_checkouts(tmp_path, monkeypa
     # Live git checkout with edited landing/index.html -> needs rebuild.
     (root / ".git").mkdir()
     assert setup_mod._needs_dashboard_build() is True
+
+
+def test_ensure_dashboard_build_skips_npm_install_when_disallowed(tmp_path, monkeypatch):
+    src_dash = tmp_path / "dashboard"
+    (src_dash / "src").mkdir(parents=True)
+    (src_dash / "package.json").write_text('{"name":"dash"}', encoding="utf-8")
+    (src_dash / "src" / "App.tsx").write_text("export const x = 1", encoding="utf-8")
+
+    calls: list[list[str]] = []
+    monkeypatch.delenv("FAULTLINE_MODE", raising=False)
+    monkeypatch.delenv("FAULTLINE_DASHBOARD_DIR", raising=False)
+    monkeypatch.delenv("AGENTMESH_DASHBOARD_DIR", raising=False)
+    monkeypatch.setattr(dashboard, "dashboard_source_dir", lambda: src_dash)
+    monkeypatch.setattr(dashboard, "dashboard_dist_dir", lambda: None)
+    monkeypatch.setattr(dashboard.shutil, "which", lambda _name: "npm")
+    monkeypatch.setattr(
+        dashboard.subprocess,
+        "run",
+        lambda cmd, **kwargs: calls.append(list(cmd)),
+    )
+
+    # Without node_modules and allow_install=False (runtime CLI startup), never block on npm ci/build.
+    dashboard.ensure_dashboard_build(allow_install=False)
+    assert calls == []
+
+    # Once node_modules is present, stale bundles are rebuilt automatically.
+    (src_dash / "node_modules").mkdir()
+    dashboard.ensure_dashboard_build(allow_install=False)
+    assert calls == [["npm", "run", "build"]]
 
