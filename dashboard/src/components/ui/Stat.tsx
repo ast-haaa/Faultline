@@ -211,7 +211,7 @@ export function MetricRail({ items, className }: { items: MetricRailItem[]; clas
             </div>
             <div className="flex items-end justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <div className={cn('tabular text-[26px] xl:text-[30px] leading-[1.08] font-semibold tracking-[-0.025em] whitespace-nowrap', valueColor)}>
+                <div key={String(item.value)} className={cn('animate-value-in tabular text-[26px] xl:text-[30px] leading-[1.08] font-semibold tracking-[-0.025em] whitespace-nowrap', valueColor)}>
                   {item.value}
                 </div>
                 <div className="mt-1.5 truncate text-[12px] text-fg-subtle">{item.sub ?? '\u00a0'}</div>

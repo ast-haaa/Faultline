@@ -11,6 +11,8 @@ export default defineConfig({
       output: {
         manualChunks: {
           charts: ['recharts'],
+          three: ['three', 'three/examples/jsm/controls/OrbitControls.js'],
+          reactflow: ['@xyflow/react'],
         },
       },
     },

@@ -14,7 +14,7 @@ import {
   Timer,
   Waypoints,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import {
   Area,
   AreaChart,
@@ -67,6 +67,10 @@ import {
   type TimeRange,
 } from '../utils/traces'
 import type { TraceFilters } from './TracesPage'
+
+const ExecutionTopology3D = lazy(() =>
+  import('../components/workflow/ExecutionTopology3D').then(module => ({ default: module.ExecutionTopology3D })),
+)
 
 type MetricTab = 'volume' | 'latency' | 'tokens' | 'cost'
 type SeriesSource = 'window' | 'hourly'
@@ -122,6 +126,7 @@ export function OverviewPage({
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>('')
   const [topologyGraph, setTopologyGraph] = useState<WorkflowGraph | null>(activeGraph)
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null)
+  const [topologyMode, setTopologyMode] = useState<'3d' | '2d'>('3d')
 
   useEffect(() => {
     if (seriesSource !== 'hourly')
@@ -614,6 +619,15 @@ export function OverviewPage({
           icon={<GitFork />}
           actions={(
             <div className="flex items-center gap-2">
+              <Segmented
+                size="sm"
+                value={topologyMode}
+                onChange={setTopologyMode}
+                options={[
+                  { value: '3d', label: '3D', title: 'Interactive WebGL execution topology' },
+                  { value: '2d', label: '2D', title: 'Accessible lightweight topology' },
+                ]}
+              />
               {workflows.length > 0 && (
                 <Select
                   aria-label="Select workflow topology"
@@ -639,14 +653,46 @@ export function OverviewPage({
           )}
         >
           <div className="flex flex-col">
-            <WorkflowGraphView
-              compact
-              height={320}
-              graph={topologyGraph}
-              selectedNode={selectedNode?.id ?? ''}
-              onSelect={node => setSelectedNode(node)}
-              onClear={() => setSelectedNode(null)}
-            />
+            {topologyMode === '3d' ? (
+              <Suspense
+                fallback={
+                  <WorkflowGraphView
+                    compact
+                    height={320}
+                    graph={topologyGraph}
+                    selectedNode={selectedNode?.id ?? ''}
+                    onSelect={node => setSelectedNode(node)}
+                    onClear={() => setSelectedNode(null)}
+                  />
+                }
+              >
+                <ExecutionTopology3D
+                  height={320}
+                  graph={topologyGraph}
+                  selectedNode={selectedNode?.id ?? ''}
+                  onSelect={node => setSelectedNode(node)}
+                  fallback={
+                    <WorkflowGraphView
+                      compact
+                      height={320}
+                      graph={topologyGraph}
+                      selectedNode={selectedNode?.id ?? ''}
+                      onSelect={node => setSelectedNode(node)}
+                      onClear={() => setSelectedNode(null)}
+                    />
+                  }
+                />
+              </Suspense>
+            ) : (
+              <WorkflowGraphView
+                compact
+                height={320}
+                graph={topologyGraph}
+                selectedNode={selectedNode?.id ?? ''}
+                onSelect={node => setSelectedNode(node)}
+                onClear={() => setSelectedNode(null)}
+              />
+            )}
             {selectedNode ? (
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-2/50 px-4 py-3 text-[12.5px]">
                 <div className="flex min-w-0 items-center gap-2">
@@ -689,7 +735,62 @@ export function OverviewPage({
         </Card>
       </div>
 
-      {/* 5. Operational Investigation Row: Hotspots + Live Feed + Model Economics */}
+      {/* 5. Execution Activity Heatmap */}
+      <Card
+        title="Execution Activity"
+        description="Recorded starts grouped by weekday and hour in the selected data window."
+        actions={<span className="font-mono text-[12px] text-fg-subtle">{formatNumber(total)} executions</span>}
+      >
+        <div className="overflow-x-auto pb-1">
+          <div className="min-w-[760px]">
+            <div className="mb-2 grid grid-cols-[44px_repeat(24,minmax(18px,1fr))] gap-1 text-[10.5px] text-fg-subtle">
+              <span />
+              {Array.from({ length: 24 }, (_, hour) => (
+                <span key={hour} className={hour % 3 === 0 ? 'text-center' : 'text-center text-transparent'}>
+                  {hour % 3 === 0 ? hour : '.'}
+                </span>
+              ))}
+            </div>
+            {Array.from({ length: 7 }, (_, dayIndex) => {
+              const day = new Date()
+              day.setHours(0, 0, 0, 0)
+              day.setDate(day.getDate() - (6 - dayIndex))
+              const dayName = day.toLocaleDateString(undefined, { weekday: 'short' })
+              const counts = Array.from({ length: 24 }, (_, hour) =>
+                traces.reduce((count, trace) => {
+                  const started = new Date(trace.started_at)
+                  return count + (started.getFullYear() === day.getFullYear()
+                    && started.getMonth() === day.getMonth()
+                    && started.getDate() === day.getDate()
+                    && started.getHours() === hour ? 1 : 0)
+                }, 0),
+              )
+              const maxCount = Math.max(...counts, 1)
+              return (
+                <div key={dayIndex} className="grid grid-cols-[44px_repeat(24,minmax(18px,1fr))] gap-1">
+                  <span className="py-0.5 text-[11.5px] text-fg-muted">{dayName}</span>
+                  {counts.map((count, hour) => {
+                    const intensity = count === 0 ? 0 : 0.18 + (count / maxCount) * 0.82
+                    return (
+                      <button
+                        type="button"
+                        key={hour}
+                        title={`${dayName} ${hour}:00 · ${count} execution${count === 1 ? '' : 's'}`}
+                        onClick={() => onFilterTraces({})}
+                        className="h-5 cursor-pointer rounded-[4px] border border-line/40 transition-transform duration-150 hover:scale-125 hover:border-line-strong"
+                        style={{ background: count === 0 ? 'var(--surface-2)' : `rgba(96, 165, 250, ${intensity})` }}
+                        aria-label={`${dayName} ${hour}:00, ${count} executions`}
+                      />
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </Card>
+
+      {/* 6. Operational Investigation Row: Hotspots + Live Feed + Model Economics */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Failure Hotspots */}
         <Card

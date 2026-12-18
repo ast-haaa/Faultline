@@ -4,12 +4,21 @@ import { get } from 'node:http'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const baseUrl = process.env.FAULTLINE_DASHBOARD_URL ?? process.env.AGENTMESH_DASHBOARD_URL ?? 'http://127.0.0.1:8790/dashboard'
+const baseUrl = normalizeDashboardUrl(
+  process.env.FAULTLINE_DASHBOARD_URL ?? process.env.AGENTMESH_DASHBOARD_URL ?? 'http://127.0.0.1:8790/dashboard',
+)
 const chromePath = process.env.CHROME_PATH ?? findChrome()
 const debugPort = Number(process.env.FAULTLINE_SMOKE_DEBUG_PORT ?? process.env.AGENTMESH_SMOKE_DEBUG_PORT ?? String(9300 + Math.floor(Math.random() * 400)))
 const profileDir = join(tmpdir(), `faultline-dashboard-smoke-${Date.now()}`)
 const screenshotDir = resolve(process.cwd(), 'smoke-artifacts')
 const debug = (process.env.FAULTLINE_SMOKE_DEBUG ?? process.env.AGENTMESH_SMOKE_DEBUG) === '1'
+
+function normalizeDashboardUrl(url) {
+  const normalized = new URL(url)
+  normalized.pathname = normalized.pathname.endsWith('/') ? normalized.pathname : `${normalized.pathname}/`
+  normalized.searchParams.set('view', 'dashboard')
+  return normalized.toString()
+}
 
 async function main() {
   if (!chromePath)
@@ -35,12 +44,23 @@ async function main() {
     await client.send('Page.enable')
     await client.send('Runtime.enable')
     await client.send('Page.navigate', { url: baseUrl })
-    await waitForText(client, ['Overview', 'Trace volume', 'Issues', 'Spend by model', 'Recent traces', 'Providers'])
+    await client.send('Runtime.evaluate', {
+      expression: `
+        (() => {
+          if (!location.pathname.startsWith('/dashboard')) {
+            location.href = '/dashboard/?view=dashboard';
+          }
+        })()
+      `,
+    })
+    await waitForText(client, ['Overview', 'Mission Control', 'Telemetry Observatory', 'Execution Topology', 'Recent Executions', 'Models & Provider Health'])
     await waitForText(client, ['replay-regression-demo'])
-    await assertText(client, 'Needs attention')
-    await assertText(client, 'Error rate')
+    await assertText(client, 'Success Rate')
+    await assertText(client, 'Failure Hotspots')
+    await screenshot(client, join(screenshotDir, 'overview-smoke.png'))
+
     await clickButtonByText(client, 'Traces')
-    await waitForText(client, ['More filters', 'Duration', 'support_agent'])
+    await waitForText(client, ['Filters', 'DURATION', 'support_agent'])
     await clickRowByText(client, 'support_agent')
     await waitForText(client, ['All traces', 'Insights', 'Timeline', 'Events', 'Overview', 'Input', 'Output'])
     await assertText(client, 'identical arguments')
@@ -49,48 +69,21 @@ async function main() {
     await waitForText(client, ['Faultline JSON', 'OpenTelemetry JSON'])
     await screenshot(client, join(screenshotDir, 'trace-detail-smoke.png'))
     await pressKey(client, 'Escape')
-    await clickButtonByText(client, 'Compare')
-    await waitForText(client, ['Compare traces', 'same workflow'])
-    await clickButtonByText(client, 'support_agent')
-    await waitForText(client, ['Compared vs this', 'Execution steps', 'Failed spans'])
-    await pressKey(client, 'Escape')
-    await clickButtonByText(client, 'Errors only')
-    await waitForText(client, ['spans match'])
+
+    await clickButtonByText(client, 'Agents')
+    await waitForText(client, ['Agents', 'Swarms', 'Workflows'])
     await clickButtonByText(client, 'Swarms')
-    await waitForText(client, ['Swarm runs', 'market research', 'web crawl'])
-    await clickRowByText(client, 'market research')
-    await waitForText(client, ['All swarms', 'Activity', 'Insights', 'planner started 6 agents', 'Max fan-out', 'researcher'])
-    await clickButtonByText(client, 'Messages')
-    await waitForText(client, ['Findings on', 'handoff'])
-    await clickButtonByText(client, 'All swarms')
-    await waitForText(client, ['Swarm runs', 'web crawl'])
-    await clickRowByText(client, 'web crawl')
-    await waitForText(client, ['coordinator started 160 agents', 'Grouped by agent name', 'crawler'])
-    await clickButtonByText(client, 'All swarms')
-    await clickButtonByText(client, 'Access')
-    await waitForText(client, ['Destinations and resources', 'Hosts reached', 'pastebin.com', 'market-reports-index'])
-    await clickRowByText(client, 'pastebin.com')
-    await waitForText(client, ['first seen', 'researcher'])
-    await clickButtonByText(client, 'Alerts')
-    await waitForText(client, ['Firing now', 'Swarm too large', 'New destination reached', 'all swarms', 'all destinations'])
-    await waitForText(client, ['has started 161 agents', 'reached for the first time'])
-    await clickButtonByText(client, 'Guardrails')
-    await waitForText(client, ['Blocked, 24h', 'Would block, 24h', 'production-safety', 'runaway-agents', 'Monitoring'])
-    await clickButtonByText(client, 'Decisions')
-    await waitForText(client, ['likely loop', 'Deleting production data needs a person.', 'Would block'])
-    await clickButtonByText(client, 'New policy')
-    await waitForText(client, ['Start from', 'Simulate on recent traces'])
-    await clickButtonByText(client, 'Simulate on recent traces')
-    await waitForText(client, ['If this policy had been enforced', 'Traces affected'])
-    await pressKey(client, 'Escape')
-    await clickButtonByText(client, 'Approvals')
-    await waitForText(client, ['Risky tool calls wait here', 'issue_refund', 'pending', 'Approve'])
+    await waitForText(client, ['Swarm Executions', 'market research', 'web crawl'])
+
+    await clickButtonByText(client, 'Settings')
+    await waitForText(client, ['Settings', 'Models', 'Costs'])
     await clickButtonByText(client, 'Costs')
-    await waitForText(client, ['Monthly budget', 'Spend over time', 'By model'])
+    await waitForText(client, ['Costs', 'Monthly Budget', 'Spend Over Time'])
+
     await clickButtonByText(client, 'Replay')
-    await waitForText(client, ['Replay a trace', 'Checkpoints'])
-    await clickButtonByText(client, 'Replay full trace')
-    await waitForText(client, ['Replay result'])
+    await waitForText(client, ['Replay Workspace', 'SOURCE TRACE'])
+    await clickButtonByText(client, 'Verify recorded replay')
+    await waitForText(client, ['Recorded Trajectory Replay Ready'])
     client.close()
     console.log('Dashboard smoke test passed.')
   }

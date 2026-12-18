@@ -180,11 +180,21 @@ body {
   to { background-position: 240px 0; }
 }
 
+@keyframes am-value-in {
+  0% { opacity: 0.35; transform: translateY(3px); filter: blur(2px); }
+  100% { opacity: 1; transform: none; filter: blur(0); }
+}
+
+@keyframes am-edge-flow {
+  to { stroke-dashoffset: -24; }
+}
+
 /* backwards, not both: a transform left on the element would trap position: fixed descendants. */
 .animate-fade-in { animation: am-fade-in 180ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
 .animate-slide-in { animation: am-slide-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 .animate-scale-in { animation: am-scale-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 .animate-live { animation: am-pulse 1.8s ease-in-out infinite; }
+.animate-value-in { animation: am-value-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 
 /* Faultline Landing Page Keyframe Animations */
 @keyframes fl-pulse-glow {
@@ -322,6 +332,23 @@ body {
 .recharts-wrapper:focus,
 .recharts-sector:focus {
   outline: none;
+}
+
+/* Dashboard depth and motion — restrained, observability-oriented surfaces. */
+.dark main section {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.025) inset, 0 14px 36px rgba(0, 0, 0, 0.16);
+}
+
+main section {
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+main section:hover {
+  border-color: var(--border-strong);
+}
+
+canvas {
+  display: block;
 }
 
 /* Hero Staggered Reveal Animations */
