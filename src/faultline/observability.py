@@ -1391,20 +1391,31 @@ def list_agents(conn: sqlite3.Connection) -> list[JsonObject]:
     ws = current_workspace_id()
     rows = conn.execute(
         """
-        select a.*, count(distinct mc.model_call_id) as model_calls,
-               coalesce(sum(mc.total_tokens), 0) as total_tokens,
-               coalesce(sum(mc.estimated_cost), 0) as total_cost,
-               coalesce(avg(mc.duration_ms), 0) as avg_latency_ms,
-               sum(case when mc.status = 'failed' then 1 else 0 end) as failures,
-               count(distinct tc.tool_call_id) as tool_calls
+        with model_stats as (
+            select workspace_id, agent_id, count(*) as model_calls,
+                   sum(total_tokens) as total_tokens, sum(estimated_cost) as total_cost,
+                   avg(duration_ms) as avg_latency_ms,
+                   sum(case when status = 'failed' then 1 else 0 end) as failures
+            from model_calls where workspace_id = ?
+            group by workspace_id, agent_id
+        ), tool_stats as (
+            select workspace_id, agent_id, count(*) as tool_calls
+            from tool_calls where workspace_id = ?
+            group by workspace_id, agent_id
+        )
+        select a.*, coalesce(ms.model_calls, 0) as model_calls,
+               coalesce(ms.total_tokens, 0) as total_tokens,
+               coalesce(ms.total_cost, 0) as total_cost,
+               coalesce(ms.avg_latency_ms, 0) as avg_latency_ms,
+               coalesce(ms.failures, 0) as failures,
+               coalesce(ts.tool_calls, 0) as tool_calls
         from agents a
-        left join model_calls mc on mc.workspace_id = a.workspace_id and mc.agent_id = a.agent_id
-        left join tool_calls tc on tc.workspace_id = a.workspace_id and tc.agent_id = a.agent_id
+        left join model_stats ms on ms.workspace_id = a.workspace_id and ms.agent_id = a.agent_id
+        left join tool_stats ts on ts.workspace_id = a.workspace_id and ts.agent_id = a.agent_id
         where a.workspace_id = ?
-        group by a.workspace_id, a.agent_id
         order by a.updated_at desc
         """,
-        (ws,),
+        (ws, ws, ws),
     ).fetchall()
     return [_agent_to_json(row) for row in rows]
 

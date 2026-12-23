@@ -28,6 +28,7 @@ import { Segmented } from '../components/ui/Tabs'
 import { cn } from '../lib/utils'
 import type { Checkpoint, ReplayDetail, ReplayRun, SpanRecord, TraceEvent, TraceSummary } from '../types'
 import {
+  errorText,
   formatDateTime,
   formatMoney,
   formatMs,
@@ -54,16 +55,17 @@ export function ReplayPage({
   traces: TraceSummary[]
   trace: TraceSummary | null
   selectedSpan: SpanRecord | null
-  onReplay: (traceId: string, spanId?: string) => void
+  onReplay: (traceId: string, spanId?: string) => Promise<void>
   onTrace: (traceId: string) => void
 }) {
   const [picked, setPickedTraceId] = useState('')
   const traceId = picked || replay?.source_trace_id || trace?.trace_id || traces[0]?.trace_id || ''
-  const source = traces.find(item => item.trace_id === traceId) ?? trace
+  const source = traces.find(item => item.trace_id === traceId) ?? (trace?.trace_id === traceId ? trace : null)
   const spanForSource = selectedSpan && selectedSpan.trace_id === traceId ? selectedSpan : null
 
   const [replayData, setReplayData] = useState<ReplayDetail | null>(null)
   const [loadingReplay, setLoadingReplay] = useState(false)
+  const [replayError, setReplayError] = useState('')
   const [isExecuting, setIsExecuting] = useState(false)
 
   const [currentStepIndex, setCurrentStepIndex] = useState(0)
@@ -80,6 +82,10 @@ export function ReplayPage({
       return
     }
     let cancelled = false
+    setReplayData(null)
+    setReplayError('')
+    setCurrentStepIndex(0)
+    setIsPlaying(false)
     setLoadingReplay(true)
 
     getReplay(traceId)
@@ -91,8 +97,9 @@ export function ReplayPage({
           setLoadingReplay(false)
         }
       })
-      .catch(() => {
+      .catch((caught) => {
         if (!cancelled) {
+          setReplayError(errorText(caught))
           setLoadingReplay(false)
         }
       })
@@ -105,7 +112,7 @@ export function ReplayPage({
   useEffect(() => {
     if (replay && replay.source_trace_id === traceId && replay.result) {
       const res = replay.result as ReplayDetail
-      if (res.events && res.events.length > 0) {
+      if (Array.isArray(res.events) && res.events.length > 0) {
         setReplayData(res)
         setCurrentStepIndex(0)
       }
@@ -114,15 +121,12 @@ export function ReplayPage({
   }, [replay, traceId])
 
   const events: TraceEvent[] = useMemo(() => {
-    if (replayData?.events && replayData.events.length > 0) {
+    if (replayData?.trace_id === traceId && Array.isArray(replayData.events)) {
       return replayData.events
     }
-    const res = (replay?.result ?? {}) as ReplayDetail
-    if (res.events && res.events.length > 0) {
-      return res.events
-    }
-    return []
-  }, [replayData, replay])
+    const res = (replay?.source_trace_id === traceId ? replay.result ?? {} : {}) as ReplayDetail
+    return Array.isArray(res.events) ? res.events : []
+  }, [replayData, replay, traceId])
 
   const traceCheckpoints = useMemo(() => {
     return checkpoints.filter(c => c.trace_id === traceId)
@@ -165,12 +169,16 @@ export function ReplayPage({
   }, [currentStepIndex])
 
   const handleTriggerReplay = useCallback(
-    (targetSpanId?: string) => {
+    async (targetSpanId?: string) => {
       if (!traceId)
         return
       setIsExecuting(true)
       setIsPlaying(false)
-      onReplay(traceId, targetSpanId)
+      try {
+        await onReplay(traceId, targetSpanId)
+      } finally {
+        setIsExecuting(false)
+      }
     },
     [traceId, onReplay],
   )
@@ -297,6 +305,12 @@ export function ReplayPage({
             Viewing recorded trace timeline. Click <strong className="font-medium text-fg">Verify recorded replay</strong> above to record a replay inspection snapshot from storage.
           </span>
         </div>
+      )}
+
+      {replayError && (
+        <Callout tone="danger" title="Could not load recorded trace">
+          {replayError}
+        </Callout>
       )}
 
       {loadingReplay && !replayData ? (
@@ -572,7 +586,7 @@ export function ReplayPage({
           {viewTab === 'raw' && (
             <Card flush title="Recorded Replay Payload">
               <div className="p-4">
-                <JsonViewer value={replayData ?? replay} label="Replay Result" />
+                <JsonViewer value={replayData?.trace_id === traceId ? replayData : replay?.source_trace_id === traceId ? replay : null} label="Replay Result" />
               </div>
             </Card>
           )}
@@ -648,7 +662,7 @@ function StepDetailCard({
         {isError && (
           <Callout tone="danger" title="Step Execution Error">
             <div className="font-mono text-[13px] break-all">
-              {String(p.error || p.message || 'An error occurred during this execution step.')}
+              {eventErrorText(p) || 'An error occurred during this execution step.'}
             </div>
           </Callout>
         )}
@@ -703,16 +717,16 @@ function StepDetailCard({
                 Tool: <code className="font-mono text-fg">{String(p.tool || p.tool_name)}</code>
               </div>
             )}
-            {p.input !== undefined && (
+            {(p.arguments !== undefined || p.input !== undefined) && (
               <div>
                 <div className="mb-2 text-[13px] font-semibold text-fg">Tool Arguments</div>
-                <JsonViewer value={p.input} label="Input arguments" />
+                <JsonViewer value={p.arguments ?? p.input} label="Input arguments" />
               </div>
             )}
-            {p.output !== undefined && (
+            {(p.result !== undefined || p.output !== undefined) && (
               <div>
                 <div className="mb-2 text-[13px] font-semibold text-fg">Tool Return Value</div>
-                <JsonViewer value={p.output} label="Tool output" />
+                <JsonViewer value={p.result ?? p.output} label="Tool output" />
               </div>
             )}
           </div>
@@ -725,6 +739,19 @@ function StepDetailCard({
       </div>
     </Card>
   )
+}
+
+// Ingested errors are structured JSON, not always strings. React must
+// never receive the raw error object as a child.
+function eventErrorText(payload: Record<string, unknown>): string {
+  const error = payload.error ?? payload.message
+  if (error == null)
+    return ''
+  if (typeof error === 'string')
+    return error
+  if (typeof error === 'object' && 'message' in error && typeof error.message === 'string')
+    return error.message
+  return JSON.stringify(error) ?? String(error)
 }
 
 function getEventMeta(event: TraceEvent) {
@@ -776,11 +803,16 @@ function getEventMeta(event: TraceEvent) {
     icon = <AlertCircle className="size-4 text-danger-text" />
     tone = 'danger'
     title = `Failure · ${type}`
-    summary = (p.error as string) || (p.message as string) || 'Error occurred'
+    summary = eventErrorText(p) || 'Error occurred'
   }
   else if (type.startsWith('workflow.')) {
     icon = <Layers className="size-4 text-fg-muted" />
     title = `Workflow · ${type.split('.')[1] || 'event'}`
+  }
+
+  if (type.includes('fail') || type.includes('error') || p.error) {
+    tone = 'danger'
+    summary = eventErrorText(p) || summary || 'Error occurred'
   }
 
   return { title, icon, tone, summary }
