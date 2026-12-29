@@ -9,9 +9,16 @@ on:
         default: false
         type: boolean
 
+permissions: {}
+
 jobs:
   build-and-verify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      runtime_deps: ${{ steps.version.outputs.runtime_deps }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,6 +35,37 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      - name: Verify version consistency and extract runtime dependencies
+        id: version
+        run: |
+          PYTHONPATH=src python - <<'EOF'
+          import json
+          import os
+          import tomllib
+          from pathlib import Path
+
+          import faultline
+
+          pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+          project = pyproject["project"]
+          pkg_name = str(project["name"])
+          pkg_version = str(project["version"]).strip()
+          sdk_version = str(faultline.__version__).strip()
+
+          assert pkg_name == "faultline-ai", f"Unexpected package name: {pkg_name!r}"
+          assert pkg_version, "pyproject.toml [project].version must not be empty"
+          assert pkg_version == sdk_version, (
+              f"Version mismatch: pyproject.toml has {pkg_version!r}, "
+              f"but faultline.__version__ has {sdk_version!r}"
+          )
+
+          deps = [str(dep) for dep in project.get("dependencies", [])]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"version={pkg_version}\n")
+              fh.write(f"runtime_deps={json.dumps(deps)}\n")
+
+          print(f"Verified {pkg_name} version consistency: {pkg_version}")
+          EOF
       - name: Build sdist and wheel
         env:
           FAULTLINE_REQUIRE_DASHBOARD: "1"
@@ -35,35 +73,136 @@ jobs:
           python -m pip install --upgrade pip build twine
           python -m build
           python -m twine check dist/*
-      - name: Audit archive exclusions and dashboard payload
+      - name: Audit archive exclusions and payload
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
         run: |
           python - <<'EOF'
-          import glob, tarfile, zipfile
+          import email.parser
+          import glob
+          import os
+          import tarfile
+          import zipfile
 
-          wheel = glob.glob("dist/*.whl")[0]
-          sdist = glob.glob("dist/*.tar.gz")[0]
+          expected_version = os.environ["EXPECTED_VERSION"]
+          wheels = glob.glob("dist/*.whl")
+          sdists = glob.glob("dist/*.tar.gz")
+          assert len(wheels) == 1, f"Expected 1 wheel, found {wheels}"
+          assert len(sdists) == 1, f"Expected 1 sdist, found {sdists}"
+          wheel, sdist = wheels[0], sdists[0]
 
-          wheel_names = set(zipfile.ZipFile(wheel).namelist())
+          with zipfile.ZipFile(wheel) as zf:
+              wheel_names = set(zf.namelist())
+              meta_entries = [n for n in wheel_names if n.endswith(".dist-info/METADATA")]
+              assert len(meta_entries) == 1, f"Expected 1 METADATA in {wheel}, got {meta_entries}"
+              meta = email.parser.Parser().parsestr(zf.read(meta_entries[0]).decode("utf-8"))
+              assert meta["Name"] == "faultline-ai", f"Unexpected wheel Name: {meta['Name']!r}"
+              assert meta["Version"] == expected_version, (
+                  f"Wheel METADATA Version {meta['Version']!r} != {expected_version!r}"
+              )
+
           assert "faultline/dashboard_dist/index.html" in wheel_names, "Missing bundled dashboard index.html in wheel"
-          assert any(n.startswith("faultline/dashboard_dist/assets/") and n.endswith(".js") for n in wheel_names)
-          assert "faultline/__init__.py" in wheel_names
+          assert any(n.startswith("faultline/dashboard_dist/assets/") and n.endswith(".js") for n in wheel_names), (
+              "Missing bundled dashboard JS assets in wheel"
+          )
+          assert "faultline/__init__.py" in wheel_names, "Missing faultline/__init__.py in wheel"
+          assert any(n.endswith(".dist-info/licenses/LICENSE") for n in wheel_names), "Missing LICENSE in wheel"
+          forbidden_wheel_dirs = {"tests", ".env", ".agentmesh", ".faultline", ".pytest_cache", ".ruff_cache"}
+          for name in wheel_names:
+              parts = set(name.split("/"))
+              assert not (parts & forbidden_wheel_dirs) and not name.endswith((".db", ".sqlite", ".sqlite3")), (
+                  f"Forbidden entry in wheel: {name}"
+              )
 
           with tarfile.open(sdist, "r:gz") as tf:
               sdist_names = tf.getnames()
-          forbidden_fragments = ("/.env", "/.agentmesh/", "/.faultline/", "/smoke-artifacts/", "/node_modules/", ".db")
+          assert sdist_names, "Empty sdist archive"
+          roots = {entry.split("/", 1)[0] for entry in sdist_names}
+          assert len(roots) == 1, f"Expected single root directory in sdist, got {roots}"
+          rel_paths = {entry.split("/", 1)[1].rstrip("/") for entry in sdist_names if "/" in entry}
+          assert "LICENSE" in rel_paths, "Missing LICENSE in sdist"
+          assert "dashboard/dist/index.html" in rel_paths, "Missing dashboard/dist/index.html in sdist"
+
+          forbidden_dirs = {
+              ".env",
+              ".agentmesh",
+              ".faultline",
+              ".pytest_cache",
+              ".ruff_cache",
+              "smoke-artifacts",
+              "node_modules",
+              "tests",
+              "__pycache__",
+          }
+          forbidden_suffixes = (".env", ".db", ".sqlite", ".sqlite3", ".pyc", ".pyo")
           for entry in sdist_names:
-              if entry.endswith(".env.example"):
+              rel = entry.split("/", 1)[1].rstrip("/") if "/" in entry else ""
+              if not rel or rel == ".env.example" or rel.endswith("/.env.example"):
                   continue
-              assert not any(bad in entry for bad in forbidden_fragments), f"Unexpected dev/secret file in sdist: {entry}"
-          print(f"Verified wheel ({len(wheel_names)} files) and sdist ({len(sdist_names)} entries)")
+              parts = set(rel.split("/"))
+              assert not (parts & forbidden_dirs), f"Forbidden directory/file in sdist: {entry}"
+              assert not rel.endswith(forbidden_suffixes) and ".db-" not in rel, (
+                  f"Forbidden artifact in sdist: {entry}"
+              )
+
+          print(f"Verified {wheel} ({len(wheel_names)} files) and {sdist} ({len(sdist_names)} entries) for v{expected_version}")
           EOF
-      - name: Smoke-test wheel in clean virtual environment
+      - name: Smoke-test built wheel in clean virtual environment
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
         run: |
+          set -euo pipefail
           python -m venv /tmp/clean-faultline-venv
+          /tmp/clean-faultline-venv/bin/pip install --upgrade pip
           /tmp/clean-faultline-venv/bin/pip install dist/*.whl
-          /tmp/clean-faultline-venv/bin/python -c "import faultline; from faultline.dashboard import dashboard_dist_dir; assert dashboard_dist_dir() is not None; print(faultline.__version__)"
-          /tmp/clean-faultline-venv/bin/faultline version
+          cd /tmp
+          cli_ver="$(/tmp/clean-faultline-venv/bin/faultline version)"
+          test "$cli_ver" = "$EXPECTED_VERSION"
           /tmp/clean-faultline-venv/bin/faultline --help > /dev/null
+          /tmp/clean-faultline-venv/bin/python - <<'EOF'
+          import os
+          import tempfile
+          from pathlib import Path
+
+          import faultline
+          from faultline import FaultlineClient, InMemoryExporter, flush, init, observe, score, shutdown, span, trace
+          from faultline.dashboard import dashboard_dist_dir
+          from faultline.storage import SQLiteStore
+
+          assert all((FaultlineClient, InMemoryExporter, flush, init, observe, score, shutdown, span, trace))
+          expected = os.environ["EXPECTED_VERSION"]
+          assert faultline.__version__ == expected, f"Expected {expected}, got {faultline.__version__}"
+          assert Path(faultline.__file__).resolve().is_relative_to(Path("/tmp/clean-faultline-venv"))
+
+          dist_dir = dashboard_dist_dir()
+          assert dist_dir is not None and (dist_dir / "index.html").is_file()
+          assert any((dist_dir / "assets").glob("*.js"))
+
+          with tempfile.TemporaryDirectory(prefix="faultline-wheel-smoke-") as tmp:
+              db_path = Path(tmp) / "smoke.db"
+              init(db_path=str(db_path), service_name="wheel-smoke")
+
+              @observe(kind="tool")
+              def ping(msg: str) -> str:
+                  return msg
+
+              with trace("wheel.smoke", session_id="wheel-session") as root:
+                  trace_id = root.trace_id
+                  with span("wheel.step", kind="tool") as step:
+                      step.set_output({"pong": ping("ok")})
+
+              assert flush(timeout=5.0)
+              shutdown(timeout=5.0)
+
+              store = SQLiteStore(db_path)
+              try:
+                  saved = store.get_observable_trace(trace_id)
+                  assert saved is not None and saved["workflow_name"] == "wheel.smoke"
+                  assert saved["service_name"] == "wheel-smoke"
+                  assert len(store.list_tool_calls(trace_id)) >= 1
+              finally:
+                  store.close()
+          EOF
       - name: Upload dist artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -72,7 +211,7 @@ jobs:
 
   publish-testpypi:
     needs: build-and-verify
-    if: ${{ inputs.publish }}
+    if: ${{ inputs.publish == true }}
     runs-on: ubuntu-latest
     environment:
       name: testpypi
@@ -84,6 +223,29 @@ jobs:
         with:
           name: testpypi-dist
           path: dist/
+      - name: Verify artifact version matches build before publish
+        env:
+          EXPECTED_VERSION: ${{ needs.build-and-verify.outputs.version }}
+        run: |
+          python - <<'EOF'
+          import email.parser
+          import glob
+          import os
+          import zipfile
+
+          expected_version = os.environ["EXPECTED_VERSION"]
+          wheels = glob.glob("dist/*.whl")
+          sdists = glob.glob("dist/*.tar.gz")
+          assert len(wheels) == 1 and len(sdists) == 1, f"Unexpected dist contents: {wheels} {sdists}"
+          with zipfile.ZipFile(wheels[0]) as zf:
+              meta_name = next(n for n in zf.namelist() if n.endswith(".dist-info/METADATA"))
+              meta = email.parser.Parser().parsestr(zf.read(meta_name).decode("utf-8"))
+          assert meta["Name"] == "faultline-ai"
+          assert meta["Version"] == expected_version, (
+              f"Artifact version {meta['Version']!r} != {expected_version!r}"
+          )
+          print(f"Confirmed artifacts ready for TestPyPI publish: faultline-ai=={expected_version}")
+          EOF
       - name: Publish distribution to TestPyPI (never production PyPI)
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
@@ -91,15 +253,120 @@ jobs:
           skip-existing: true
 
   verify-testpypi-install:
-    needs: publish-testpypi
-    if: ${{ inputs.publish }}
+    needs: [build-and-verify, publish-testpypi]
+    if: ${{ inputs.publish == true }}
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
-      - name: Install from TestPyPI into isolated venv
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install runtime deps from PyPI and faultline-ai solely from TestPyPI
+        env:
+          EXPECTED_VERSION: ${{ needs.build-and-verify.outputs.version }}
+          RUNTIME_DEPS_JSON: ${{ needs.build-and-verify.outputs.runtime_deps }}
         run: |
+          set -euo pipefail
           python -m venv /tmp/testpypi-verify-venv
           /tmp/testpypi-verify-venv/bin/pip install --upgrade pip
-          # Install runtime deps from PyPI, then faultline-ai from TestPyPI without waiting on mirror propagation
-          /tmp/testpypi-verify-venv/bin/pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ "faultline-ai"
-          /tmp/testpypi-verify-venv/bin/python -c "import faultline; print('Installed faultline version:', faultline.__version__)"
-          /tmp/testpypi-verify-venv/bin/faultline version
+
+          python - <<'EOF'
+          import json
+          import os
+          import subprocess
+
+          deps = json.loads(os.environ["RUNTIME_DEPS_JSON"])
+          if deps:
+              subprocess.run(
+                  [
+                      "/tmp/testpypi-verify-venv/bin/pip",
+                      "install",
+                      "--no-cache-dir",
+                      "--index-url",
+                      "https://pypi.org/simple/",
+                      *deps,
+                  ],
+                  check=True,
+              )
+          EOF
+
+          delays=(0 5 10 15 20 30 30 30)
+          installed=0
+          for idx in "${!delays[@]}"; do
+            delay="${delays[$idx]}"
+            if [ "$delay" -gt 0 ]; then
+              echo "Waiting ${delay}s for TestPyPI index propagation of faultline-ai==${EXPECTED_VERSION} (attempt $((idx + 1))/${#delays[@]})..."
+              sleep "$delay"
+            fi
+            if /tmp/testpypi-verify-venv/bin/pip install \
+                --no-cache-dir \
+                --no-deps \
+                --index-url https://test.pypi.org/simple/ \
+                "faultline-ai==${EXPECTED_VERSION}"; then
+              installed=1
+              break
+            fi
+          done
+          if [ "$installed" -ne 1 ]; then
+            echo "::error::Failed to install faultline-ai==${EXPECTED_VERSION} solely from TestPyPI (https://test.pypi.org/simple/) after ${#delays[@]} attempts"
+            exit 1
+          fi
+      - name: Verify TestPyPI CLI, SDK imports, dashboard assets, and local SQLite tracing
+        env:
+          EXPECTED_VERSION: ${{ needs.build-and-verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd /tmp
+          cli_ver="$(/tmp/testpypi-verify-venv/bin/faultline version)"
+          test "$cli_ver" = "$EXPECTED_VERSION"
+          /tmp/testpypi-verify-venv/bin/faultline --help > /dev/null
+          /tmp/testpypi-verify-venv/bin/python - <<'EOF'
+          import os
+          import tempfile
+          from pathlib import Path
+
+          import faultline
+          from faultline import FaultlineClient, InMemoryExporter, flush, init, observe, score, shutdown, span, trace
+          from faultline.dashboard import dashboard_dist_dir
+          from faultline.storage import SQLiteStore
+
+          assert all((FaultlineClient, InMemoryExporter, flush, init, observe, score, shutdown, span, trace))
+          expected = os.environ["EXPECTED_VERSION"]
+          assert faultline.__version__ == expected, f"Expected {expected}, got {faultline.__version__}"
+          assert Path(faultline.__file__).resolve().is_relative_to(Path("/tmp/testpypi-verify-venv")), (
+              f"Unexpected import location: {faultline.__file__}"
+          )
+
+          dist_dir = dashboard_dist_dir()
+          assert dist_dir is not None and (dist_dir / "index.html").is_file(), "Missing bundled dashboard index.html"
+          assert any((dist_dir / "assets").glob("*.js")), "Missing bundled dashboard JS assets"
+
+          with tempfile.TemporaryDirectory(prefix="faultline-testpypi-smoke-") as tmp:
+              db_path = Path(tmp) / "smoke.db"
+              init(db_path=str(db_path), service_name="testpypi-smoke")
+
+              @observe(kind="tool")
+              def ping(msg: str) -> str:
+                  return msg
+
+              with trace("testpypi.smoke", session_id="testpypi-session") as root:
+                  trace_id = root.trace_id
+                  with span("testpypi.step", kind="tool") as step:
+                      step.set_output({"pong": ping("ok")})
+
+              assert flush(timeout=5.0)
+              shutdown(timeout=5.0)
+
+              store = SQLiteStore(db_path)
+              try:
+                  saved = store.get_observable_trace(trace_id)
+                  assert saved is not None, "Local SQLite smoke trace was not persisted"
+                  assert saved["workflow_name"] == "testpypi.smoke"
+                  assert saved["service_name"] == "testpypi-smoke"
+                  tools = store.list_tool_calls(trace_id)
+                  assert len(tools) >= 1, f"Expected persisted tool call, got {tools}"
+              finally:
+                  store.close()
+
+          print(f"Verified TestPyPI install faultline-ai=={faultline.__version__} (CLI, SDK, dashboard, local SQLite tracing)")
+          EOF
