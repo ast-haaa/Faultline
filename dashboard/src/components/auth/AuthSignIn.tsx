@@ -1,6 +1,6 @@
 import { AlertCircle, ArrowRight, Github, LoaderCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { getAuthConfig, getAuthMe } from '../../api'
+import { getAuthConfig, getAuthMe, isUnauthorizedError } from '../../api'
 import type { AuthConfig } from '../../types'
 import { FaultlineLogo } from '../ui/FaultlineLogo'
 
@@ -27,31 +27,63 @@ const REASONS: Record<string, { title: string; description: string }> = {
   },
 }
 
+interface SignInError {
+  title: string
+  description: string
+}
+
+function safeRedirectTarget(raw: string | null): string {
+  const candidate = (raw ?? '').trim()
+  if (!candidate.startsWith('/') || candidate.startsWith('//') || candidate.includes('\\') || /[\r\n\0]/.test(candidate)) {
+    return '/dashboard'
+  }
+  return candidate
+}
+
 export function AuthSignIn() {
   const [config, setConfig] = useState<AuthConfig | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<SignInError | null>(null)
   const params = new URLSearchParams(window.location.search)
   const reason = params.get('reason')
   const failure = reason ? REASONS[reason] : null
+  const redirectTarget = safeRedirectTarget(params.get('redirect_to'))
 
   const load = async () => {
     setLoading(true)
-    setError('')
+    setError(null)
+    let nextConfig: AuthConfig
     try {
-      const nextConfig = await getAuthConfig()
+      nextConfig = await getAuthConfig()
       setConfig(nextConfig)
-      if (!nextConfig.oauth_enabled) {
-        window.location.replace('/dashboard')
-        return
-      }
+    } catch (caught) {
+      setError({
+        title: 'Authentication settings could not be loaded',
+        description: caught instanceof Error ? caught.message : 'Could not load authentication settings.',
+      })
+      setLoading(false)
+      return
+    }
+
+    if (!nextConfig.oauth_enabled) {
+      window.location.replace(redirectTarget)
+      return
+    }
+
+    try {
       const me = await getAuthMe()
       if (me.authenticated) {
-        window.location.replace('/dashboard')
+        window.location.replace(redirectTarget)
         return
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not load authentication settings.')
+      const message = caught instanceof Error ? caught.message : ''
+      if (!isUnauthorizedError(message)) {
+        setError({
+          title: 'Could not verify your session',
+          description: message || 'Unable to check current authentication status.',
+        })
+      }
     } finally {
       setLoading(false)
     }
@@ -62,8 +94,8 @@ export function AuthSignIn() {
   }, [])
 
   const continueWithGitHub = () => {
-    const redirectTo = params.get('redirect_to') || '/dashboard'
-    window.location.assign(`/auth/github/login?redirect_to=${encodeURIComponent(redirectTo)}`)
+    const loginBase = config?.github_login_url || '/auth/github/login'
+    window.location.assign(`${loginBase}?redirect_to=${encodeURIComponent(redirectTarget)}`)
   }
 
   return (
@@ -93,9 +125,9 @@ export function AuthSignIn() {
             <div className="mb-5 flex gap-3 rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-[13.5px] text-danger-text">
               <AlertCircle className="mt-0.5 size-4 shrink-0" strokeWidth={1.7} />
               <div>
-                <div className="font-medium">{failure?.title ?? 'Authentication settings could not be loaded'}</div>
+                <div className="font-medium">{error?.title ?? failure?.title}</div>
                 <div className="mt-0.5 leading-relaxed opacity-85">
-                  {failure?.description ?? error}
+                  {error?.description ?? failure?.description}
                 </div>
               </div>
             </div>

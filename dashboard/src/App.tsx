@@ -200,8 +200,7 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
           if (!active) return
           setAuthMe(me)
           if (cfg.oauth_enabled && !me.authenticated) {
-            const loginBase = cfg.github_login_url || '/auth/github/login'
-            window.location.replace(`/auth/sign-in?reason=session_expired&redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
+            window.location.replace(`/auth/sign-in?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
             return
           }
           setAuthReady(true)
@@ -209,8 +208,7 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
           if (!active) return
           const msg = errorText(caught)
           if (cfg.oauth_enabled && isUnauthorizedError(msg)) {
-            const loginBase = cfg.github_login_url || '/auth/github/login'
-            window.location.replace(`/auth/sign-in?reason=session_expired&redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
+            window.location.replace(`/auth/sign-in?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
             return
           }
           setAuthMe(null)
