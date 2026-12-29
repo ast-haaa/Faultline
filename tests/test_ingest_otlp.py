@@ -277,7 +277,7 @@ def test_openinference_and_vercel_ai_sdk_attributes(db_url):
 
 
 def test_capture_content_can_be_disabled(tmp_path, monkeypatch):
-    monkeypatch.setenv("AGENTMESH_CAPTURE_CONTENT", "false")
+    monkeypatch.setenv("FAULTLINE_CAPTURE_CONTENT", "false")
     store = SQLiteStore(tmp_path / "faultline.db")
     store.ingest_spans(decode_json(otlp([root_span(), llm_span()])))
 
@@ -310,8 +310,8 @@ def test_otlp_http_endpoint_accepts_json_gzip_and_requires_auth(db_url, monkeypa
         client.post("/v1/traces", content=b"not json", headers={"Content-Type": "application/json"}).status_code == 400
     )
 
-    monkeypatch.setenv("AGENTMESH_AUTH_MODE", "api_key")
-    monkeypatch.setenv("AGENTMESH_API_KEY", "secret-key")
+    monkeypatch.setenv("FAULTLINE_AUTH_MODE", "api_key")
+    monkeypatch.setenv("FAULTLINE_API_KEY", "secret-key")
     secured = TestClient(create_app(db_path))
     assert secured.post("/v1/traces", content=body, headers={"Content-Type": "application/json"}).status_code == 401
     assert (
@@ -322,6 +322,8 @@ def test_otlp_http_endpoint_accepts_json_gzip_and_requires_auth(db_url, monkeypa
         ).status_code
         == 200
     )
+    assert secured.get("/api/sessions", headers={"X-Faultline-Api-Key": "secret-key"}).status_code == 200
+    # Deprecated header alias remains accepted for existing exporters
     assert secured.get("/api/sessions", headers={"x-agentmesh-api-key": "secret-key"}).status_code == 200
 
 

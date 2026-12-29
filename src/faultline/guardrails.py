@@ -19,7 +19,7 @@ recorded on the span and appears on the dashboard's Guardrails page.
 
 If policies cannot be loaded (for example the server is unreachable), guardrails keep using the
 last policies they loaded. With no policies loaded yet, calls are allowed unless
-``AGENTMESH_GUARDRAILS_FAIL_CLOSED=true``.
+``FAULTLINE_GUARDRAILS_FAIL_CLOSED=true``.
 """
 
 from __future__ import annotations

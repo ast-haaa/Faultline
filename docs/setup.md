@@ -198,7 +198,7 @@ faultline replay <trace_id> --mode live --allow-side-effects
 
 ## 7. Environment Configuration
 
-Faultline reads configuration from environment variables and CLI flags (supporting legacy `AGENTMESH_*` fallbacks).
+Faultline reads configuration from environment variables and CLI flags (supporting deprecated `AGENTMESH_*` fallbacks).
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
@@ -316,7 +316,7 @@ def provider():
 
 
 async def main() -> None:
-    store = SQLiteStore(os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path())
+    store = SQLiteStore(os.getenv("FAULTLINE_DB") or default_db_path())
 
     workflow = Workflow("my-first-faultline-workflow", store=store)
     workflow.add_agent(
@@ -845,14 +845,13 @@ By default, Docker Compose seeds demo data into a named SQLite volume.
 Skip reseeding:
 
 ```bash
-FAULTLINE_DEMO_SEED=false AGENTMESH_DEMO_SEED=false docker compose up
+FAULTLINE_DEMO_SEED=false docker compose up
 ```
 
 Windows PowerShell:
 
 ```powershell
 $env:FAULTLINE_DEMO_SEED="false"
-$env:AGENTMESH_DEMO_SEED="false"
 docker compose up
 ```
 

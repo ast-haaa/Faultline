@@ -297,7 +297,7 @@ def main(argv: list[str] | None = None, *, prog: str = "faultline") -> None:
     alerts_add.add_argument("--format", choices=["json", "slack", "discord"])
     alerts_add.add_argument(
         "--secret",
-        help="Sign payloads with HMAC-SHA256 (X-Faultline-Signature / X-AgentMesh-Signature header)",
+        help="Sign payloads with HMAC-SHA256 (X-Faultline-Signature header)",
     )
     alerts_add.add_argument("--workflow")
     alerts_add.add_argument("--environment")

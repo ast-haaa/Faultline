@@ -4,17 +4,17 @@ import { debug, envAny, envFlagAny } from "./util.js";
 import { VERSION } from "./version.js";
 
 export interface InitOptions {
-  /** Faultline server (or any OTLP/HTTP JSON receiver). Default: FAULTLINE_ENDPOINT (or AGENTMESH_ENDPOINT) or http://127.0.0.1:8787 */
+  /** Faultline server (or any OTLP/HTTP JSON receiver). Default: FAULTLINE_ENDPOINT (deprecated: AGENTMESH_ENDPOINT) or http://127.0.0.1:8787 */
   endpoint?: string;
-  /** Sent as a Bearer token. Default: FAULTLINE_API_KEY (or AGENTMESH_API_KEY) */
+  /** Sent as a Bearer token. Default: FAULTLINE_API_KEY (deprecated: AGENTMESH_API_KEY) */
   apiKey?: string;
-  /** Default: FAULTLINE_SERVICE_NAME, AGENTMESH_SERVICE_NAME, OTEL_SERVICE_NAME, or "faultline-app" */
+  /** Default: FAULTLINE_SERVICE_NAME, OTEL_SERVICE_NAME (deprecated: AGENTMESH_SERVICE_NAME), or "faultline-app" */
   serviceName?: string;
-  /** Default: FAULTLINE_ENVIRONMENT (or AGENTMESH_ENVIRONMENT) */
+  /** Default: FAULTLINE_ENVIRONMENT (deprecated: AGENTMESH_ENVIRONMENT) */
   environment?: string;
   /** Set false (or FAULTLINE_TRACING_ENABLED=false) to turn tracing into a no-op. */
   enabled?: boolean;
-  /** Record inputs, outputs, and prompts. Default: FAULTLINE_CAPTURE_CONTENT (or AGENTMESH_CAPTURE_CONTENT) or true */
+  /** Record inputs, outputs, and prompts. Default: FAULTLINE_CAPTURE_CONTENT (deprecated: AGENTMESH_CAPTURE_CONTENT) or true */
   captureContent?: boolean;
   flushIntervalMs?: number;
   maxBatchSize?: number;

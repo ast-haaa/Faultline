@@ -104,8 +104,8 @@ def payload(spans, swarm_id=None, service="research-swarm"):
     resource = [attr("service.name", service), attr("deployment.environment.name", "production")]
     if swarm_id:
         resource += [
-            attr("agentmesh.swarm.id", swarm_id),
-            attr("agentmesh.swarm.name", "market research"),
+            attr("faultline.swarm.id", swarm_id),
+            attr("faultline.swarm.name", "market research"),
         ]
     return {
         "resourceSpans": [
@@ -125,19 +125,19 @@ WORKER_TRACES = [f"{index:032x}" for index in range(1, 7)]
 def seed_otel_swarm(store):
     """An orchestrator trace plus six worker traces in other processes, linked to the planner span."""
     message = {
-        "name": "agentmesh.agent.message",
+        "name": "faultline.agent.message",
         "timeUnixNano": str(BASE_NS + 2_000_000_000),
         "attributes": [
-            attr("agentmesh.message.to", "writer"),
-            attr("agentmesh.message.content", "draft outline"),
+            attr("faultline.message.to", "writer"),
+            attr("faultline.message.content", "draft outline"),
         ],
     }
     handoff = {
-        "name": "agentmesh.agent.message",
+        "name": "faultline.agent.message",
         "timeUnixNano": str(BASE_NS + 30_000_000_000),
         "attributes": [
-            attr("agentmesh.message.to", "reviewer"),
-            attr("agentmesh.message.kind", "handoff"),
+            attr("faultline.message.to", "reviewer"),
+            attr("faultline.message.kind", "handoff"),
         ],
     }
     store.ingest_spans(
@@ -177,7 +177,7 @@ def seed_otel_swarm(store):
                     {
                         "traceId": ORCH,
                         "spanId": PLANNER,
-                        "attributes": [attr("agentmesh.link.type", "spawned_by")],
+                        "attributes": [attr("faultline.link.type", "spawned_by")],
                     }
                 ],
             ),
@@ -266,7 +266,7 @@ def test_sdk_swarm_across_threads_with_messages_and_links(tmp_path):
         @faultline.observe(kind="agent")
         def researcher(topic: str) -> str:
             with faultline.span("chat gpt-4.1", kind="llm", attributes={"gen_ai.request.model": "gpt-4.1"}) as call:
-                call.set_attribute("agentmesh.cost_usd", 0.01)
+                call.set_attribute("faultline.cost_usd", 0.01)
             faultline.send_message("writer", {"topic": topic})
             return topic
 
@@ -318,8 +318,8 @@ def test_sdk_swarm_across_threads_with_messages_and_links(tmp_path):
 
 def test_sdk_swarm_attributes_links_and_process_swarm(monkeypatch):
     exporter = InMemoryExporter()
-    monkeypatch.setenv("AGENTMESH_SWARM_ID", "swarm_from_env")
-    monkeypatch.setenv("AGENTMESH_SWARM_NAME", "batch")
+    monkeypatch.setenv("FAULTLINE_SWARM_ID", "swarm_from_env")
+    monkeypatch.setenv("FAULTLINE_SWARM_NAME", "batch")
     faultline.init(exporter=exporter)
     try:
         with faultline.trace("env worker"):
@@ -367,11 +367,11 @@ def test_message_content_respects_capture(tmp_path, monkeypatch):
     store = create_store(str(tmp_path / "private.db"))
     trace_id = "e" * 32
     event = {
-        "name": "agentmesh.agent.message",
+        "name": "faultline.agent.message",
         "timeUnixNano": str(BASE_NS),
         "attributes": [
-            attr("agentmesh.message.to", "b"),
-            attr("agentmesh.message.content", "customer SSN 123"),
+            attr("faultline.message.to", "b"),
+            attr("faultline.message.content", "customer SSN 123"),
         ],
     }
     store.ingest_spans(
@@ -467,7 +467,7 @@ def test_analysis_depth_and_cost_insights():
 
 
 def test_swarm_halt_stops_every_agent_in_the_swarm(tmp_path, monkeypatch):
-    monkeypatch.setenv("AGENTMESH_GUARDRAILS_REFRESH_SECONDS", "0")
+    monkeypatch.setenv("FAULTLINE_GUARDRAILS_REFRESH_SECONDS", "0")
     db = str(tmp_path / "halt.db")
     faultline.init(db_path=db, service_name="swarm-app", flush_interval=0.05)
     store = create_store(db)
@@ -669,7 +669,7 @@ def test_the_rollup_folds_batches_whatever_order_they_arrive_in(db_url):
                         "resource": {
                             "attributes": [
                                 attr("service.name", "fleet"),
-                                attr("agentmesh.swarm.id", "swarm_folded"),
+                                attr("faultline.swarm.id", "swarm_folded"),
                             ]
                         },
                         "scopeSpans": [
@@ -730,3 +730,55 @@ def test_a_database_with_the_old_keyed_swarms_table_is_rebuilt(tmp_path):
     assert rolled["started_at"] == "2025-12-31", "the earliest start across rows wins"
     assert rolled["name"] == "old run", "a later row without a name must not erase it"
     store.close()
+
+
+def test_legacy_agentmesh_swarm_telemetry_remains_compatible(db_url, monkeypatch):
+    """Older exporters emitting agentmesh.swarm.* / agentmesh.agent.message still ingest cleanly."""
+    store = create_store(db_url)
+    legacy_msg = {
+        "name": "agentmesh.agent.message",
+        "timeUnixNano": str(BASE_NS + 1_000_000_000),
+        "attributes": [
+            attr("agentmesh.message.to", "writer"),
+            attr("agentmesh.message.content", "legacy message"),
+        ],
+    }
+    legacy_payload = {
+        "resourceSpans": [
+            {
+                "resource": {
+                    "attributes": [
+                        attr("service.name", "legacy-svc"),
+                        attr("agentmesh.swarm.id", "swarm_legacy"),
+                        attr("agentmesh.swarm.name", "legacy swarm"),
+                    ]
+                },
+                "scopeSpans": [
+                    {
+                        "scope": {"name": "legacy"},
+                        "spans": [
+                            agent("9" * 32, "91" * 8, "planner", start=0, end=5, events=[legacy_msg]),
+                        ],
+                    }
+                ],
+            }
+        ]
+    }
+    store.ingest_spans(decode_json(legacy_payload))
+    detail = store.get_swarm("swarm_legacy")
+    assert detail["name"] == "legacy swarm"
+    assert detail["messages"][0]["to_agent"] == "writer"
+    store.close()
+
+    exporter = InMemoryExporter()
+    monkeypatch.setenv("AGENTMESH_SWARM_ID", "swarm_legacy_env")
+    monkeypatch.setenv("AGENTMESH_SWARM_NAME", "legacy-env-batch")
+    faultline.init(exporter=exporter)
+    try:
+        with faultline.trace("legacy env worker"):
+            pass
+        faultline.flush()
+    finally:
+        faultline.shutdown()
+    assert exporter.spans[0].attributes["faultline.swarm.id"] == "swarm_legacy_env"
+    assert exporter.spans[0].attributes["faultline.swarm.name"] == "legacy-env-batch"

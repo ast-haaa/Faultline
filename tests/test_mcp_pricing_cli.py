@@ -191,9 +191,9 @@ def test_pricing_normalization_and_cache_math():
 
 
 def test_pricing_overrides_and_litellm_sync_format(tmp_path, monkeypatch):
-    monkeypatch.setenv("AGENTMESH_PRICING_FILE", str(tmp_path / "pricing.json"))
+    monkeypatch.setenv("FAULTLINE_PRICING_FILE", str(tmp_path / "pricing.json"))
     monkeypatch.setenv(
-        "AGENTMESH_PRICING_JSON",
+        "FAULTLINE_PRICING_JSON",
         json.dumps(
             [
                 {
@@ -209,7 +209,7 @@ def test_pricing_overrides_and_litellm_sync_format(tmp_path, monkeypatch):
     assert pricing.estimate_model_cost("openai", "gpt-4o", 1_000_000, 1_000_000).cost_usd == pytest.approx(2.0)
     assert pricing.estimate_model_cost("openai", "gpt-4o", 1_000_000, 0).status == "exact"
     monkeypatch.setenv(
-        "AGENTMESH_PRICING_JSON",
+        "FAULTLINE_PRICING_JSON",
         json.dumps(
             [
                 {

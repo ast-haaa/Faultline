@@ -41,7 +41,7 @@ def test_supabase_and_postgres_dsn_normalization(monkeypatch: pytest.MonkeyPatch
     assert normalize_postgres_dsn(explicit) == explicit
 
     # Docker Compose local hostname `postgres` does not inject sslmode automatically unless configured
-    docker_dsn = "postgresql://agentmesh:agentmesh@postgres:5432/agentmesh"
+    docker_dsn = "postgresql://faultline:faultline@postgres:5432/faultline"
     assert normalize_postgres_dsn(docker_dsn, cloud_mode=True) == docker_dsn
 
     # Loopback local dev stays clean; FAULTLINE_DB_SSLMODE overrides when unset in DSN

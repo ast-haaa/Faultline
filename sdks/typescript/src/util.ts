@@ -60,6 +60,8 @@ export function envFlagAny(names: string[], fallback: boolean): boolean {
   return !["0", "false", "no", "off"].includes(raw.trim().toLowerCase());
 }
 
+const warnedLegacyEnv = new Set<string>();
+
 export function env(name: string): string | undefined {
   return typeof process !== "undefined" ? process.env?.[name] : undefined;
 }
@@ -67,7 +69,13 @@ export function env(name: string): string | undefined {
 export function envAny(...names: string[]): string | undefined {
   for (const name of names) {
     const value = env(name);
-    if (value !== undefined && value !== "") return value;
+    if (value !== undefined && value !== "") {
+      if (name.startsWith("AGENTMESH_") && names[0] && !name.startsWith(names[0]) && !warnedLegacyEnv.has(name)) {
+        warnedLegacyEnv.add(name);
+        console.warn(`[faultline] Environment variable "${name}" is deprecated; use "${names[0]}" instead.`);
+      }
+      return value;
+    }
   }
   return undefined;
 }

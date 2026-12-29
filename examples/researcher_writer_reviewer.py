@@ -6,7 +6,7 @@ from faultline.settings import default_db_path
 
 
 async def main() -> None:
-    store = SQLiteStore(os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path())
+    store = SQLiteStore(os.getenv("FAULTLINE_DB") or default_db_path())
     provider = MockModelProvider(
         [
             "Research: production teams need traces, retries, cost attribution, and replay.",

@@ -21,8 +21,8 @@ its next call, in every process, and the halt stays until a person releases it o
 page. In ``monitor`` mode the breach is recorded and nothing is stopped.
 
 Enforcement is not instant: a swarm is stopped once its spans have been exported (about a second),
-the server has evaluated the limits (``AGENTMESH_SWARM_LIMIT_INTERVAL_SECONDS``, default 15), and
-the agents have polled the halt (``AGENTMESH_GUARDRAILS_REFRESH_SECONDS``, default 5). Use per-trace
+the server has evaluated the limits (``FAULTLINE_SWARM_LIMIT_INTERVAL_SECONDS``, default 15), and
+the agents have polled the halt (``FAULTLINE_GUARDRAILS_REFRESH_SECONDS``, default 5). Use per-trace
 limits for instant, in-process caps and swarm limits for the total.
 """
 
@@ -50,7 +50,7 @@ from faultline.protocols import (
 from faultline.tenant import current_workspace_id
 from faultline.types import JsonObject, utc_now
 
-logger = logging.getLogger("agentmesh.swarm_limits")
+logger = logging.getLogger("faultline.swarm_limits")
 
 # Only swarms that are still running (or were active in the last few minutes) are worth halting.
 RECENTLY_ACTIVE_MINUTES = 5

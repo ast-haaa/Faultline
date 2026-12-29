@@ -2,7 +2,7 @@
 
 Frameworks that already emit OpenTelemetry (OpenAI Agents SDK via
 OpenInference, Pydantic AI / Logfire, LangGraph, CrewAI, Vercel AI SDK, ...)
-don't need these: point their OTLP exporter at ``http://<agentmesh>/v1/traces``.
+don't need these: point their OTLP exporter at ``http://<faultline>/v1/traces``.
 """
 
 from faultline.integrations.anthropic_sdk import instrument_anthropic, uninstrument_anthropic

@@ -18,12 +18,17 @@ def _fake_dist(root: Path, marker: str) -> Path:
 
 def test_override_directory_wins(tmp_path, monkeypatch):
     override = _fake_dist(tmp_path / "custom", "override")
-    monkeypatch.setenv("AGENTMESH_DASHBOARD_DIR", str(override))
+    monkeypatch.setenv("FAULTLINE_DASHBOARD_DIR", str(override))
     assert dashboard_dist_dir() == override
+
+    legacy_override = _fake_dist(tmp_path / "legacy-custom", "legacy")
+    monkeypatch.delenv("FAULTLINE_DASHBOARD_DIR")
+    monkeypatch.setenv("AGENTMESH_DASHBOARD_DIR", str(legacy_override))
+    assert dashboard_dist_dir() == legacy_override
 
 
 def test_missing_override_falls_back_to_checkout_then_bundle(tmp_path, monkeypatch):
-    monkeypatch.setenv("AGENTMESH_DASHBOARD_DIR", str(tmp_path / "does-not-exist"))
+    monkeypatch.setenv("FAULTLINE_DASHBOARD_DIR", str(tmp_path / "does-not-exist"))
     resolved = dashboard_dist_dir()
     checkout = REPO_ROOT / "dashboard" / "dist"
     if (checkout / "index.html").is_file():
@@ -34,7 +39,7 @@ def test_missing_override_falls_back_to_checkout_then_bundle(tmp_path, monkeypat
 
 
 def test_app_serves_react_build_and_assets(tmp_path, monkeypatch):
-    monkeypatch.setenv("AGENTMESH_DASHBOARD_DIR", str(_fake_dist(tmp_path / "dist", "served")))
+    monkeypatch.setenv("FAULTLINE_DASHBOARD_DIR", str(_fake_dist(tmp_path / "dist", "served")))
     client = TestClient(create_app(tmp_path / "faultline.db"))
 
     assert "served" in client.get("/").text
@@ -152,6 +157,7 @@ def test_ensure_dashboard_build_skips_npm_install_when_disallowed(tmp_path, monk
 
     calls: list[list[str]] = []
     monkeypatch.delenv("FAULTLINE_MODE", raising=False)
+    monkeypatch.delenv("FAULTLINE_DASHBOARD_DIR", raising=False)
     monkeypatch.delenv("FAULTLINE_DASHBOARD_DIR", raising=False)
     monkeypatch.delenv("AGENTMESH_DASHBOARD_DIR", raising=False)
     monkeypatch.setattr(dashboard, "dashboard_source_dir", lambda: src_dash)

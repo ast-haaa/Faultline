@@ -14,7 +14,7 @@ def safe_file_summary(arguments, context):
 
 
 async def main() -> None:
-    store = SQLiteStore(os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path())
+    store = SQLiteStore(os.getenv("FAULTLINE_DB") or default_db_path())
     sample = Path(".faultline/sample_tool_input.txt")
     sample.parent.mkdir(parents=True, exist_ok=True)
     sample.write_text("Faultline traces safe local tool calls with input, output, duration, and status.", encoding="utf-8")

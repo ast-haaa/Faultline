@@ -65,7 +65,7 @@ cost = (input - cache_read - cache_write) x input_rate
 
 A model's price is resolved in this order:
 
-1. **Overrides** from `FAULTLINE_PRICING_JSON` (or `AGENTMESH_PRICING_JSON`)
+1. **Overrides** from `FAULTLINE_PRICING_JSON` (deprecated `AGENTMESH_PRICING_JSON` accepted)
 2. **Local providers** (Ollama, vLLM, LM Studio, llama.cpp, mock): always `local/free`
 3. **Synced community prices** from `faultline pricing sync` (`.faultline/pricing.json` or `FAULTLINE_PRICING_FILE`)
 4. **Built-in table**: current Claude models (including Fable 5.1, Opus 5, Sonnet 5, Haiku 4.5 and prompt-cache rates), Gemini 2.5, and common OpenAI models
@@ -97,7 +97,7 @@ export FAULTLINE_PRICING_JSON='[
 `model` accepts glob patterns and `provider` accepts `*`. The shorthand
 `{"my-model": {"prompt": 0.002, "completion": 0.006}}` (USD per 1K tokens) is still accepted.
 
-If your instrumentation already knows the exact cost, send it as the `faultline.cost_usd` (or `agentmesh.cost_usd`) span
+If your instrumentation already knows the exact cost, send it as the `faultline.cost_usd` (or deprecated `agentmesh.cost_usd`) span
 attribute (or `span.set_usage(..., cost_usd=...)` in the SDK) and it is recorded with status `exact`.
 
 ---

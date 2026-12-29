@@ -18,7 +18,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace import Status, StatusCode
 
-endpoint = os.getenv("FAULTLINE_OTLP_ENDPOINT") or os.getenv("AGENTMESH_OTLP_ENDPOINT") or "http://127.0.0.1:8787/v1/traces"
+endpoint = os.getenv("FAULTLINE_OTLP_ENDPOINT") or "http://127.0.0.1:8787/v1/traces"
 provider = TracerProvider(resource=Resource.create({"service.name": "research-bot", "deployment.environment.name": "dev"}))
 provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint)))
 tracer = provider.get_tracer("example")

@@ -6,7 +6,8 @@ services:
       FAULTLINE_MODE: ${FAULTLINE_MODE:-local}
       FAULTLINE_DB_URL: ${FAULTLINE_DB_URL:-${AGENTMESH_DB_URL:-/data/faultline.db}}
       FAULTLINE_DEMO_SEED: ${FAULTLINE_DEMO_SEED:-true}
-      AGENTMESH_DEMO_SEED: ${AGENTMESH_DEMO_SEED:-true}
+      # Optional deprecated fallback; leave unset unless migrating an older .env with AGENTMESH_DEMO_SEED=false
+      AGENTMESH_DEMO_SEED: ${AGENTMESH_DEMO_SEED:-}
       # Set FAULTLINE_AUTH_MODE=api_key and FAULTLINE_API_KEY in .env (or your shell) before exposing beyond localhost.
       FAULTLINE_AUTH_MODE: ${FAULTLINE_AUTH_MODE:-${AGENTMESH_AUTH_MODE:-none}}
       FAULTLINE_API_KEY: ${FAULTLINE_API_KEY:-${AGENTMESH_API_KEY:-}}

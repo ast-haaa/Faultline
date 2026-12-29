@@ -621,8 +621,8 @@ class Span:
         self._tokens: list[tuple[contextvars.ContextVar[Any], contextvars.Token[Any]]] = []
         self._trace_attributes = trace_attributes
         self.links: list[dict[str, Any]] = []
-        # The swarm this span belongs to: the innermost agentmesh.swarm(), else its parent's, else
-        # the process's (AGENTMESH_SWARM_ID).
+        # The swarm this span belongs to: the innermost faultline.swarm(), else its parent's, else
+        # the process's (FAULTLINE_SWARM_ID).
         self._swarm: SwarmRef | None = (
             swarm or _swarm_context.get() or (parent._swarm if parent is not None else None) or _process_swarm()
         )
@@ -771,7 +771,8 @@ class Span:
     ) -> Span:
         """Link this span to a span in another trace (an OpenTelemetry span link).
 
-        ``link_type`` is recorded as ``agentmesh.link.type``: ``spawned_by`` connects an agent's trace
+        ``link_type`` is recorded as ``faultline.link.type`` (legacy ``agentmesh.link.type``
+        accepted on ingest): ``spawned_by`` connects an agent's trace
         to the span that started it, ``handoff`` to the agent that handed work over.
         """
         self.links.append(
@@ -1018,7 +1019,7 @@ class SwarmRef:
 class Swarm:
     """A group of agents working as one run. Every span started inside belongs to it.
 
-    ``with agentmesh.swarm("research"):`` for agents in one process; pass :func:`swarm_context` to
+    ``with faultline.swarm("research"):`` for agents in one process; pass :func:`swarm_context` to
     workers elsewhere and start their work with ``faultline.trace(..., spawned_by=context)``.
     """
 

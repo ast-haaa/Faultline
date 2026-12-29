@@ -19,7 +19,7 @@ Get a Slack, Discord, or webhook notification when agents start failing, spend j
 
 Runs are traces from every source: the OTLP endpoint, the Python and TypeScript SDKs, and the Faultline runtime.
 
-**Aggregate rules** (`failure_rate`, `failure_count`, `cost`, `latency_p95`) notify when the threshold is crossed, remind every `cooldown` while it stays crossed, and send a **resolved** notification when it recovers. **Per-item rules** (`trace_cost`, `loop_detected`, and every kind in the next section) notify once for each new offending trace, destination, or swarm, and never resolve — an anomaly happened, it does not unhappen. Up to five ids travel with the notification, as dashboard links when `FAULTLINE_PUBLIC_URL` (or `AGENTMESH_PUBLIC_URL`) is set.
+**Aggregate rules** (`failure_rate`, `failure_count`, `cost`, `latency_p95`) notify when the threshold is crossed, remind every `cooldown` while it stays crossed, and send a **resolved** notification when it recovers. **Per-item rules** (`trace_cost`, `loop_detected`, and every kind in the next section) notify once for each new offending trace, destination, or swarm, and never resolve — an anomaly happened, it does not unhappen. Up to five ids travel with the notification, as dashboard links when `FAULTLINE_PUBLIC_URL` is set.
 
 Filters narrow a rule to part of your traffic: `workflow`, `environment` (`deployment.environment.name`), `service` (`service.name`), and `source` (`otlp`, `sdk`, `runtime`, `file`).
 
@@ -143,7 +143,7 @@ The format is detected from the URL (`hooks.slack.com` → Slack, `discord.com` 
 
 ### Verify signatures
 
-With a secret, each request carries `X-Faultline-Timestamp` and `X-Faultline-Signature: sha256=<hex>` (as well as legacy `X-AgentMesh-Timestamp` / `X-AgentMesh-Signature`), an HMAC-SHA256 of `"<timestamp>.<raw body>"`:
+With a secret, each request carries `X-Faultline-Timestamp` and `X-Faultline-Signature: sha256=<hex>`, an HMAC-SHA256 of `"<timestamp>.<raw body>"`:
 
 ```python
 import hashlib, hmac, time

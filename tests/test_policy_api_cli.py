@@ -172,8 +172,8 @@ def test_decisions_halts_and_approvals_api(db_url):
 
 
 def test_guardrail_endpoints_require_auth(tmp_path, monkeypatch):
-    monkeypatch.setenv("AGENTMESH_AUTH_MODE", "api_key")
-    monkeypatch.setenv("AGENTMESH_API_KEY", "secret")
+    monkeypatch.setenv("FAULTLINE_AUTH_MODE", "api_key")
+    monkeypatch.setenv("FAULTLINE_API_KEY", "secret")
     client = TestClient(create_app(tmp_path / "auth.db"))
     assert client.get("/api/guardrails/runtime").status_code == 401
     assert client.post("/api/halts", json={"scope": "all"}).status_code == 401

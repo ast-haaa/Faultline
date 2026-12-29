@@ -1,8 +1,8 @@
 """Framework-agnostic span ingestion.
 
 Anything that can describe a finished span -- an OpenTelemetry exporter, the
-AgentMesh SDK, a trace file -- is converted to :class:`SpanData` and written
-into the same tables the AgentMesh runtime uses, so the dashboard, CLI, replay,
+Faultline SDK, a trace file -- is converted to :class:`SpanData` and written
+into the same tables the Faultline runtime uses, so the dashboard, CLI, replay,
 cost analytics, and MCP server work for traces produced by any framework.
 
 Attribute conventions understood (first match wins):
@@ -668,7 +668,7 @@ def _upsert_trace(
         (ws, trace_id),
     ).fetchone()
     if existing is not None and existing["source"] == "runtime":
-        return  # the AgentMesh runtime owns this trace record
+        return  # the Faultline runtime owns this trace record
 
     previous = json.loads(existing["metadata_json"] or "{}") if existing is not None else {}
     previous = previous if isinstance(previous, dict) else {}

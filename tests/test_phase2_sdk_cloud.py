@@ -34,7 +34,7 @@ from tests.conftest import POSTGRES_URL, _reset_postgres
 
 requires_postgres = pytest.mark.skipif(
     not POSTGRES_URL,
-    reason="set AGENTMESH_TEST_POSTGRES_URL to run PostgreSQL tests",
+    reason="set FAULTLINE_TEST_POSTGRES_URL to run PostgreSQL tests",
 )
 
 
@@ -348,7 +348,7 @@ def test_integrations_status_distinguishes_demo_from_real_ingestion_and_idempote
                                             "value": {"intValue": 20},
                                         },
                                         {
-                                            "key": "agentmesh.cost_usd",
+                                            "key": "faultline.cost_usd",
                                             "value": {"doubleValue": 0.0005},
                                         },
                                     ],
@@ -616,7 +616,7 @@ def _oauth_login_client_http(base_url: str, code: str) -> tuple[httpx.Client, di
 def test_postgres_concurrent_ingestion_idempotency_and_rls_isolation(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Run against real PostgreSQL when AGENTMESH_TEST_POSTGRES_URL is configured."""
+    """Run against real PostgreSQL when FAULTLINE_TEST_POSTGRES_URL is configured."""
     assert POSTGRES_URL is not None
     _reset_postgres(POSTGRES_URL)
     _configure_cloud_env(monkeypatch, FAULTLINE_DB_URL=POSTGRES_URL)

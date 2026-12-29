@@ -3,7 +3,7 @@
     import faultline
     from faultline.evaluators import Contains, LLMJudge
 
-    faultline.init()                       # or init(endpoint="http://agentmesh:8787")
+    faultline.init()                       # or init(endpoint="http://faultline:8787")
 
     result = faultline.run_experiment(
         "refund-questions",                # dataset name, id, or a list of {"input", "expected"} dicts

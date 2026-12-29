@@ -18,7 +18,7 @@ from faultline import AgentHalted, ApprovalDenied, PolicyViolation
 from faultline.settings import default_db_path
 from faultline.stores import create_store
 
-DB = os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path()
+DB = os.getenv("FAULTLINE_DB") or default_db_path()
 POLICY = """
 name: guardrails-example
 mode: enforce

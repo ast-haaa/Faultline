@@ -25,10 +25,10 @@ offending trace, destination, or swarm, and never resolve: an anomaly happened, 
 
 A swarm kind measures the swarm's totals across every process in it; the window chooses which
 swarms are looked at — those active in it. Alerts tell a person; they stop nothing. To stop a swarm
-that is growing out of control, give it ``swarm:`` limits in a policy (see :mod:`agentmesh.swarm_limits`).
+that is growing out of control, give it ``swarm:`` limits in a policy (see :mod:`faultline.swarm_limits`).
 
-The server checks rules every ``AGENTMESH_ALERT_INTERVAL_SECONDS`` (default 60, ``0`` disables);
-``agentmesh alerts check`` runs one pass, e.g. from cron.
+The server checks rules every ``FAULTLINE_ALERT_INTERVAL_SECONDS`` (default 60, ``0`` disables);
+``faultline alerts check`` runs one pass, e.g. from cron.
 """
 
 from __future__ import annotations

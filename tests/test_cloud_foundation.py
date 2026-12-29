@@ -33,7 +33,7 @@ from tests.conftest import POSTGRES_URL, _reset_postgres
 
 requires_postgres = pytest.mark.skipif(
     not POSTGRES_URL,
-    reason="set AGENTMESH_TEST_POSTGRES_URL to run PostgreSQL tests",
+    reason="set FAULTLINE_TEST_POSTGRES_URL to run PostgreSQL tests",
 )
 
 
@@ -450,11 +450,11 @@ def test_strict_multi_tenant_isolation_api_keys_replay_exports_and_streams(tmp_p
                                     "value": {"stringValue": f"svc-{secret_tag}"},
                                 },
                                 {
-                                    "key": "agentmesh.swarm.id",
+                                    "key": "faultline.swarm.id",
                                     "value": {"stringValue": shared_swarm_id},
                                 },
                                 {
-                                    "key": "agentmesh.swarm.name",
+                                    "key": "faultline.swarm.name",
                                     "value": {"stringValue": f"swarm-{secret_tag}"},
                                 },
                             ]
@@ -487,7 +487,7 @@ def test_strict_multi_tenant_isolation_api_keys_replay_exports_and_streams(tmp_p
                                                 "value": {"intValue": "8"},
                                             },
                                             {
-                                                "key": "agentmesh.agent",
+                                                "key": "faultline.agent",
                                                 "value": {"stringValue": f"agent-{secret_tag}"},
                                             },
                                             {
@@ -824,7 +824,7 @@ def test_local_mode_cli_db_commands_and_rls_sql(tmp_path):
 
 @requires_postgres
 def test_postgres_real_multi_tenant_migrations_pooling_and_rls():
-    """Run against a real PostgreSQL instance when AGENTMESH_TEST_POSTGRES_URL is configured."""
+    """Run against a real PostgreSQL instance when FAULTLINE_TEST_POSTGRES_URL is configured."""
     assert POSTGRES_URL is not None
     _reset_postgres(POSTGRES_URL)
     store = create_store(POSTGRES_URL)

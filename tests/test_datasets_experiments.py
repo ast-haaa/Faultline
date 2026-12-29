@@ -294,8 +294,8 @@ def test_dataset_and_experiment_api(db_url):
     assert client.get("/api/datasets/faq").status_code == 404
 
 
-class _AgentMeshStub(BaseHTTPRequestHandler):
-    """Minimal stand-in for a remote AgentMesh server."""
+class _FaultlineStub(BaseHTTPRequestHandler):
+    """Minimal stand-in for a remote Faultline server."""
 
     posted: list[tuple[str, dict]] = []
 
@@ -349,7 +349,7 @@ class _AgentMeshStub(BaseHTTPRequestHandler):
 
 
 def test_run_experiment_against_a_remote_server():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _AgentMeshStub)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _FaultlineStub)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     faultline.init(endpoint=f"http://127.0.0.1:{server.server_port}", api_key="k", flush_interval=0.05)
@@ -357,19 +357,19 @@ def test_run_experiment_against_a_remote_server():
         result = faultline.run_experiment("remote set", lambda value: value * 2, [ExactMatch()], name="remote")
         assert [item.output for item in result.results] == [4, 6] and result.results[0].scores[0].passed is True
         # The server returned one item per page; the SDK kept reading until it had item_count items.
-        assert [path.rsplit("offset=", 1)[1] for path in _AgentMeshStub.pages] == ["0", "1"]
+        assert [path.rsplit("offset=", 1)[1] for path in _FaultlineStub.pages] == ["0", "1"]
         assert result.url.endswith(f"experiment={result.experiment_id}")
         with pytest.raises(KeyError):
             faultline.run_experiment("missing", lambda value: value, [])
     finally:
         faultline.shutdown()
         server.shutdown()
-    paths = [path for path, _ in _AgentMeshStub.posted]
+    paths = [path for path, _ in _FaultlineStub.posted]
     assert "/v1/traces" in paths and "/api/scores" in paths
-    experiment_posts = [payload for path, payload in _AgentMeshStub.posted if path == "/api/experiments"]
+    experiment_posts = [payload for path, payload in _FaultlineStub.posted if path == "/api/experiments"]
     assert experiment_posts[0]["status"] == "running"
     assert experiment_posts[-1]["status"] == "completed" and experiment_posts[-1]["results"][0]["output"] == 4
-    score_post = next(payload for path, payload in _AgentMeshStub.posted if path == "/api/scores")
+    score_post = next(payload for path, payload in _FaultlineStub.posted if path == "/api/scores")
     assert score_post["passed"] is True and score_post["metadata"]["item_id"] == "a"
 
 
@@ -378,7 +378,12 @@ def _cli(*args, db):
     import subprocess
     import sys
 
-    env = {**os.environ, "PYTHONPATH": os.path.abspath("src"), "AGENTMESH_ENDPOINT": ""}
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.path.abspath("src"),
+        "FAULTLINE_ENDPOINT": "",
+        "AGENTMESH_ENDPOINT": "",
+    }
     return subprocess.run(
         [sys.executable, "-m", "faultline.cli", "--db", str(db), *args],
         capture_output=True,

@@ -1,6 +1,6 @@
 # Configuration
 
-Faultline reads configuration from environment variables (supporting legacy `AGENTMESH_*` fallbacks for backward compatibility). Set them in a `.env` file (auto-loaded if `python-dotenv` is installed) or export them in your shell.
+Faultline reads configuration from environment variables (supporting deprecated `AGENTMESH_*` fallbacks for backward compatibility). Set them in a `.env` file (auto-loaded if `python-dotenv` is installed) or export them in your shell.
 
 ```bash
 pip install -e ".[dotenv]"   # enables .env auto-loading
@@ -13,7 +13,7 @@ pip install -e ".[dotenv]"   # enables .env auto-loading
 | Variable | Default | Description |
 |---|---|---|
 | `FAULTLINE_MODE` | `local` | `local` for SQLite loopback defaults; `cloud` for fail-closed PostgreSQL + auth mode (see [cloud-setup.md](cloud-setup.md)) |
-| `DATABASE_URL` / `FAULTLINE_DB_URL` | `.faultline/faultline.db` | SQLite file path (or `sqlite:///path`) or PostgreSQL DSN (`postgresql://user:pass@host/db`); preserves existing `.agentmesh/agentmesh.db` automatically |
+| `DATABASE_URL` / `FAULTLINE_DB_URL` | `.faultline/faultline.db` | SQLite file path (or `sqlite:///path`) or PostgreSQL DSN (`postgresql://user:pass@host/db`); preserves existing deprecated `.agentmesh/faultline.db` automatically |
 | `FAULTLINE_HOST` | `127.0.0.1` | Dashboard bind host |
 | `FAULTLINE_PORT` | `8787` | Dashboard port |
 | `FAULTLINE_AUTH_MODE` | `none` (`oauth` in cloud) | `none` for open local access, `api_key` for shared bearer token, or `oauth` (`github`) for GitHub OAuth + workspace keys |
@@ -122,7 +122,7 @@ See [guardrails.md](guardrails.md).
 
 | Variable | Default | Description |
 |---|---|---|
-| `FAULTLINE_DEMO_SEED` / `AGENTMESH_DEMO_SEED` | `true` | Whether the Docker image seeds demo data on first start |
+| `FAULTLINE_DEMO_SEED` | `true` | Whether the Docker image seeds demo data on first start (deprecated `AGENTMESH_DEMO_SEED` accepted) |
 | `FAULTLINE_LOG_LEVEL` | `info` | Log verbosity: `debug`, `info`, `warning`, `error` |
 
 ---

@@ -75,7 +75,7 @@ LIMITS: dict[str, str] = {
 }
 # Limits for a whole swarm, counted across every process and trace in it. Unlike per-trace limits
 # they cannot be checked inside one agent, so the server evaluates them from the spans it has and
-# halts the swarm when one is broken. See agentmesh.swarm_limits.
+# halts the swarm when one is broken. See faultline.swarm_limits.
 SWARM_LIMITS: dict[str, str] = {
     "max_agents": "Agents started in one swarm",
     "max_concurrent_agents": "Agents running at the same time",

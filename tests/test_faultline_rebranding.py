@@ -68,6 +68,39 @@ def test_dashboard_accepts_faultline_and_legacy_api_key_headers(tmp_path, monkey
     assert client.get("/api/traces", headers={"X-AgentMesh-Api-Key": "secret-token"}).status_code == 200
 
 
+def test_legacy_agentmesh_env_and_db_path_emit_deprecation_warning(tmp_path, monkeypatch) -> None:
+    import warnings
+
+    import faultline.settings as settings_mod
+
+    monkeypatch.chdir(tmp_path)
+    legacy_dir = tmp_path / ".agentmesh"
+    legacy_dir.mkdir()
+    (legacy_dir / "faultline.db").write_bytes(b"")
+
+    settings_mod._WARNED_LEGACY_IDENTIFIERS.clear()
+    monkeypatch.delenv("FAULTLINE_PORT", raising=False)
+    monkeypatch.setenv("AGENTMESH_PORT", "9123")
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("always")
+        assert settings_mod.resolve_port() == 9123
+        assert settings_mod.default_db_path() == ".agentmesh/faultline.db"
+    messages = [str(w.message) for w in recorded if issubclass(w.category, DeprecationWarning)]
+    assert any("AGENTMESH_PORT" in m and "FAULTLINE_PORT" in m for m in messages)
+    assert any(".agentmesh/faultline.db" in m and ".faultline/faultline.db" in m for m in messages)
+
+    # Primary FAULTLINE_* configuration emits zero deprecation warnings
+    settings_mod._WARNED_LEGACY_IDENTIFIERS.clear()
+    monkeypatch.setenv("FAULTLINE_PORT", "9124")
+    (tmp_path / ".faultline").mkdir()
+    (tmp_path / ".faultline" / "faultline.db").write_bytes(b"")
+    with warnings.catch_warnings(record=True) as clean_recorded:
+        warnings.simplefilter("always")
+        assert settings_mod.resolve_port() == 9124
+        assert settings_mod.default_db_path() == ".faultline/faultline.db"
+    assert not [w for w in clean_recorded if issubclass(w.category, DeprecationWarning)]
+
+
 def test_faultline_cli_version_doctor_and_help(tmp_path) -> None:
     db_path = tmp_path / "cli.db"
     help_res = subprocess.run(

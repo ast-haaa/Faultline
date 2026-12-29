@@ -36,7 +36,7 @@ claude mcp add faultline -- faultline mcp --db /absolute/path/to/.faultline/faul
 
 If `faultline` is installed in a virtual environment, use the full path to that environment's
 `faultline` executable (or `python -m faultline.cli`). You can also set `FAULTLINE_DB_URL`
-(or `AGENTMESH_DB_URL`) instead of passing `--db`.
+(or deprecated `AGENTMESH_DB_URL`) instead of passing `--db`.
 
 ## Tools
 

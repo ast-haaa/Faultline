@@ -20,7 +20,7 @@ import time
 import faultline
 from faultline.settings import default_db_path
 
-DB = os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path()
+DB = os.getenv("FAULTLINE_DB") or default_db_path()
 RESEARCHERS = 12
 TOPICS = ["hyperscaler capex", "cooling vendors", "power constraints", "chip supply", "pricing", "regulation"]
 

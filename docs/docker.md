@@ -20,7 +20,7 @@ Open [http://127.0.0.1:8787](http://127.0.0.1:8787). Demo data is seeded automat
 2. Installs Faultline with the `otlp` and `postgres` extras, so the OTLP receiver accepts protobuf as well as JSON and PostgreSQL works without rebuilding
 3. Starts the dashboard server (UI, REST API, and `POST /v1/traces`)
 4. Mounts a named Docker volume for the SQLite database (data persists across restarts); `docker-compose.postgres.yml` switches to PostgreSQL
-5. Seeds demo traces on start (`FAULTLINE_DEMO_SEED=true` / `AGENTMESH_DEMO_SEED=true`; this resets the database each start)
+5. Seeds demo traces on start (`FAULTLINE_DEMO_SEED=true`; this resets the database each start)
 6. Publishes port `8787` on `127.0.0.1` only
 
 ## Sending Traces to the Container
@@ -41,14 +41,13 @@ From another container on the same Compose network, use `http://dashboard:8787`.
 Demo seeding resets the database on every start. To keep your own traces, turn it off:
 
 ```bash
-FAULTLINE_DEMO_SEED=false AGENTMESH_DEMO_SEED=false docker compose up
+FAULTLINE_DEMO_SEED=false docker compose up
 ```
 
 On Windows PowerShell:
 
 ```powershell
 $env:FAULTLINE_DEMO_SEED = "false"
-$env:AGENTMESH_DEMO_SEED = "false"
 docker compose up
 ```
 
@@ -56,11 +55,11 @@ docker compose up
 
 ## Environment Variables in Docker
 
-`docker-compose.yml` reads these from your shell or from a `.env` file next to it (legacy `AGENTMESH_*` variables also work as fallbacks):
+`docker-compose.yml` reads these from your shell or from a `.env` file next to it (deprecated `AGENTMESH_*` variables also work as fallbacks):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `FAULTLINE_DEMO_SEED` / `AGENTMESH_DEMO_SEED` | `true` | Reset and seed demo data on start |
+| `FAULTLINE_DEMO_SEED` | `true` | Reset and seed demo data on start (deprecated `AGENTMESH_DEMO_SEED` accepted) |
 | `FAULTLINE_AUTH_MODE` | `none` | `api_key` to require a key for the UI, REST API, and `/v1/traces` |
 | `FAULTLINE_API_KEY` | _(empty)_ | The key clients send as `Authorization: Bearer <key>` |
 | `FAULTLINE_CAPTURE_CONTENT` | `true` | `false` stores usage, cost, and timing without prompt/response text |
@@ -72,7 +71,6 @@ docker compose up
 ```dotenv
 # .env
 FAULTLINE_DEMO_SEED=false
-AGENTMESH_DEMO_SEED=false
 FAULTLINE_AUTH_MODE=api_key
 FAULTLINE_API_KEY=change-me-to-a-long-random-string
 ```
@@ -93,7 +91,7 @@ The default Compose file keeps traces in SQLite on a Docker volume. To run Fault
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml up --build
 ```
 
-It starts `postgres:17` with a persistent volume, sets `FAULTLINE_DB_URL` for the dashboard, and turns demo seeding off so restarts keep your data (set `FAULTLINE_DEMO_SEED=true` or `AGENTMESH_DEMO_SEED=true` to load the demo, which clears the database). Change `POSTGRES_PASSWORD` (and the password in `FAULTLINE_DB_URL`) before using it beyond your machine. To use an existing database, set `FAULTLINE_DB_URL=postgresql://...` in `.env` with the base Compose file. See [configuration.md](configuration.md#postgresql).
+It starts `postgres:17` with a persistent volume, sets `FAULTLINE_DB_URL` for the dashboard, and turns demo seeding off so restarts keep your data (set `FAULTLINE_DEMO_SEED=true` to load the demo, which clears the database). Change `POSTGRES_PASSWORD` (and the password in `FAULTLINE_DB_URL`) before using it beyond your machine. To use an existing database, set `FAULTLINE_DB_URL=postgresql://...` in `.env` with the base Compose file. See [configuration.md](configuration.md#postgresql).
 
 ---
 

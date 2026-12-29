@@ -44,7 +44,7 @@ with faultline.trace("research", spawned_by=task["context"]):
     researcher(task["topic"])
 ```
 
-`spawned_by` starts a new trace, joins the worker to the swarm, and links the trace to the planner's span (an OpenTelemetry span link with `faultline.link.type = spawned_by` / `agentmesh.link.type = spawned_by`), which is how the planner → researcher edge is drawn.
+`spawned_by` starts a new trace, joins the worker to the swarm, and links the trace to the planner's span (an OpenTelemetry span link with `faultline.link.type = spawned_by`; legacy `agentmesh.link.type` accepted), which is how the planner → researcher edge is drawn.
 
 For a worker launched with a whole process per swarm, set `FAULTLINE_SWARM_ID` (and optionally `FAULTLINE_SWARM_NAME`) in its environment instead: every trace the process starts joins that swarm.
 

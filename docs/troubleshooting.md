@@ -10,7 +10,7 @@ faultline dashboard --host 127.0.0.1 --port 8790
 
 ## SQLite Database Locked
 
-Stop any running dashboard using the same `.faultline/faultline.db` (or legacy `.agentmesh/agentmesh.db`), then retry:
+Stop any running dashboard using the same `.faultline/faultline.db` (or deprecated `.agentmesh/faultline.db`), then retry:
 
 ```bash
 faultline demo seed --reset
@@ -46,7 +46,7 @@ Ollama examples require a local daemon and model. The test suite mocks Ollama an
 
 ## API Key Not Configured
 
-If `FAULTLINE_AUTH_MODE=api_key` (or `AGENTMESH_AUTH_MODE=api_key`), set `FAULTLINE_API_KEY` and send `Authorization: Bearer <key>`.
+If `FAULTLINE_AUTH_MODE=api_key`, set `FAULTLINE_API_KEY` and send `Authorization: Bearer <key>`.
 
 ## Empty Dashboard
 

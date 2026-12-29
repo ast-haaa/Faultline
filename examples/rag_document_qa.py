@@ -23,7 +23,7 @@ def chunk_text(text: str, size: int = 140) -> list[str]:
 
 
 async def main() -> None:
-    store = SQLiteStore(os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path())
+    store = SQLiteStore(os.getenv("FAULTLINE_DB") or default_db_path())
     retriever = RetrievalEngine(SQLiteVectorStore(store), top_k=2)
     document = (
         "Faultline records traces, spans, model calls, tool calls, memory operations, "

@@ -55,11 +55,11 @@ def seed_hosts(store, hosts, prefix="e", seconds_ago=20, swarm_id=None):
 
 def message(to, agent_name, seconds_ago):
     return {
-        "name": "agentmesh.agent.message",
+        "name": "faultline.agent.message",
         "timeUnixNano": at(seconds_ago),
         "attributes": [
-            attr("agentmesh.message.to", to),
-            attr("agentmesh.message.from", agent_name),
+            attr("faultline.message.to", to),
+            attr("faultline.message.from", agent_name),
         ],
     }
 
@@ -251,7 +251,7 @@ def test_swarm_loop_needs_work_coming_back(db_url):
 
 def test_swarm_alerts_link_to_the_swarm_page(db_url, monkeypatch):
     store = create_store(db_url)
-    monkeypatch.setenv("AGENTMESH_PUBLIC_URL", "https://mesh.example.com/")
+    monkeypatch.setenv("FAULTLINE_PUBLIC_URL", "https://faultline.example.com/")
     seed_fleet(store, agents=6)
     rule(
         store,
@@ -262,7 +262,7 @@ def test_swarm_alerts_link_to_the_swarm_page(db_url, monkeypatch):
     )
     fired = fire(store)
     body = render_payload({**fired[0], "rule": {"name": "Swarm too big"}}, "json")
-    assert body["links"] == [f"https://mesh.example.com/?page=swarms&swarm={SWARM_ID}"]
+    assert body["links"] == [f"https://faultline.example.com/?page=swarms&swarm={SWARM_ID}"]
     store.close()
 
 

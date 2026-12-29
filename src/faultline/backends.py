@@ -9,7 +9,7 @@ each table has to declare which of three contracts it needs.
     Rows accumulate and are folded when they are read. Two rows with the same identity are
     *meaningful*, not a mistake, so a backend must never deduplicate them. :data:`swarms` is the
     case to keep in mind: every ingest batch appends what it saw, and
-    :data:`agentmesh.swarms.SWARM_ROLLUP` takes the earliest start, the latest end, and any name.
+    :data:`faultline.swarms.SWARM_ROLLUP` takes the earliest start, the latest end, and any name.
 
 ``REPLACE``
     One row per primary key, whole rows, last write wins — what ``insert or replace``,

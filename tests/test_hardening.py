@@ -30,7 +30,7 @@ from faultline.validation import validate_traces
 async def _run_context_rich_workflow(store: SQLiteStore):
     retriever = RetrievalEngine(SQLiteVectorStore(store), top_k=1)
     await retriever.ingest(
-        {"faultline.md": "AgentMesh traces model calls, tools, approvals, memory, and RAG retrievals."}
+        {"faultline.md": "Faultline traces model calls, tools, approvals, memory, and RAG retrievals."}
     )
 
     @tool(

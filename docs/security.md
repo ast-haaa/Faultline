@@ -63,7 +63,7 @@ The default is `FAULTLINE_AUTH_MODE=none` (open access), which is correct for lo
 
 - Only `http`/`https` webhook URLs are accepted, and redirects are never followed.
 - Webhook URLs (which often embed a token, as Slack's do) and signing secrets are masked in API responses and the dashboard.
-- With `--secret` / `channel.secret`, payloads carry `X-Faultline-Timestamp` and `X-Faultline-Signature` (plus legacy `X-AgentMesh-*` headers; HMAC-SHA256 over `"<timestamp>.<body>"`) so receivers can reject forged calls. See [alerts.md](alerts.md#verify-signatures).
+- With `--secret` / `channel.secret`, payloads carry `X-Faultline-Timestamp` and `X-Faultline-Signature` (HMAC-SHA256 over `"<timestamp>.<body>"`) so receivers can reject forged calls. See [alerts.md](alerts.md#verify-signatures).
 - The server makes outbound requests to the URLs in alert rules. Turn on API-key auth before exposing it, so that only trusted clients can create rules.
 
 ---
@@ -143,7 +143,7 @@ Do not open a public GitHub issue for security vulnerabilities — use the GitHu
 
 By default, all trace data stays on your machine:
 
-- SQLite database at `.faultline/faultline.db` (or existing `.agentmesh/agentmesh.db`)
+- SQLite database at `.faultline/faultline.db` (or deprecated existing `.agentmesh/faultline.db`)
 - Dashboard API bound to `127.0.0.1` (not exposed to the network)
 - No telemetry sent to Anthropic or any third party
 - No cloud account required

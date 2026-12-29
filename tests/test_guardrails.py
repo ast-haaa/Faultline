@@ -30,7 +30,7 @@ approval: {timeout_seconds: 5}
 @pytest.fixture
 def guarded(db_url, monkeypatch):
     """The SDK writing to a database, with guardrails reloading policies and halts on every call."""
-    monkeypatch.setenv("AGENTMESH_GUARDRAILS_REFRESH_SECONDS", "0")
+    monkeypatch.setenv("FAULTLINE_GUARDRAILS_REFRESH_SECONDS", "0")
     client = faultline.init(db_path=db_url, service_name="support-bot", flush_interval=0.05)
     client.guardrails.approval_poll_seconds = 0.02
     store = create_store(db_url)
@@ -235,13 +235,13 @@ def test_halt_validation(guarded):
 def test_cost_limit_counts_llm_spend_and_disabled_policies_are_ignored(guarded):
     saved = guarded.create_policy({"spec": {"name": "budget", "limits": {"max_cost_usd": 1}}})
 
-    def chat():
+    def chat(attr_name: str = "faultline.cost_usd"):
         with faultline.span("chat", kind="llm", attributes={"gen_ai.request.model": "gpt-4.1"}) as call:
-            call.set_attribute("agentmesh.cost_usd", 0.6)
+            call.set_attribute(attr_name, 0.6)
 
     with faultline.trace("expensive"):
         chat()
-        chat()  # spend crosses $1 during this call, which completes
+        chat("agentmesh.cost_usd")  # legacy cost attribute still counts toward limit
         with pytest.raises(PolicyViolation, match="limit"):
             chat()
 
@@ -299,7 +299,7 @@ def test_policy_file_from_environment(tmp_path, monkeypatch):
         "name: from-file\nrules:\n  - {name: no-shell, match: {tool: shell}, action: deny}\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("AGENTMESH_POLICY_FILE", str(policy_file))
+    monkeypatch.setenv("FAULTLINE_POLICY_FILE", str(policy_file))
     faultline.init(exporter=InMemoryExporter())
     try:
 
@@ -424,7 +424,7 @@ async def test_runtime_tool_calls_and_agents_are_guarded(tmp_path, monkeypatch):
     )
     from faultline.errors import FaultlineError
 
-    monkeypatch.setenv("AGENTMESH_GUARDRAILS_REFRESH_SECONDS", "0")
+    monkeypatch.setenv("FAULTLINE_GUARDRAILS_REFRESH_SECONDS", "0")
     store = SQLiteStore(tmp_path / "runtime.db")
     store.create_policy(
         {

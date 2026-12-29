@@ -9,7 +9,7 @@ Faultline supports two explicit operating modes controlled by `FAULTLINE_MODE`:
 
 ## 1. Local Startup
 
-Start Faultline locally with SQLite (existing `.faultline/faultline.db` or legacy `.agentmesh/agentmesh.db`):
+Start Faultline locally with SQLite (`.faultline/faultline.db`, or deprecated `.agentmesh/faultline.db`):
 
 ```bash
 pip install -e ".[otlp]"

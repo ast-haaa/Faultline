@@ -25,7 +25,7 @@ def unstable_tool(arguments, context):
 
 
 async def main() -> None:
-    store = SQLiteStore(os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path())
+    store = SQLiteStore(os.getenv("FAULTLINE_DB") or default_db_path())
     agent = Agent(
         "debugger",
         "Debugging agent",

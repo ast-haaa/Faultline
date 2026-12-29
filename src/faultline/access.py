@@ -399,7 +399,7 @@ def access_for_traces(conn: sqlite3.Connection, trace_ids: Iterable[str], limit:
 
 
 def record_payload(target: str, kind: str = "other", operation: str = "read", detail: str | None = None) -> JsonObject:
-    """Attributes for the ``agentmesh.resource.access`` span event (used by the SDK)."""
+    """Attributes for the ``faultline.resource.access`` span event (used by the SDK)."""
     return {
         "faultline.access.target": target,
         "faultline.access.kind": kind if kind in KINDS else "other",

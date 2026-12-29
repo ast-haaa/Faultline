@@ -24,7 +24,7 @@ npm install ./sdks/typescript   # bundled locally as faultline-sdk (not yet publ
 import OpenAI from "openai";
 import { flush, init, instrumentOpenAI, observe, score, trace } from "faultline-sdk";
 
-init({ serviceName: "support-bot" });             // FAULTLINE_ENDPOINT (or AGENTMESH_ENDPOINT), default http://127.0.0.1:8787
+init({ serviceName: "support-bot" });             // FAULTLINE_ENDPOINT, default http://127.0.0.1:8787
 const openai = instrumentOpenAI(new OpenAI());
 
 const lookupOrder = observe(
@@ -55,12 +55,12 @@ Open the dashboard: the trace shows `support_agent` → `lookup_order` and the m
 
 | Option | Env var | Default |
 |---|---|---|
-| `endpoint` | `FAULTLINE_ENDPOINT`, `AGENTMESH_ENDPOINT` | `http://127.0.0.1:8787` |
-| `apiKey` | `FAULTLINE_API_KEY`, `AGENTMESH_API_KEY` | none (sent as `Authorization: Bearer`) |
-| `serviceName` | `FAULTLINE_SERVICE_NAME`, `AGENTMESH_SERVICE_NAME`, `OTEL_SERVICE_NAME` | `faultline-app` |
-| `environment` | `FAULTLINE_ENVIRONMENT`, `AGENTMESH_ENVIRONMENT` | none |
-| `enabled` | `FAULTLINE_TRACING_ENABLED`, `AGENTMESH_TRACING_ENABLED` | `true` |
-| `captureContent` | `FAULTLINE_CAPTURE_CONTENT`, `AGENTMESH_CAPTURE_CONTENT` | `true` (set `false` to keep prompts and outputs out of traces) |
+| `endpoint` | `FAULTLINE_ENDPOINT` *(deprecated: `AGENTMESH_ENDPOINT`)* | `http://127.0.0.1:8787` |
+| `apiKey` | `FAULTLINE_API_KEY` *(deprecated: `AGENTMESH_API_KEY`)* | none (sent as `Authorization: Bearer`) |
+| `serviceName` | `FAULTLINE_SERVICE_NAME`, `OTEL_SERVICE_NAME` *(deprecated: `AGENTMESH_SERVICE_NAME`)* | `faultline-app` |
+| `environment` | `FAULTLINE_ENVIRONMENT` *(deprecated: `AGENTMESH_ENVIRONMENT`)* | none |
+| `enabled` | `FAULTLINE_TRACING_ENABLED` *(deprecated: `AGENTMESH_TRACING_ENABLED`)* | `true` |
+| `captureContent` | `FAULTLINE_CAPTURE_CONTENT` *(deprecated: `AGENTMESH_CAPTURE_CONTENT`)* | `true` (set `false` to keep prompts and outputs out of traces) |
 | `flushIntervalMs`, `maxBatchSize`, `maxQueueSize` | | `1000`, `512`, `10000` |
 | `headers` | | extra HTTP headers |
 | `exporter` | | custom exporter, e.g. `new InMemoryExporter()` in tests |

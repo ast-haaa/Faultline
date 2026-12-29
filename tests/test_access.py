@@ -33,13 +33,13 @@ rules:
 def seed_access(store, capture_content=True):
     """One agent that calls two hosts, reads an index and a table, and fails a request."""
     event = {
-        "name": "agentmesh.resource.access",
+        "name": "faultline.resource.access",
         "timeUnixNano": "1780000000000000000",
         "attributes": [
-            attr("agentmesh.access.target", "customers.invoices"),
-            attr("agentmesh.access.kind", "db"),
-            attr("agentmesh.access.operation", "read"),
-            attr("agentmesh.access.detail", "200 rows"),
+            attr("faultline.access.target", "customers.invoices"),
+            attr("faultline.access.kind", "db"),
+            attr("faultline.access.operation", "read"),
+            attr("faultline.access.detail", "200 rows"),
         ],
     }
     spans = [
@@ -135,6 +135,20 @@ def test_records_from_spans(db_url):
 
     seed_access(store)  # re-ingesting the same spans does not duplicate records
     assert len(store.list_access(trace_id=TRACE_ID)) == 5
+
+    # Legacy agentmesh.resource.access span events remain supported on ingest
+    legacy_trace = "f" * 32
+    legacy_event = {
+        "name": "agentmesh.resource.access",
+        "timeUnixNano": "1780000000000000000",
+        "attributes": [
+            attr("agentmesh.access.target", "legacy.audit_log"),
+            attr("agentmesh.access.kind", "db"),
+            attr("agentmesh.access.operation", "read"),
+        ],
+    }
+    store.ingest_spans(decode_json(payload([agent(legacy_trace, "f1" * 8, "legacy-agent", events=[legacy_event])])))
+    assert any(row["target"] == "legacy.audit_log" for row in store.list_access(trace_id=legacy_trace))
     store.close()
 
 
@@ -184,7 +198,7 @@ def test_host_rules_block_calls_before_they_run():
 
 
 def test_sdk_blocks_a_call_to_an_unapproved_host(tmp_path, monkeypatch):
-    monkeypatch.setenv("AGENTMESH_GUARDRAILS_REFRESH_SECONDS", "0")
+    monkeypatch.setenv("FAULTLINE_GUARDRAILS_REFRESH_SECONDS", "0")
     db = str(tmp_path / "egress.db")
     store = create_store(db)
     store.create_policy({"text": ALLOWLIST})

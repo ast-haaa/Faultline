@@ -13,7 +13,7 @@ from faultline.stores import create_store
 from tests.conftest import POSTGRES_URL, _reset_postgres
 
 requires_postgres = pytest.mark.skipif(
-    not POSTGRES_URL, reason="set AGENTMESH_TEST_POSTGRES_URL to run PostgreSQL tests"
+    not POSTGRES_URL, reason="set FAULTLINE_TEST_POSTGRES_URL to run PostgreSQL tests"
 )
 
 
@@ -249,7 +249,7 @@ def test_legacy_postgres_schema_is_upgraded():
 @requires_postgres
 def test_cli_against_postgres():
     _reset_postgres(POSTGRES_URL)
-    env = {**os.environ, "PYTHONPATH": os.path.abspath("src"), "AGENTMESH_DB_URL": POSTGRES_URL}
+    env = {**os.environ, "PYTHONPATH": os.path.abspath("src"), "FAULTLINE_DB_URL": POSTGRES_URL}
 
     def cli(*args):
         completed = subprocess.run(

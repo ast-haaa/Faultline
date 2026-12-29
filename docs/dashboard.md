@@ -128,7 +128,7 @@ Answers: *is anything on fire right now?*
 - Each rule's menu can enable or disable it, send a test notification, or delete it; **Check now** evaluates every rule immediately
 - Recent notifications with delivery status
 
-Links in the form `/?trace=<trace_id>` open a trace directly (alert notifications use them when `FAULTLINE_PUBLIC_URL` or `AGENTMESH_PUBLIC_URL` is set), `/?page=swarms&swarm=<id>` opens a swarm from a swarm alert, and `/?page=datasets&experiment=<id>` opens an experiment. See [alerts.md](alerts.md).
+Links in the form `/?trace=<trace_id>` open a trace directly (alert notifications use them when `FAULTLINE_PUBLIC_URL` is set), `/?page=swarms&swarm=<id>` opens a swarm from a swarm alert, and `/?page=datasets&experiment=<id>` opens an experiment. See [alerts.md](alerts.md).
 
 ### Workflows
 

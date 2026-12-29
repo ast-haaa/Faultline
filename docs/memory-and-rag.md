@@ -30,7 +30,7 @@ Every read and write is recorded as a `memory.read` or `memory.write` span event
 ```python
 from faultline import SQLiteStore, SQLiteMemoryStore
 
-store = SQLiteStore()                      # opens .faultline/faultline.db (or existing .agentmesh/agentmesh.db)
+store = SQLiteStore()                      # opens .faultline/faultline.db by default
 mem   = SQLiteMemoryStore(store)
 
 # Write a record (agent_name, namespace, key, value)

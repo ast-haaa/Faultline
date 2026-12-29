@@ -16,7 +16,7 @@ from faultline import Contains, ExactMatch, LLMJudge
 from faultline.settings import default_db_path
 from faultline.stores import create_store
 
-DB = os.getenv("FAULTLINE_DB") or os.getenv("AGENTMESH_DB") or default_db_path()
+DB = os.getenv("FAULTLINE_DB") or default_db_path()
 KNOWLEDGE = {
     "refund": "Refunds reach your card within 5 business days.",
     "canada": "Yes, we ship to Canada in 4-7 business days.",

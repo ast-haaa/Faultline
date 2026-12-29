@@ -91,8 +91,8 @@ def test_api_key_auth_mode_protects_sensitive_endpoints(tmp_path, monkeypatch):
     db_path = tmp_path / "faultline.db"
     store = SQLiteStore(db_path)
     result = asyncio.run(_run_observed_workflow(store))
-    monkeypatch.setenv("AGENTMESH_AUTH_MODE", "api_key")
-    monkeypatch.setenv("AGENTMESH_API_KEY", "test-api-key")
+    monkeypatch.setenv("FAULTLINE_AUTH_MODE", "api_key")
+    monkeypatch.setenv("FAULTLINE_API_KEY", "test-api-key")
     client = TestClient(create_app(db_path))
 
     assert client.get("/api/overview").status_code == 401
@@ -340,8 +340,8 @@ def test_websocket_events_require_api_key(tmp_path, monkeypatch):
 
     db_path = tmp_path / "faultline.db"
     seed_demo_data(db_path)
-    monkeypatch.setenv("AGENTMESH_AUTH_MODE", "api_key")
-    monkeypatch.setenv("AGENTMESH_API_KEY", "test-api-key")
+    monkeypatch.setenv("FAULTLINE_AUTH_MODE", "api_key")
+    monkeypatch.setenv("FAULTLINE_API_KEY", "test-api-key")
     client = TestClient(create_app(db_path))
 
     with pytest.raises(WebSocketDisconnect):

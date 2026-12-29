@@ -164,7 +164,7 @@ Limits count what one trace has done. When a call would break a limit, it is den
 | `max_agent_depth` | agents nested more than N deep (agents starting agents starting agents) |
 | `max_child_agents` | an agent starting more than N sub-agents (swarm fan-out) |
 
-Spend and tokens are known only after an LLM call returns, so the call that crosses `max_cost_usd` completes and every later call in the trace is stopped. The SDK counts cost from `faultline.cost_usd` / `agentmesh.cost_usd` or estimates it from token usage and the pricing table.
+Spend and tokens are known only after an LLM call returns, so the call that crosses `max_cost_usd` completes and every later call in the trace is stopped. The SDK counts cost from `faultline.cost_usd` (or deprecated `agentmesh.cost_usd`) or estimates it from token usage and the pricing table.
 
 Several policies can apply at once. Every non-allow decision is recorded, and the strictest enforced one decides: `deny` over `require_approval` over `warn`.
 
@@ -278,7 +278,7 @@ Or set `FAULTLINE_POLICY_FILE=policies/production.yaml` (several files separated
 - With `FAULTLINE_CAPTURE_CONTENT=false`, approval requests show argument names but not their values. Secrets are redacted from approval arguments either way.
 - `FAULTLINE_GUARDRAILS=false` (or `faultline.init(guardrails=False)`) turns enforcement off in that process.
 - Per-trace counters for limits are kept in memory for the most recent 2,000 traces per process. A trace that spans several processes is limited per process.
-- SDK decisions travel with the span as `agentmesh.policy.decision` / `faultline.policy.decision` events and are stored when the span is ingested; runtime decisions are written directly and appear as `policy.decision` trace events.
+- SDK decisions travel with the span as `faultline.policy.decision` (or deprecated `agentmesh.policy.decision`) events and are stored when the span is ingested; runtime decisions are written directly and appear as `policy.decision` trace events.
 
 ---
 

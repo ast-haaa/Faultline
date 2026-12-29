@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,6 +9,19 @@ VALID_MODES = frozenset({"local", "cloud"})
 VALID_AUTH_MODES = frozenset({"none", "off", "disabled", "api_key", "oauth", "github"})
 OAUTH_AUTH_MODES = frozenset({"oauth", "github"})
 _INSECURE_PLACEHOLDER_KEYS = frozenset({"change-me", "replace-me", "changeme", "your-secret-key", "secret", "test"})
+_WARNED_LEGACY_IDENTIFIERS: set[str] = set()
+
+
+def _warn_legacy(legacy: str, primary: str, kind: str = "Environment variable") -> None:
+    key = f"{kind}:{legacy}->{primary}"
+    if key in _WARNED_LEGACY_IDENTIFIERS:
+        return
+    _WARNED_LEGACY_IDENTIFIERS.add(key)
+    warnings.warn(
+        f"{kind} {legacy!r} is deprecated and will be removed in a future release; use {primary!r} instead.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 def _is_placeholder_key(value: str, *, min_length: int = 8) -> bool:
@@ -28,22 +42,21 @@ LEGACY_PRICING_FILE = ".agentmesh/pricing.json"
 
 
 def env_get(primary: str, legacy: str | None = None, default: str | None = None) -> str | None:
-    """Read primary FAULTLINE_* environment variable, falling back to legacy AGENTMESH_*."""
+    """Read primary FAULTLINE_* environment variable, falling back to deprecated AGENTMESH_*."""
     value = os.getenv(primary)
     if value is not None and value != "":
         return value
     if legacy is not None:
         legacy_value = os.getenv(legacy)
         if legacy_value is not None and legacy_value != "":
+            _warn_legacy(legacy, primary)
             return legacy_value
     return default
 
 
 def env_flag(primary: str, legacy: str | None = None, default: bool = False) -> bool:
-    """Read boolean environment flag with legacy fallback."""
-    raw = os.getenv(primary)
-    if (raw is None or raw == "") and legacy is not None:
-        raw = os.getenv(legacy)
+    """Read boolean environment flag with deprecated legacy fallback."""
+    raw = env_get(primary, legacy)
     if raw is None or raw == "":
         return default
     return raw.strip().lower() not in {"0", "false", "no", "off"}
@@ -72,6 +85,7 @@ def env_float(primary: str, legacy: str | None = None, default: float = 0.0) -> 
 def default_db_path() -> str:
     """Return .faultline/faultline.db, preserving existing .agentmesh/faultline.db if present."""
     if not Path(DEFAULT_DB_PATH).exists() and Path(LEGACY_DB_PATH).exists():
+        _warn_legacy(LEGACY_DB_PATH, DEFAULT_DB_PATH, kind="Legacy database path")
         return LEGACY_DB_PATH
     return DEFAULT_DB_PATH
 
@@ -79,6 +93,7 @@ def default_db_path() -> str:
 def default_pricing_file() -> str:
     """Return .faultline/pricing.json, preserving existing .agentmesh/pricing.json if present."""
     if not Path(DEFAULT_PRICING_FILE).exists() and Path(LEGACY_PRICING_FILE).exists():
+        _warn_legacy(LEGACY_PRICING_FILE, DEFAULT_PRICING_FILE, kind="Legacy pricing file path")
         return LEGACY_PRICING_FILE
     return DEFAULT_PRICING_FILE
 

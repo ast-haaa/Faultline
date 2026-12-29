@@ -1,16 +1,17 @@
 """Agent swarms: many agents, often spread across processes and traces, working as one run.
 
-A swarm is identified by the ``agentmesh.swarm.id`` attribute (on spans or on the resource;
-``swarm.id`` is accepted too). Traces join a swarm when any of their spans carries the id, or when
-one of their spans links (an OpenTelemetry span link) to a trace that is already in the swarm, so
-a worker started from a link needs no extra setup.
+A swarm is identified by the ``faultline.swarm.id`` attribute (on spans or on the resource;
+legacy ``agentmesh.swarm.id`` and ``swarm.id`` are accepted too). Traces join a swarm when any of
+their spans carries the id, or when one of their spans links (an OpenTelemetry span link) to a trace
+that is already in the swarm, so a worker started from a link needs no extra setup.
 
 Relations between agents:
 
 * **spawn** — an agent span nested under another agent (same trace), or a trace whose span links to
-  the span that started it (``agentmesh.link.type = spawned_by``, the default for SDK workers);
-* **message** and **handoff** — ``agentmesh.agent.message`` span events with
-  ``agentmesh.message.to`` (and optionally the target's trace and span).
+  the span that started it (``faultline.link.type = spawned_by``, the default for SDK workers;
+  legacy ``agentmesh.link.type`` accepted);
+* **message** and **handoff** — ``faultline.agent.message`` (or legacy ``agentmesh.agent.message``)
+  span events with ``faultline.message.to`` (and optionally the target's trace and span).
 
 Membership, links, and messages are stored when spans are ingested. The swarm graph (agents,
 edges, depth, fan-out, per-agent cost, activity over time) is computed when a swarm is read, so it
