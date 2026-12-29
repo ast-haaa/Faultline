@@ -312,3 +312,46 @@ def test_list_agents_enriches_runs_framework_environments_and_tool_failures(tmp_
     runs = store.list_agent_runs(crawler["agent_id"])
     assert len(runs) == 1
     assert runs[0]["trace_id"] == "1111aaaa2222bbbb3333cccc4444dddd"
+
+
+def test_prompt_versions_same_timestamp_newest_first(db_url, monkeypatch):
+    from faultline.postgres import PostgresConnection
+    from faultline.stores import create_store
+
+    # Verify the PostgreSQL adapter translates the rowid tie-breaker to ctid deterministically.
+    pg = PostgresConnection.__new__(PostgresConnection)
+    pg._primary_keys = {}
+    pg._translations = {}
+    translated = pg._translate_uncached(
+        "select * from prompt_versions where workspace_id = ? and agent = ? order by created_at desc, rowid desc"
+    )
+    assert (
+        translated
+        == "select * from prompt_versions where workspace_id = %s and agent = %s order by created_at desc, ctid desc"
+    )
+
+    fixed_ts = "2026-10-01T12:00:00.000000+00:00"
+    monkeypatch.setattr("faultline.storage.utc_now", lambda: fixed_ts)
+
+    store = create_store(db_url)
+    try:
+        ids = [
+            store.save_prompt_version(
+                f"trace_same_{i}",
+                "triage",
+                f"t{i}",
+                f"System v{i}",
+                f"User v{i}",
+                metadata={"prompt_name": "same-ts-prompt"},
+            )
+            for i in range(1, 6)
+        ]
+
+        versions = store.prompt_versions_for_prompt(ids[-1])
+        assert [v["prompt_id"] for v in versions] == list(reversed(ids))
+        assert all(v["created_at"] == fixed_ts for v in versions)
+
+        summary = next(item for item in store.list_prompts() if item["prompt_name"] == "same-ts-prompt")
+        assert summary["latest_version"] == ids[-1]
+    finally:
+        store.close()

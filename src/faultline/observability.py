@@ -2068,7 +2068,7 @@ def list_prompts(conn: sqlite3.Connection) -> list[JsonObject]:
         select *
         from prompt_versions
         where workspace_id = ?
-        order by created_at desc
+        order by created_at desc, rowid desc
         limit 500
         """,
         (ws,),
@@ -2129,7 +2129,11 @@ def prompt_versions(conn: sqlite3.Connection, prompt_id: str) -> list[JsonObject
     target_identity, _, _ = _prompt_identity(row, loads_json(row["metadata_json"]) or {})
     candidates = conn.execute(
         """
-        select * from prompt_versions where workspace_id = ? and agent = ? order by created_at desc limit 200
+        select *
+        from prompt_versions
+        where workspace_id = ? and agent = ?
+        order by created_at desc, rowid desc
+        limit 200
         """,
         (ws, row["agent"]),
     ).fetchall()
