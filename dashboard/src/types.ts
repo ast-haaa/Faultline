@@ -548,22 +548,47 @@ export interface WorkflowGraph {
   edges: Array<{ source: string; target: string }>
 }
 
+export interface AgentToolSummary {
+  tool_name: string
+  calls: number
+  failed: number
+}
+
 export interface AgentSummary {
   agent_id: string
   agent_name: string
   role?: string | null
+  instructions?: string | null
   provider?: string | null
   model?: string | null
   status: string
   current_task?: string | null
+  created_at?: string
+  updated_at?: string
+  metadata?: unknown
   model_calls: number
   total_tokens: number
   total_cost: number
   avg_latency_ms: number
+  failures?: number
+  tool_calls?: number
+  executions?: number
+  failed_executions?: number
+  running_executions?: number
+  model_failures?: number
+  tool_failures?: number
   success_rate: number
   failure_rate: number
   tools_available: number
   memory_permissions: string[]
+  framework?: string | null
+  models?: string[]
+  providers?: string[]
+  tools?: AgentToolSummary[]
+  environments?: string[]
+  services?: string[]
+  session_ids?: string[]
+  last_execution_at?: string | null
 }
 
 export interface EvaluationRecord {

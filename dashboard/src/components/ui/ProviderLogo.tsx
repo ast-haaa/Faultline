@@ -22,6 +22,13 @@ type BrandId =
   | 'sqlite'
   | 'faiss'
   | 'otel'
+  | 'langchain'
+  | 'langgraph'
+  | 'crewai'
+  | 'pydantic'
+  | 'huggingface'
+  | 'perplexity'
+  | 'together'
 
 export function resolveBrand(hint?: string | null): BrandId | null {
   const value = (hint ?? '').toLowerCase().trim()
@@ -69,6 +76,20 @@ export function resolveBrand(hint?: string | null): BrandId | null {
     return 'sqlite'
   if (value.includes('otel') || value.includes('opentelemetry'))
     return 'otel'
+  if (value.includes('langgraph'))
+    return 'langgraph'
+  if (value.includes('langchain'))
+    return 'langchain'
+  if (value.includes('crewai'))
+    return 'crewai'
+  if (value.includes('pydantic'))
+    return 'pydantic'
+  if (value.includes('huggingface'))
+    return 'huggingface'
+  if (value.includes('perplexity') || value.includes('sonar'))
+    return 'perplexity'
+  if (value.includes('together'))
+    return 'together'
   return null
 }
 
@@ -228,6 +249,50 @@ export function BrandLogo({
         <svg viewBox="0 0 24 24" fill="none" className={base} aria-hidden="true">
           <path d="M5 15 15 5l4 4L9 19l-4-4Z" stroke="#F5A800" strokeWidth="1.8" strokeLinejoin="round" />
           <circle cx="6.5" cy="17.5" r="2.2" fill="#425CC7" />
+        </svg>
+      )
+    case 'langchain':
+    case 'langgraph':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className={base} aria-hidden="true">
+          <circle cx="7" cy="12" r="3" stroke="#1C3C3C" strokeWidth="2" />
+          <circle cx="17" cy="7" r="3" stroke="#2EB88A" strokeWidth="2" />
+          <circle cx="17" cy="17" r="3" stroke="#2EB88A" strokeWidth="2" />
+          <path d="M9.6 10.7 14.3 8.2M9.6 13.3l4.7 2.5" stroke="#2EB88A" strokeWidth="1.8" />
+        </svg>
+      )
+    case 'crewai':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className={base} aria-hidden="true">
+          <path d="M12 4 4 8v6c0 4 3.5 6.5 8 7.5 4.5-1 8-3.5 8-7.5V8l-8-4Z" stroke="#FF5A50" strokeWidth="1.9" strokeLinejoin="round" />
+        </svg>
+      )
+    case 'pydantic':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className={base} aria-hidden="true">
+          <path d="M6 19V5l6-2 6 2v9l-6 2-6-2" stroke="#E92063" strokeWidth="1.9" strokeLinejoin="round" />
+        </svg>
+      )
+    case 'huggingface':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className={base} aria-hidden="true">
+          <circle cx="12" cy="12" r="8" stroke="#FFD21E" strokeWidth="1.9" />
+          <circle cx="9.2" cy="10.5" r="1.1" fill="#FFD21E" />
+          <circle cx="14.8" cy="10.5" r="1.1" fill="#FFD21E" />
+          <path d="M9 14.5c.8 1.2 2 1.8 3 1.8s2.2-.6 3-1.8" stroke="#FFD21E" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      )
+    case 'perplexity':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className={base} aria-hidden="true">
+          <path d="M12 3v18M5 8l7 4 7-4M5 16l7-4 7 4" stroke="#22B8CD" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )
+    case 'together':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className={base} aria-hidden="true">
+          <circle cx="9" cy="12" r="4.5" stroke="#0F6FFF" strokeWidth="1.9" />
+          <circle cx="15" cy="12" r="4.5" stroke="#38BDF8" strokeWidth="1.9" />
         </svg>
       )
   }

@@ -1387,28 +1387,73 @@ def workflow_graph(conn: sqlite3.Connection, workflow_id: str) -> JsonObject:
     }
 
 
+def _detect_framework(
+    scopes: list[str],
+    sources: list[str],
+    agent_metadata: JsonObject,
+    explicit_frameworks: list[str],
+) -> str | None:
+    if explicit_frameworks:
+        return explicit_frameworks[0]
+    joined_scopes = " ".join(scopes).lower()
+    if "langgraph" in joined_scopes:
+        return "LangGraph"
+    if "langchain" in joined_scopes:
+        return "LangChain"
+    if "openai_agents" in joined_scopes or "openai-agents" in joined_scopes:
+        return "OpenAI Agents"
+    if "crewai" in joined_scopes:
+        return "CrewAI"
+    if "pydantic" in joined_scopes:
+        return "PydanticAI"
+    if "autogen" in joined_scopes:
+        return "AutoGen"
+    if "llama_index" in joined_scopes or "llamaindex" in joined_scopes:
+        return "LlamaIndex"
+    if "traceloop" in joined_scopes or "openllmetry" in joined_scopes:
+        return "OpenLLMetry"
+    lowered_sources = {s.lower() for s in sources if s}
+    meta_source = _string(agent_metadata.get("source"))
+    if "runtime" in lowered_sources or "sdk" in lowered_sources:
+        return "Faultline SDK"
+    if "otlp" in lowered_sources or (meta_source and meta_source.lower() in {"ingest", "otlp", "otel"}):
+        return "OpenTelemetry"
+    if scopes:
+        return "OpenTelemetry"
+    return None
+
+
 def list_agents(conn: sqlite3.Connection) -> list[JsonObject]:
     ws = current_workspace_id()
     rows = conn.execute(
         """
         with model_stats as (
             select workspace_id, agent_id, count(*) as model_calls,
-                   sum(total_tokens) as total_tokens, sum(estimated_cost) as total_cost,
+                   coalesce(sum(total_tokens), 0) as total_tokens,
+                   coalesce(sum(estimated_cost), 0) as total_cost,
                    avg(duration_ms) as avg_latency_ms,
-                   sum(case when status = 'failed' then 1 else 0 end) as failures
+                   sum(case when status = 'failed' then 1 else 0 end) as failures,
+                   max(started_at) as last_model_at
             from model_calls where workspace_id = ?
             group by workspace_id, agent_id
         ), tool_stats as (
-            select workspace_id, agent_id, count(*) as tool_calls
+            select workspace_id, agent_id, count(*) as tool_calls,
+                   sum(case when status = 'failed' then 1 else 0 end) as tool_failures,
+                   avg(duration_ms) as avg_tool_latency_ms,
+                   max(started_at) as last_tool_at
             from tool_calls where workspace_id = ?
             group by workspace_id, agent_id
         )
         select a.*, coalesce(ms.model_calls, 0) as model_calls,
                coalesce(ms.total_tokens, 0) as total_tokens,
                coalesce(ms.total_cost, 0) as total_cost,
-               coalesce(ms.avg_latency_ms, 0) as avg_latency_ms,
+               ms.avg_latency_ms as avg_model_latency_ms,
                coalesce(ms.failures, 0) as failures,
-               coalesce(ts.tool_calls, 0) as tool_calls
+               ms.last_model_at as last_model_at,
+               coalesce(ts.tool_calls, 0) as tool_calls,
+               coalesce(ts.tool_failures, 0) as tool_failures,
+               ts.avg_tool_latency_ms as avg_tool_latency_ms,
+               ts.last_tool_at as last_tool_at
         from agents a
         left join model_stats ms on ms.workspace_id = a.workspace_id and ms.agent_id = a.agent_id
         left join tool_stats ts on ts.workspace_id = a.workspace_id and ts.agent_id = a.agent_id
@@ -1417,7 +1462,190 @@ def list_agents(conn: sqlite3.Connection) -> list[JsonObject]:
         """,
         (ws, ws, ws),
     ).fetchall()
-    return [_agent_to_json(row) for row in rows]
+    if not rows:
+        return []
+
+    run_rows = conn.execute(
+        """
+        select distinct s.agent_id, wr.trace_id, wr.status, wr.started_at, wr.ended_at,
+               wr.duration_ms, wr.environment, wr.service_name, wr.source, wr.session_id
+        from spans s
+        join workflow_runs wr on wr.workspace_id = s.workspace_id and wr.trace_id = s.trace_id
+        where s.workspace_id = ? and s.agent_id is not null
+        order by wr.started_at desc
+        """,
+        (ws,),
+    ).fetchall()
+    model_detail_rows = conn.execute(
+        """
+        select agent_id, provider, model
+        from model_calls
+        where workspace_id = ? and agent_id is not null
+        group by agent_id, provider, model
+        """,
+        (ws,),
+    ).fetchall()
+    tool_detail_rows = conn.execute(
+        """
+        select agent_id, tool_name, count(*) as calls,
+               sum(case when status = 'failed' then 1 else 0 end) as failed
+        from tool_calls
+        where workspace_id = ? and agent_id is not null
+        group by agent_id, tool_name
+        order by calls desc
+        """,
+        (ws,),
+    ).fetchall()
+    span_meta_rows = conn.execute(
+        """
+        select agent_id, metadata_json
+        from spans
+        where workspace_id = ? and agent_id is not null
+        order by started_at desc
+        limit 2000
+        """,
+        (ws,),
+    ).fetchall()
+
+    runs_by_agent: dict[str, list[sqlite3.Row]] = defaultdict(list)
+    for r in run_rows:
+        runs_by_agent[str(r["agent_id"])].append(r)
+
+    models_by_agent: dict[str, set[str]] = defaultdict(set)
+    providers_by_agent: dict[str, set[str]] = defaultdict(set)
+    for m in model_detail_rows:
+        aid = str(m["agent_id"])
+        if m["model"] and str(m["model"]).lower() != "unknown":
+            models_by_agent[aid].add(str(m["model"]))
+        if m["provider"] and str(m["provider"]).lower() != "unknown":
+            providers_by_agent[aid].add(str(m["provider"]))
+
+    tools_by_agent: dict[str, list[JsonObject]] = defaultdict(list)
+    for t in tool_detail_rows:
+        tools_by_agent[str(t["agent_id"])].append(
+            {
+                "tool_name": str(t["tool_name"] or "unknown"),
+                "calls": _int(t["calls"]),
+                "failed": _int(t["failed"]),
+            }
+        )
+
+    scopes_by_agent: dict[str, list[str]] = defaultdict(list)
+    frameworks_by_agent: dict[str, list[str]] = defaultdict(list)
+    services_from_spans: dict[str, set[str]] = defaultdict(set)
+    for sm in span_meta_rows:
+        aid = str(sm["agent_id"])
+        meta = loads_json(sm["metadata_json"])
+        if not isinstance(meta, dict):
+            continue
+        scope = _string(meta.get("scope"))
+        if scope and scope not in scopes_by_agent[aid]:
+            scopes_by_agent[aid].append(scope)
+        attrs = meta.get("attributes")
+        if isinstance(attrs, dict):
+            for key in ("gen_ai.framework", "llm.framework", "faultline.framework", "agentmesh.framework"):
+                fw = _string(attrs.get(key))
+                if fw and fw not in frameworks_by_agent[aid]:
+                    frameworks_by_agent[aid].append(fw)
+        res = meta.get("resource")
+        if isinstance(res, dict):
+            svc = _string(res.get("service.name"))
+            if svc:
+                services_from_spans[aid].add(svc)
+
+    enriched: list[JsonObject] = []
+    for row in rows:
+        base = _agent_to_json(row)
+        aid = str(row["agent_id"])
+        agent_runs_list = runs_by_agent.get(aid, [])
+        executions = len(agent_runs_list)
+        failed_executions = sum(1 for r in agent_runs_list if str(r["status"] or "").lower() == "failed")
+        running_executions = sum(1 for r in agent_runs_list if str(r["status"] or "").lower() == "running")
+        completed_executions = max(0, executions - running_executions)
+
+        model_calls_count = _int(row["model_calls"])
+        model_failures = _int(row["failures"])
+        tool_calls_count = _int(row["tool_calls"])
+        tool_failures = _int(row["tool_failures"])
+
+        if completed_executions > 0:
+            success_rate = (completed_executions - failed_executions) / completed_executions
+            failure_rate = failed_executions / completed_executions
+        elif model_calls_count > 0:
+            success_rate = (model_calls_count - model_failures) / model_calls_count
+            failure_rate = model_failures / model_calls_count
+        elif tool_calls_count > 0:
+            success_rate = (tool_calls_count - tool_failures) / tool_calls_count
+            failure_rate = tool_failures / tool_calls_count
+        else:
+            success_rate = 1.0
+            failure_rate = 0.0
+
+        run_latencies = [_float(r["duration_ms"]) for r in agent_runs_list if r["duration_ms"] is not None]
+        avg_run_latency = (sum(run_latencies) / len(run_latencies)) if run_latencies else None
+        avg_latency = (
+            _float_or_none(row["avg_model_latency_ms"])
+            or _float_or_none(row["avg_tool_latency_ms"])
+            or avg_run_latency
+            or 0.0
+        )
+
+        environments = sorted({str(r["environment"]) for r in agent_runs_list if r["environment"]})
+        services = sorted(
+            {str(r["service_name"]) for r in agent_runs_list if r["service_name"]} | services_from_spans.get(aid, set())
+        )
+        sources = sorted({str(r["source"]) for r in agent_runs_list if r["source"]})
+        session_ids = sorted({str(r["session_id"]) for r in agent_runs_list if r["session_id"]})
+
+        models = sorted(
+            models_by_agent.get(aid, set())
+            | ({str(row["model"])} if row["model"] and str(row["model"]).lower() != "unknown" else set())
+        )
+        providers = sorted(
+            providers_by_agent.get(aid, set())
+            | ({str(row["provider"])} if row["provider"] and str(row["provider"]).lower() != "unknown" else set())
+        )
+
+        timestamps = [
+            str(ts)
+            for ts in [
+                row["updated_at"],
+                row["last_model_at"],
+                row["last_tool_at"],
+                *(str(r["ended_at"] or r["started_at"]) for r in agent_runs_list),
+            ]
+            if ts
+        ]
+        last_execution_at = max(timestamps) if timestamps else str(row["updated_at"])
+        framework = _detect_framework(
+            scopes_by_agent.get(aid, []),
+            sources,
+            base.get("metadata") if isinstance(base.get("metadata"), dict) else {},
+            frameworks_by_agent.get(aid, []),
+        )
+
+        enriched.append(
+            {
+                **base,
+                "executions": executions,
+                "failed_executions": failed_executions,
+                "running_executions": running_executions,
+                "model_failures": model_failures,
+                "tool_failures": tool_failures,
+                "avg_latency_ms": avg_latency,
+                "success_rate": success_rate,
+                "failure_rate": failure_rate,
+                "framework": framework,
+                "models": models,
+                "providers": providers,
+                "tools": tools_by_agent.get(aid, []),
+                "environments": environments,
+                "services": services,
+                "session_ids": session_ids,
+                "last_execution_at": last_execution_at,
+            }
+        )
+    return enriched
 
 
 def get_agent(conn: sqlite3.Connection, agent_id: str) -> JsonObject | None:
@@ -1433,12 +1661,24 @@ def agent_runs(conn: sqlite3.Connection, agent_id: str) -> list[JsonObject]:
         """
         select wr.trace_id from workflow_runs wr
         where wr.workspace_id = ?
-          and exists (select 1 from spans s where s.workspace_id = wr.workspace_id and s.trace_id = wr.trace_id
-              and s.agent_id = ?)
+          and (
+            exists (
+                select 1 from spans s
+                where s.workspace_id = wr.workspace_id and s.trace_id = wr.trace_id and s.agent_id = ?
+            )
+            or exists (
+                select 1 from model_calls mc
+                where mc.workspace_id = wr.workspace_id and mc.trace_id = wr.trace_id and mc.agent_id = ?
+            )
+            or exists (
+                select 1 from tool_calls tc
+                where tc.workspace_id = wr.workspace_id and tc.trace_id = wr.trace_id and tc.agent_id = ?
+            )
+          )
         order by wr.started_at desc
         limit 100
         """,
-        (ws, agent_id),
+        (ws, agent_id, agent_id, agent_id),
     ).fetchall()
     traces = (get_trace(conn, row["trace_id"]) for row in rows)
     return [trace for trace in traces if trace is not None]
@@ -3240,8 +3480,10 @@ def _rag_retrieval_to_json(row: sqlite3.Row) -> JsonObject:
 def _agent_to_json(row: sqlite3.Row) -> JsonObject:
     calls = _int(row["model_calls"])
     failures = _int(row["failures"])
+    latency_value = row["avg_model_latency_ms"] if "avg_model_latency_ms" in row.keys() else row["avg_latency_ms"]
     return {
         **_row_dict(row),
+        "avg_latency_ms": _float(latency_value),
         "metadata": loads_json(row["metadata_json"]),
         "success_rate": (calls - failures) / calls if calls else 1.0,
         "failure_rate": failures / calls if calls else 0.0,

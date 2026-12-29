@@ -22,7 +22,6 @@ services:
     environment:
       # Keep your data: demo seeding resets the database on every start, so it is off here unless you ask for it.
       FAULTLINE_DEMO_SEED: ${FAULTLINE_DEMO_SEED:-false}
-      AGENTMESH_DEMO_SEED: ${AGENTMESH_DEMO_SEED:-false}
       FAULTLINE_DB_URL: postgresql://${FAULTLINE_POSTGRES_USER:-faultline}:${FAULTLINE_POSTGRES_PASSWORD:-${AGENTMESH_POSTGRES_PASSWORD:-faultline}}@postgres:5432/${FAULTLINE_POSTGRES_DB:-faultline}
     depends_on:
       postgres:

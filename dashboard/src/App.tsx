@@ -735,6 +735,7 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
             modelCalls={data.modelCalls}
             toolCalls={data.toolCalls}
             onTrace={openTrace}
+            onOpenSession={openSession}
             refreshKey={connection.lastSuccessfulRefresh}
             range={range}
             selectedSwarmId={selectedSwarmId}

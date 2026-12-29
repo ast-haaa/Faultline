@@ -24,8 +24,7 @@ services:
         value: "true"
       - key: FAULTLINE_DEMO_SEED
         value: "false"
-      - key: AGENTMESH_DEMO_SEED
-        value: "false"
+    
 
       # --- Required external secrets & URLs (set in Render Dashboard) ---
       # Use Supabase Session Pooler (port 5432, IPv4 compatible) or Direct IPv6 connection with ?sslmode=require:

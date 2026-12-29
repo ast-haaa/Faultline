@@ -6,7 +6,6 @@ recursive-include dashboard/landing *
 recursive-include dashboard/dist *
 prune src/faultline/dashboard_dist
 prune .faultline
-prune .agentmesh
 prune .venv
 prune venv
 prune node_modules

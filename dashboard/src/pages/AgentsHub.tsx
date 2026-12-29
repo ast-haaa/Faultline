@@ -35,6 +35,7 @@ export function AgentsHub({
   modelCalls,
   toolCalls,
   onTrace,
+  onOpenSession,
   // swarms
   refreshKey,
   range,
@@ -54,6 +55,7 @@ export function AgentsHub({
   modelCalls: ModelCallRecord[]
   toolCalls: ToolCallRecord[]
   onTrace: (traceId: string) => void
+  onOpenSession?: (sessionId: string) => void
   refreshKey: string | null
   range: TimeRange
   selectedSwarmId: string
@@ -83,6 +85,7 @@ export function AgentsHub({
               modelCalls={modelCalls}
               toolCalls={toolCalls}
               onTrace={onTrace}
+              onOpenSession={onOpenSession}
             />
           )
         : tab === 'swarms'

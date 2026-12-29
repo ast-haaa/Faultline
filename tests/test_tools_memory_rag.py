@@ -239,3 +239,76 @@ def test_prompts_grouping_metrics_and_comparison(tmp_path):
     assert diff["cost_difference"] == pytest.approx(0.004)
     assert diff["token_difference"] == 130
     assert diff["quality_difference"] == pytest.approx(0.2)
+
+
+def test_list_agents_enriches_runs_framework_environments_and_tool_failures(tmp_path):
+    from faultline.otlp import decode_json
+
+    store = SQLiteStore(tmp_path / "faultline.db")
+    otlp_payload = decode_json(
+        {
+            "resourceSpans": [
+                {
+                    "resource": {
+                        "attributes": [
+                            {"key": "service.name", "value": {"stringValue": "crawler-svc"}},
+                            {"key": "deployment.environment.name", "value": {"stringValue": "staging"}},
+                        ]
+                    },
+                    "scopeSpans": [
+                        {
+                            "scope": {"name": "openinference.instrumentation.langchain"},
+                            "spans": [
+                                {
+                                    "traceId": "1111aaaa2222bbbb3333cccc4444dddd",
+                                    "spanId": "1000000000000001",
+                                    "name": "invoke_agent web_crawler",
+                                    "startTimeUnixNano": "1700000000000000000",
+                                    "endTimeUnixNano": "1700000000500000000",
+                                    "status": {"code": 2, "message": "tool timeout"},
+                                    "attributes": [
+                                        {"key": "gen_ai.operation.name", "value": {"stringValue": "invoke_agent"}},
+                                        {"key": "gen_ai.agent.name", "value": {"stringValue": "web_crawler"}},
+                                        {"key": "gen_ai.conversation.id", "value": {"stringValue": "sess-agent-1"}},
+                                    ],
+                                },
+                                {
+                                    "traceId": "1111aaaa2222bbbb3333cccc4444dddd",
+                                    "spanId": "1000000000000002",
+                                    "parentSpanId": "1000000000000001",
+                                    "name": "execute_tool fetch_url",
+                                    "startTimeUnixNano": "1700000000100000000",
+                                    "endTimeUnixNano": "1700000000400000000",
+                                    "status": {"code": 2, "message": "504 gateway timeout"},
+                                    "attributes": [
+                                        {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                                        {"key": "gen_ai.tool.name", "value": {"stringValue": "fetch_url"}},
+                                    ],
+                                },
+                            ],
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+    store.ingest_spans(otlp_payload)
+
+    agents = store.list_agents()
+    assert len(agents) == 1
+    crawler = agents[0]
+    assert crawler["agent_name"] == "web_crawler"
+    assert crawler["framework"] == "LangChain"
+    assert crawler["executions"] == 1
+    assert crawler["failed_executions"] == 1
+    assert crawler["tool_failures"] == 1
+    assert crawler["success_rate"] == pytest.approx(0.0)
+    assert crawler["avg_latency_ms"] > 0
+    assert crawler["services"] == ["crawler-svc"]
+    assert crawler["environments"] == ["staging"]
+    assert crawler["session_ids"] == ["sess-agent-1"]
+    assert crawler["tools"][0]["tool_name"] == "fetch_url"
+
+    runs = store.list_agent_runs(crawler["agent_id"])
+    assert len(runs) == 1
+    assert runs[0]["trace_id"] == "1111aaaa2222bbbb3333cccc4444dddd"

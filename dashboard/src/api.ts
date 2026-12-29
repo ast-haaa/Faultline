@@ -276,6 +276,18 @@ export function listAgents(): Promise<AgentSummary[]> {
   return getJson<AgentSummary[]>('/api/agents')
 }
 
+export function getAgent(agentId: string): Promise<AgentSummary> {
+  return getJson<AgentSummary>(`/api/agents/${encodeURIComponent(agentId)}`)
+}
+
+export function listAgentRuns(agentId: string): Promise<TraceSummary[]> {
+  return getJson<TraceSummary[]>(`/api/agents/${encodeURIComponent(agentId)}/runs`)
+}
+
+export function listAgentMessages(agentId: string): Promise<SpanRecord[]> {
+  return getJson<SpanRecord[]>(`/api/agents/${encodeURIComponent(agentId)}/messages`)
+}
+
 export function listProviders(): Promise<ProviderHealth[]> {
   return getJson<ProviderHealth[]>('/api/providers/health')
 }

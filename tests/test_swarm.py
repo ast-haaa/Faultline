@@ -82,7 +82,6 @@ def llm(trace_id, span_id, parent, cost, start=0):
             ("gen_ai.request.model", "gpt-4.1"),
             ("gen_ai.usage.input_tokens", 1000),
             ("gen_ai.usage.output_tokens", 100),
-            ("agentmesh.cost_usd", cost),
         ],
     )
 
