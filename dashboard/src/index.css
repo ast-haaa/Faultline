@@ -351,6 +351,37 @@ canvas {
   display: block;
 }
 
+/* Overview model usage panel only */
+.overview-model-table table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.overview-model-table thead th {
+  height: 38px;
+  border-bottom-color: #292929;
+  background: #151518;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  letter-spacing: 0.055em;
+  text-transform: none;
+}
+
+.overview-model-table tbody td {
+  height: 48px;
+  border-bottom-color: #292929;
+  padding-top: 0.65rem;
+  padding-bottom: 0.65rem;
+}
+
+.overview-model-table tbody tr {
+  transition: background-color 120ms ease;
+}
+
+.overview-model-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+
 /* Hero Staggered Reveal Animations */
 @keyframes heroReveal {
   from {

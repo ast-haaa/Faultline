@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LandingPage } from './components/landing/LandingPage'
+import { AuthSignIn } from './components/auth/AuthSignIn'
+import { OnboardingFlow } from './components/auth/OnboardingFlow'
 import {
   approveRequest,
   createReplay,
@@ -79,6 +81,7 @@ const GO_TO: Record<string, Section> = { o: 'overview', t: 'traces', a: 'agents'
 function initialLink(): { section: Section; traceId: string; experimentId?: string; swarmId: string; range: TimeRange; filters: TraceFilters; initialTab?: string } {
   const params = new URLSearchParams(window.location.search)
   const rawPage = params.get('page')
+  const rawTab = params.get('tab')
   const traceId = params.get('trace') ?? ''
   // Resolve legacy page names to consolidated sections
   let section: Section = 'overview'
@@ -93,6 +96,8 @@ function initialLink(): { section: Section; traceId: string; experimentId?: stri
       section = redirect.section
       initialTab = redirect.tab
     }
+  if (rawTab)
+    initialTab = rawTab
   }
   const range = params.get('range') as TimeRange | null
   const filters: TraceFilters = {}
@@ -175,6 +180,10 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
   const [authMe, setAuthMe] = useState<AuthMe | null>(null)
   const [authReady, setAuthReady] = useState(false)
   const [workspaceTick, setWorkspaceTick] = useState(0)
+  const [onboardingOpen, setOnboardingOpen] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('onboarding') === '1' || document.cookie.split('; ').some(cookie => cookie === 'faultline_onboarding=1')
+  })
   const liveRefreshTimer = useRef<number | null>(null)
   const oauthEnabledRef = useRef(false)
   oauthEnabledRef.current = Boolean(authConfig?.oauth_enabled)
@@ -192,7 +201,7 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
           setAuthMe(me)
           if (cfg.oauth_enabled && !me.authenticated) {
             const loginBase = cfg.github_login_url || '/auth/github/login'
-            window.location.replace(`${loginBase}?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
+            window.location.replace(`/auth/sign-in?reason=session_expired&redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
             return
           }
           setAuthReady(true)
@@ -201,7 +210,7 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
           const msg = errorText(caught)
           if (cfg.oauth_enabled && isUnauthorizedError(msg)) {
             const loginBase = cfg.github_login_url || '/auth/github/login'
-            window.location.replace(`${loginBase}?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
+            window.location.replace(`/auth/sign-in?reason=session_expired&redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
             return
           }
           setAuthMe(null)
@@ -379,7 +388,7 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
       const message = caught instanceof Error ? caught.message : 'Dashboard request failed'
       if (oauthEnabledRef.current && isUnauthorizedError(message)) {
         const loginBase = authConfig?.github_login_url || '/auth/github/login'
-        window.location.replace(`${loginBase}?redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
+        window.location.replace(`/auth/sign-in?reason=session_expired&redirect_to=${encodeURIComponent(window.location.pathname + window.location.search)}`)
         return
       }
       setError(message)
@@ -513,7 +522,33 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
     setFocusedSession('')
     setSelectedSwarmId('')
     setNavTick(tick => tick + 1)
+    const url = new URL(window.location.href)
+    url.searchParams.set('page', next)
+    if (tab)
+      url.searchParams.set('tab', tab)
+    else
+      url.searchParams.delete('tab')
+    url.searchParams.delete('trace')
+    url.searchParams.delete('swarm')
+    url.searchParams.delete('experiment')
+    window.history.pushState(null, '', `${url.pathname}${url.search}${url.hash}`)
     window.scrollTo({ top: 0 })
+  }, [])
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const next = initialLink()
+      setSection(next.section)
+      setSectionTab(next.initialTab)
+      setSelectedTraceId(next.traceId)
+      setFocusedSession('')
+      setSelectedSwarmId(next.swarmId)
+      setRange(next.range)
+      setTraceFilters(next.filters)
+      setNavTick(tick => tick + 1)
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
   }, [])
 
   const openTrace = useCallback((traceId: string, spanId?: string) => {
@@ -535,7 +570,15 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
   const openSession = useCallback((sessionId: string) => {
     setSection('traces')
     setSectionTab('sessions')
+    setSelectedTraceId('')
+    setTraceDetail(null)
+    setSelectedSpan(null)
     setFocusedSession(sessionId)
+    const url = new URL(window.location.href)
+    url.searchParams.set('page', 'traces')
+    url.searchParams.set('tab', 'sessions')
+    url.searchParams.delete('trace')
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
   }, [])
 
   const closeTrace = useCallback(() => {
@@ -606,6 +649,10 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
             traces={data.traces}
             range={range}
             scope={scope}
+            loading={loading}
+            onRange={setRange}
+            onScope={setScope}
+            onRefresh={() => void refresh()}
             overview={data.overview}
             providers={data.providers}
             models={data.models}
@@ -627,6 +674,16 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
           <TracesHub
             key={`${section}-${navTick}`}
             initialTab={sectionTab as 'traces' | 'sessions' | 'tools' | 'memory' | 'prompts' | undefined}
+            onTabChange={next => {
+              setSectionTab(next === 'traces' ? undefined : next)
+              const url = new URL(window.location.href)
+              url.searchParams.set('page', 'traces')
+              if (next === 'traces')
+                url.searchParams.delete('tab')
+              else
+                url.searchParams.set('tab', next)
+              window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+            }}
             loading={loading && !loaded}
             traces={allTraces}
             hasMore={hasMoreTraces}
@@ -763,10 +820,26 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
     }
   })()
 
+  if (onboardingOpen && authMe?.authenticated && authMe.workspace) {
+    return (
+      <OnboardingFlow
+        authMe={authMe}
+        onComplete={() => {
+          const url = new URL(window.location.href)
+          url.searchParams.delete('onboarding')
+          window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+          document.cookie = 'faultline_onboarding=; Max-Age=0; Path=/'
+          setOnboardingOpen(false)
+        }}
+      />
+    )
+  }
+
   return (
     <div className="flex min-h-dvh bg-canvas text-fg">
       <Sidebar
         section={section}
+        sectionTab={sectionTab}
         onSection={navigate}
         collapsed={collapsed}
         onToggleCollapsed={() => setCollapsed(value => {
@@ -784,25 +857,18 @@ function DashboardApp({ onNavigateLanding }: { onNavigateLanding: () => void }) 
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar
           section={section}
+          sectionTab={sectionTab}
           crumb={traceOpen ? traceDetail?.trace?.workflow_name ?? traceDetail?.trace?.name ?? 'Trace' : undefined}
           onCrumbRoot={closeTrace}
           onOpenCommand={() => setCommandOpen(true)}
-          range={range}
-          onRange={setRange}
-          scope={scope}
-          onScope={setScope}
           liveStatus={connection.liveStatus}
-          lastUpdated={connection.lastUpdated}
-          latestLiveEvent={liveEvents[0] ?? null}
-          onOpenTrace={openTrace}
-          loading={loading}
-          onRefresh={() => void refresh()}
           theme={theme}
           onTheme={setTheme}
           onMobileMenu={() => setMobileNav(true)}
           authMe={authMe}
           onSwitchWorkspace={id => void handleSwitchWorkspace(id)}
           onLogout={() => void handleLogout()}
+          onWorkspaceSettings={() => navigate('settings', 'settings')}
         />
         <main className="mx-auto flex w-full max-w-[1600px] min-w-0 flex-1 flex-col gap-6 px-4 py-6 lg:px-7 lg:py-7">
           <ConnectionBanner
@@ -863,12 +929,17 @@ export function App() {
     const search = window.location.search
     return pathname.startsWith('/dashboard') || search.includes('view=dashboard')
   })
+  const [isSignIn, setIsSignIn] = useState(() => {
+    if (typeof window === 'undefined') return false
+    return window.location.pathname.startsWith('/auth/sign-in')
+  })
 
   useEffect(() => {
     const handlePopState = () => {
       const pathname = window.location.pathname
       const search = window.location.search
       setIsDashboard(pathname.startsWith('/dashboard') || search.includes('view=dashboard'))
+      setIsSignIn(pathname.startsWith('/auth/sign-in'))
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
@@ -879,14 +950,20 @@ export function App() {
       window.history.pushState(null, '', '/dashboard')
     }
     setIsDashboard(true)
+    setIsSignIn(false)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
 
   const navigateLanding = useCallback(() => {
     window.history.pushState(null, '', '/')
     setIsDashboard(false)
+    setIsSignIn(false)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
+
+  if (isSignIn) {
+    return <AuthSignIn />
+  }
 
   if (!isDashboard) {
     return <LandingPage onLaunchDashboard={launchDashboard} />

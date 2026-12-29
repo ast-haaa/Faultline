@@ -33,6 +33,7 @@ import type {
   PolicyRecord,
   PolicySimulation,
   PolicyValidation,
+  PromptCompareResult,
   PromptSummary,
   PromptVersion,
   ProviderHealth,
@@ -227,7 +228,7 @@ export function listPromptHistory(promptId: string): Promise<PromptVersion[]> {
   return getJson<PromptVersion[]>(`/api/prompts/${encodeURIComponent(promptId)}/versions`)
 }
 
-export function comparePrompts(left: string, right: string): Promise<{ left: PromptVersion | null; right: PromptVersion | null; cost_difference: number; quality_difference: number | null; text_changed: boolean }> {
+export function comparePrompts(left: string, right: string): Promise<PromptCompareResult> {
   return getJson(`/api/prompts/compare?left=${encodeURIComponent(left)}&right=${encodeURIComponent(right)}`)
 }
 

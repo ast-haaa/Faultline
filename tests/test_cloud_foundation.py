@@ -189,7 +189,8 @@ def test_github_oauth_pkce_state_idempotent_provisioning_and_sessions(tmp_path, 
         assert anon.get("/api/workspaces").status_code == 401
         assert anon.post("/v1/traces", json={"resourceSpans": []}).status_code == 401
         dash = anon.get("/dashboard", follow_redirects=False)
-        assert dash.status_code == 302 and dash.headers["location"].startswith("/auth/github/login")
+        assert dash.status_code == 302
+        assert dash.headers["location"].startswith("/auth/sign-in")
 
         # 3. OAuth login redirect uses PKCE S256 and minimal scopes (never repo).
         start = anon.get("/auth/github/login?redirect_to=/dashboard?page=traces", follow_redirects=False)
@@ -209,9 +210,13 @@ def test_github_oauth_pkce_state_idempotent_provisioning_and_sessions(tmp_path, 
         )
         evil_state = parse_qs(urlparse(start_evil.headers["location"]).query)["state"][0]
 
-        # 4. Invalid / missing OAuth state fails cleanly with 400.
-        assert anon.get("/auth/github/callback?code=code_alice_1&state=bogus_state").status_code == 400
-        assert anon.get("/auth/github/callback?code=code_alice_1").status_code == 400
+        # 4. Invalid / missing OAuth state redirects to the dedicated sign-in failure state.
+        invalid = anon.get("/auth/github/callback?code=code_alice_1&state=bogus_state", follow_redirects=False)
+        assert invalid.status_code == 302
+        assert invalid.headers["location"].startswith("/auth/sign-in?reason=invalid_oauth_state")
+        missing = anon.get("/auth/github/callback?code=code_alice_1", follow_redirects=False)
+        assert missing.status_code == 302
+        assert missing.headers["location"].startswith("/auth/sign-in?reason=invalid_oauth_state")
 
         # 5. Valid callback provisions user + personal workspace + owner role + session.
         cb1 = anon.get(
@@ -226,7 +231,8 @@ def test_github_oauth_pkce_state_idempotent_provisioning_and_sessions(tmp_path, 
             f"/auth/github/callback?code=code_alice_1&state={state_val}",
             follow_redirects=False,
         )
-        assert replay_state.status_code == 400
+        assert replay_state.status_code == 302
+        assert replay_state.headers["location"].startswith("/auth/sign-in?reason=invalid_oauth_state")
 
         me = anon.get("/auth/me").json()
         assert me["authenticated"] is True

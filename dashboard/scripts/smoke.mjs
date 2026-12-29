@@ -53,10 +53,12 @@ async function main() {
         })()
       `,
     })
-    await waitForText(client, ['Overview', 'Mission Control', 'Telemetry Observatory', 'Execution Topology', 'Recent Executions', 'Models & Provider Health'])
-    await waitForText(client, ['replay-regression-demo'])
+    await waitForText(client, ['Overview', 'Telemetry Observatory', 'Execution Topology', 'No failures'])
+    await setSelectValue(client, 'Data source', 'all')
+    await setSelectValue(client, 'Time range', 'all')
+    await waitForText(client, ['replay-regression-demo', 'Recent executions', 'Model usage', 'Provider health'])
     await assertText(client, 'Success Rate')
-    await assertText(client, 'Failure Hotspots')
+    await assertText(client, 'Execution activity')
     await screenshot(client, join(screenshotDir, 'overview-smoke.png'))
 
     await clickButtonByText(client, 'Traces')
@@ -209,6 +211,22 @@ async function assertText(client, required) {
   const text = await pageText(client)
   if (!text.includes(required))
     fail(`Expected dashboard text not found: ${required}`)
+}
+
+async function setSelectValue(client, label, value) {
+  const expression = `
+    (() => {
+      const select = [...document.querySelectorAll('select')].find(item => item.getAttribute('aria-label') === ${JSON.stringify(label)});
+      if (!select) return false;
+      select.value = ${JSON.stringify(value)};
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()
+  `
+  const result = await client.send('Runtime.evaluate', { expression, returnByValue: true })
+  if (!result.result.result.value)
+    fail(`Select not found: ${label}`)
+  await sleep(500)
 }
 
 async function clickButtonByText(client, text) {

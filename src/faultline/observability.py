@@ -1642,51 +1642,263 @@ def cost_by_failed_run(conn: sqlite3.Connection) -> list[JsonObject]:
     return [_row_dict(row) for row in rows]
 
 
+def _prompt_identity(row: sqlite3.Row, metadata: JsonObject) -> tuple[tuple[str, str, str], str, str]:
+    agent = str(row["agent"] or "agent")
+    for key in ("prompt_name", "prompt_key", "template_id", "template_name", "prompt_slug"):
+        explicit = _string(metadata.get(key))
+        if explicit:
+            return ("explicit", agent, explicit), explicit, "explicit"
+    prompt_hash = str(row["prompt_hash"] or "")
+    first_line = " ".join(str(row["user_prompt"] or "").strip().splitlines()[:1]).strip()
+    snippet = f"{first_line[:40]}..." if len(first_line) > 40 else first_line
+    label = f"{agent}: {snippet}" if snippet else f"{agent} · {prompt_hash[:8]}"
+    return ("hash", agent, prompt_hash), label, "content_hash"
+
+
+def _fetch_by_traces(conn: sqlite3.Connection, sql_template: str, ws: str, trace_ids: list[str]) -> list[sqlite3.Row]:
+    if not trace_ids:
+        return []
+    collected: list[sqlite3.Row] = []
+    for start in range(0, len(trace_ids), 400):
+        chunk = trace_ids[start : start + 400]
+        placeholders = ",".join("?" for _ in chunk)
+        collected.extend(conn.execute(sql_template.format(placeholders=placeholders), (ws, *chunk)).fetchall())
+    return collected
+
+
+def _enrich_prompt_versions(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[JsonObject]:
+    if not rows:
+        return []
+    ws = current_workspace_id()
+    trace_ids = sorted({str(row["trace_id"]) for row in rows if row["trace_id"]})
+    model_rows = _fetch_by_traces(
+        conn,
+        """
+        select trace_id, agent_name, provider, model, duration_ms, prompt_version,
+               prompt_tokens, completion_tokens, total_tokens, estimated_cost, cost_status
+        from model_calls
+        where workspace_id = ? and trace_id in ({{placeholders}})
+        order by started_at desc
+        """.replace("{{placeholders}}", "{placeholders}"),
+        ws,
+        trace_ids,
+    )
+    cost_rows = _fetch_by_traces(
+        conn,
+        """
+        select trace_id, agent_name, provider, model, prompt_tokens, completion_tokens,
+               total_tokens, estimated_cost, cost_status, latency_ms
+        from cost_records
+        where workspace_id = ? and trace_id in ({{placeholders}})
+        order by timestamp desc
+        """.replace("{{placeholders}}", "{placeholders}"),
+        ws,
+        trace_ids,
+    )
+    eval_rows = _fetch_by_traces(
+        conn,
+        """
+        select trace_id, score
+        from evaluations
+        where workspace_id = ? and trace_id in ({{placeholders}}) and score is not null
+        """.replace("{{placeholders}}", "{placeholders}"),
+        ws,
+        trace_ids,
+    )
+
+    by_prompt_version: dict[tuple[str, str], list[sqlite3.Row]] = defaultdict(list)
+    by_trace_agent_unlinked: dict[tuple[str, str], list[sqlite3.Row]] = defaultdict(list)
+    for mc in model_rows:
+        tid = str(mc["trace_id"] or "")
+        pv_ref = _string(mc["prompt_version"])
+        if pv_ref:
+            by_prompt_version[(tid, pv_ref)].append(mc)
+        else:
+            by_trace_agent_unlinked[(tid, str(mc["agent_name"] or ""))].append(mc)
+
+    prompt_counts_per_trace_agent: dict[tuple[str, str], int] = defaultdict(int)
+    for row in rows:
+        if row["trace_id"]:
+            prompt_counts_per_trace_agent[(str(row["trace_id"]), str(row["agent"] or ""))] += 1
+
+    cost_by_trace_agent: dict[tuple[str, str], list[sqlite3.Row]] = defaultdict(list)
+    for cr in cost_rows:
+        cost_by_trace_agent[(str(cr["trace_id"] or ""), str(cr["agent_name"] or ""))].append(cr)
+
+    evals_by_trace: dict[str, list[float]] = defaultdict(list)
+    for ev in eval_rows:
+        score = _float_or_none(ev["score"])
+        if score is not None:
+            evals_by_trace[str(ev["trace_id"] or "")].append(score)
+
+    enriched: list[JsonObject] = []
+    for row in rows:
+        base = _prompt_version_to_json(row)
+        metadata = base.get("metadata") if isinstance(base.get("metadata"), dict) else {}
+        _, prompt_name, identity_source = _prompt_identity(row, metadata)
+        tid = str(row["trace_id"] or "")
+        pid = str(row["prompt_id"])
+        agent = str(row["agent"] or "")
+
+        matched: list[Any] = by_prompt_version.get((tid, pid), [])
+        fallback_cost_rows: list[Any] = []
+        if not matched and tid and prompt_counts_per_trace_agent.get((tid, agent), 0) == 1:
+            matched = by_trace_agent_unlinked.get((tid, agent), [])
+            if not matched:
+                fallback_cost_rows = cost_by_trace_agent.get((tid, agent), [])
+
+        records = matched or fallback_cost_rows
+        models = sorted(
+            {
+                str(r["model"])
+                for r in records
+                if r["model"] and str(r["model"]).lower() != "unknown"
+            }
+        )
+        providers = sorted(
+            {
+                str(r["provider"])
+                for r in records
+                if r["provider"] and str(r["provider"]).lower() != "unknown"
+            }
+        )
+
+        if records:
+            prompt_tokens = sum(_int(r["prompt_tokens"]) for r in records)
+            completion_tokens = sum(_int(r["completion_tokens"]) for r in records)
+            total_tokens = sum(_int(r["total_tokens"]) for r in records)
+            cost_statuses = [str(r["cost_status"] or "unknown") for r in records]
+            known_costs = [
+                _float(r["estimated_cost"])
+                for r in records
+                if str(r["cost_status"] or "") != "unknown" or _float(r["estimated_cost"]) > 0
+            ]
+            if known_costs:
+                estimated_cost: float | None = round(sum(known_costs), 8)
+                cost_status = "exact" if "exact" in cost_statuses else (
+                    "local/free" if all(s == "local/free" for s in cost_statuses) else "estimated"
+                )
+            elif any(s == "local/free" for s in cost_statuses):
+                estimated_cost = 0.0
+                cost_status = "local/free"
+            else:
+                estimated_cost = None
+                cost_status = "unknown"
+            latencies = [
+                _float_or_none(r["duration_ms"] if "duration_ms" in r.keys() else r["latency_ms"])
+                for r in records
+            ]
+            valid_latencies = [v for v in latencies if v is not None]
+            latency_ms = round(sum(valid_latencies) / len(valid_latencies), 2) if valid_latencies else None
+        else:
+            prompt_tokens = None
+            completion_tokens = None
+            total_tokens = None
+            estimated_cost = None
+            cost_status = "unavailable"
+            latency_ms = None
+
+        trace_evals = evals_by_trace.get(tid, [])
+        eval_score = round(sum(trace_evals) / len(trace_evals), 4) if trace_evals else None
+
+        enriched.append(
+            {
+                **base,
+                "prompt_name": prompt_name,
+                "identity_source": identity_source,
+                "model": ", ".join(models) if models else None,
+                "provider": providers[0] if len(providers) == 1 else (", ".join(providers) if providers else None),
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": total_tokens,
+                "estimated_cost": estimated_cost,
+                "cost_status": cost_status,
+                "latency_ms": latency_ms,
+                "eval_score": eval_score,
+                "eval_count": len(trace_evals),
+            }
+        )
+    return enriched
+
+
 def list_prompts(conn: sqlite3.Connection) -> list[JsonObject]:
     ws = current_workspace_id()
     rows = conn.execute(
         """
-        select pv.prompt_hash, pv.agent as owner, max(pv.created_at) as last_updated,
-               count(*) as usage_count, max(pv.prompt_id) as latest_version,
-               avg(cr.estimated_cost) as avg_cost
-        from prompt_versions pv
-        left join cost_records cr on cr.workspace_id = pv.workspace_id and cr.trace_id = pv.trace_id
-        where pv.workspace_id = ?
-        group by pv.prompt_hash, pv.agent
-        order by last_updated desc
+        select *
+        from prompt_versions
+        where workspace_id = ?
+        order by created_at desc
+        limit 500
         """,
         (ws,),
     ).fetchall()
-    return [
-        {
-            "prompt_name": f"{row['owner']} prompt",
-            "prompt_hash": row["prompt_hash"],
-            "latest_version": row["latest_version"],
-            "owner": row["owner"],
-            "usage_count": _int(row["usage_count"]),
-            "avg_cost": _float(row["avg_cost"]),
-            "avg_quality_score": None,
-            "last_updated": row["last_updated"],
-        }
-        for row in rows
-    ]
+    if not rows:
+        return []
+    enriched = _enrich_prompt_versions(conn, rows)
+    grouped: dict[tuple[str, str, str], list[tuple[sqlite3.Row, JsonObject]]] = defaultdict(list)
+    labels: dict[tuple[str, str, str], str] = {}
+    sources: dict[tuple[str, str, str], str] = {}
+    for row, item in zip(rows, enriched, strict=True):
+        metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+        identity, label, source = _prompt_identity(row, metadata)
+        grouped[identity].append((row, item))
+        labels.setdefault(identity, label)
+        sources.setdefault(identity, source)
+
+    summaries: list[JsonObject] = []
+    for identity, items in grouped.items():
+        latest_item = items[0][1]
+        models = sorted({str(it["model"]) for _, it in items if it.get("model")})
+        providers = sorted({str(it["provider"]) for _, it in items if it.get("provider")})
+        costs = [float(it["estimated_cost"]) for _, it in items if it.get("estimated_cost") is not None]
+        scores = [float(it["eval_score"]) for _, it in items if it.get("eval_score") is not None]
+        tokens = [int(it["total_tokens"]) for _, it in items if it.get("total_tokens") is not None]
+        distinct_hashes = {str(r["prompt_hash"]) for r, _ in items if r["prompt_hash"]}
+        summaries.append(
+            {
+                "prompt_name": labels[identity],
+                "identity_source": sources[identity],
+                "prompt_hash": latest_item["prompt_hash"],
+                "latest_version": latest_item["prompt_id"],
+                "version_count": len(distinct_hashes) or 1,
+                "owner": latest_item["agent"],
+                "usage_count": len(items),
+                "models": models,
+                "providers": providers,
+                "total_tokens": sum(tokens) if tokens else None,
+                "avg_cost": round(sum(costs) / len(costs), 8) if costs else None,
+                "total_cost": round(sum(costs), 8) if costs else None,
+                "avg_quality_score": round(sum(scores) / len(scores), 4) if scores else None,
+                "eval_count": sum(int(it.get("eval_count") or 0) for _, it in items),
+                "last_updated": latest_item["created_at"],
+            }
+        )
+    summaries.sort(key=lambda entry: str(entry["last_updated"] or ""), reverse=True)
+    return summaries
 
 
 def prompt_versions(conn: sqlite3.Connection, prompt_id: str) -> list[JsonObject]:
     ws = current_workspace_id()
     row = conn.execute(
-        "select prompt_hash from prompt_versions where workspace_id = ? and prompt_id = ?",
+        "select * from prompt_versions where workspace_id = ? and prompt_id = ?",
         (ws, prompt_id),
     ).fetchone()
     if row is None:
         return []
-    rows = conn.execute(
+    target_identity, _, _ = _prompt_identity(row, loads_json(row["metadata_json"]) or {})
+    candidates = conn.execute(
         """
-        select * from prompt_versions where workspace_id = ? and prompt_hash = ? order by created_at desc
+        select * from prompt_versions where workspace_id = ? and agent = ? order by created_at desc limit 200
         """,
-        (ws, row["prompt_hash"]),
+        (ws, row["agent"]),
     ).fetchall()
-    return [_prompt_version_to_json(row) for row in rows]
+    matching = [
+        item
+        for item in candidates
+        if _prompt_identity(item, loads_json(item["metadata_json"]) or {})[0] == target_identity
+    ]
+    return _enrich_prompt_versions(conn, matching)
 
 
 def compare_prompts(conn: sqlite3.Connection, left: str, right: str) -> JsonObject:
@@ -1697,13 +1909,36 @@ def compare_prompts(conn: sqlite3.Connection, left: str, right: str) -> JsonObje
     right_row = conn.execute(
         "select * from prompt_versions where workspace_id = ? and prompt_id = ?", (ws, right)
     ).fetchone()
+    pairs = _enrich_prompt_versions(conn, [r for r in (left_row, right_row) if r is not None])
+    by_id = {str(item["prompt_id"]): item for item in pairs}
+    left_item = by_id.get(left)
+    right_item = by_id.get(right)
+
+    left_cost = _float_or_none(left_item.get("estimated_cost")) if left_item else None
+    right_cost = _float_or_none(right_item.get("estimated_cost")) if right_item else None
+    cost_diff = round(right_cost - left_cost, 8) if (left_cost is not None and right_cost is not None) else None
+
+    left_q = _float_or_none(left_item.get("eval_score")) if left_item else None
+    right_q = _float_or_none(right_item.get("eval_score")) if right_item else None
+    quality_diff = round(right_q - left_q, 4) if (left_q is not None and right_q is not None) else None
+
+    left_tok = _int_or_none(left_item.get("total_tokens")) if left_item else None
+    right_tok = _int_or_none(right_item.get("total_tokens")) if right_item else None
+    token_diff = (right_tok - left_tok) if (left_tok is not None and right_tok is not None) else None
+
+    system_changed = (left_row["system_prompt"] if left_row else "") != (
+        right_row["system_prompt"] if right_row else ""
+    )
+    user_changed = (left_row["user_prompt"] if left_row else "") != (right_row["user_prompt"] if right_row else "")
     return {
-        "left": _prompt_version_to_json(left_row) if left_row else None,
-        "right": _prompt_version_to_json(right_row) if right_row else None,
-        "cost_difference": 0,
-        "quality_difference": None,
-        "text_changed": (left_row["user_prompt"] if left_row else "")
-        != (right_row["user_prompt"] if right_row else ""),
+        "left": left_item,
+        "right": right_item,
+        "cost_difference": cost_diff,
+        "quality_difference": quality_diff,
+        "token_difference": token_diff,
+        "system_changed": system_changed,
+        "user_changed": user_changed,
+        "text_changed": bool(system_changed or user_changed),
     }
 
 

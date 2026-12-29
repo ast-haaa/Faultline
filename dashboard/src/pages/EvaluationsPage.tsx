@@ -17,7 +17,7 @@ import { CopyableId } from '../components/ui/Code'
 import { DataTable } from '../components/ui/DataTable'
 import { SearchInput } from '../components/ui/Field'
 import { Drawer } from '../components/ui/Overlay'
-import { StatCard, StatStrip } from '../components/ui/Stat'
+import { StatStrip } from '../components/ui/Stat'
 import { Segmented } from '../components/ui/Tabs'
 import { cn } from '../lib/utils'
 import type { EvaluationRecord, EvaluationSummary } from '../types'
@@ -93,43 +93,39 @@ export function EvaluationsPage({
         )}
       />
 
-      {/* Individual Spacious Quality KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <StatCard
-          label="Task Success"
-          icon={<Target />}
-          value={summary?.task_success_score == null ? '-' : formatPercent(summary.task_success_score)}
-          tone={summary?.task_success_score != null && summary.task_success_score < 0.8 ? 'warning' : 'neutral'}
-          sub="Goal completion rate"
-        />
-        <StatCard
-          label="Schema Pass Rate"
-          icon={<CheckCircle2 />}
-          value={summary?.schema_validation_pass_rate == null ? '-' : formatPercent(summary.schema_validation_pass_rate)}
-          tone={summary?.schema_validation_pass_rate != null && summary.schema_validation_pass_rate < 0.9 ? 'warning' : 'neutral'}
-          sub="Structured output checks"
-        />
-        <StatCard
-          label="RAG Faithfulness"
-          icon={<ShieldCheck />}
-          value={summary?.rag_faithfulness_score == null ? '-' : formatPercent(summary.rag_faithfulness_score)}
-          sub="Context grounding score"
-        />
-        <StatCard
-          label="Regression Status"
-          icon={<ShieldAlert />}
-          value={summary?.regression_status ? summary.regression_status.toUpperCase() : 'HEALTHY'}
-          tone={summary?.regression_status === 'failing' ? 'danger' : 'success'}
-          sub="Baseline threshold state"
-        />
-        <StatCard
-          label="Total Evaluations"
-          icon={<ClipboardCheck />}
-          value={formatNumber(summary?.count ?? evaluations.length)}
-          sub={`${failedCount} failed assertions`}
-          tone={failedCount > 0 ? 'warning' : 'neutral'}
-        />
-      </div>
+      <StatStrip
+        items={[
+          {
+            label: 'Task success',
+            value: summary?.task_success_score == null ? '-' : formatPercent(summary.task_success_score),
+            hint: 'Goal completion rate',
+            tone: summary?.task_success_score != null && summary.task_success_score < 0.8 ? 'warning' : 'success',
+          },
+          {
+            label: 'Schema pass',
+            value: summary?.schema_validation_pass_rate == null ? '-' : formatPercent(summary.schema_validation_pass_rate),
+            hint: 'Structured output checks',
+            tone: summary?.schema_validation_pass_rate != null && summary.schema_validation_pass_rate < 0.9 ? 'warning' : 'success',
+          },
+          {
+            label: 'RAG faithfulness',
+            value: summary?.rag_faithfulness_score == null ? '-' : formatPercent(summary.rag_faithfulness_score),
+            hint: 'Context grounding score',
+          },
+          {
+            label: 'Regression',
+            value: summary?.regression_status ? summary.regression_status.toUpperCase() : 'HEALTHY',
+            hint: 'Baseline threshold state',
+            tone: summary?.regression_status === 'failing' ? 'danger' : 'success',
+          },
+          {
+            label: 'Evaluations',
+            value: formatNumber(summary?.count ?? evaluations.length),
+            hint: `${failedCount} failed assertions`,
+            tone: failedCount > 0 ? 'warning' : 'success',
+          },
+        ]}
+      />
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
         {/* Workflow Quality Card */}

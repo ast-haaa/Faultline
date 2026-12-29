@@ -177,7 +177,7 @@ export interface MetricRailItem {
  */
 export function MetricRail({ items, className }: { items: MetricRailItem[]; className?: string }) {
   return (
-    <div className={cn('grid grid-cols-2 divide-y divide-x divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card sm:grid-cols-3 lg:grid-cols-6 lg:divide-y-0', className)}>
+    <div className={cn('grid grid-cols-2 divide-x divide-y divide-line border-y border-line sm:grid-cols-3 lg:grid-cols-6 lg:divide-y-0', className)}>
       {items.map((item) => {
         const Tag = item.onClick ? 'button' : 'div'
         const valueColor = item.tone === 'success'
@@ -187,7 +187,6 @@ export function MetricRail({ items, className }: { items: MetricRailItem[]; clas
             : item.tone === 'warning'
               ? 'text-warning-text'
               : 'text-fg'
-        const showSpark = Boolean(item.spark && item.spark.length >= 2 && item.spark.some(v => v > 0))
         return (
           <Tag
             key={item.label}
@@ -195,30 +194,22 @@ export function MetricRail({ items, className }: { items: MetricRailItem[]; clas
             title={item.tooltip}
             onClick={item.onClick}
             className={cn(
-              'group relative flex min-w-0 flex-col justify-between gap-2.5 px-5 py-4 text-left transition-colors',
-              item.onClick && 'cursor-pointer hover:bg-surface-2/55 focus-visible:bg-surface-2',
+              'group relative flex min-w-0 flex-col justify-between gap-2 px-4 py-3.5 text-left transition-colors lg:px-5',
+              item.onClick && 'cursor-pointer hover:bg-surface-2/35 focus-visible:bg-surface-2',
             )}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-medium tracking-[0.02em] text-fg-muted">
-                <span className="truncate">{item.label}</span>
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-[13px] font-medium tracking-[0.01em] text-fg-muted">
+                <span>{item.label}</span>
               </span>
-              {item.icon && (
-                <span className="text-fg-subtle transition-colors group-hover:text-fg [&_svg]:size-3.5">
-                  {item.icon}
-                </span>
-              )}
             </div>
             <div className="flex items-end justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <div key={String(item.value)} className={cn('animate-value-in tabular text-[26px] xl:text-[30px] leading-[1.08] font-semibold tracking-[-0.025em] whitespace-nowrap', valueColor)}>
+                <div key={String(item.value)} className={cn('animate-value-in tabular text-[24px] leading-[1.08] font-semibold tracking-[-0.02em] whitespace-nowrap', valueColor)}>
                   {item.value}
                 </div>
-                <div className="mt-1.5 truncate text-[12px] text-fg-subtle">{item.sub ?? '\u00a0'}</div>
+                <div className="mt-1.5 text-[12.5px] leading-4 text-fg-subtle">{item.sub ?? '\u00a0'}</div>
               </div>
-              {showSpark && item.spark && (
-                <Sparkline values={item.spark} color={item.sparkColor} className="hidden h-8 w-14 shrink-0 xl:block" />
-              )}
             </div>
           </Tag>
         )

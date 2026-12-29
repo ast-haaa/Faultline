@@ -7,6 +7,7 @@ import { FOOTER_ITEMS, NAV_GROUPS, type NavItem } from './nav'
 
 export function Sidebar({
   section,
+  sectionTab,
   onSection,
   collapsed,
   onToggleCollapsed,
@@ -17,7 +18,8 @@ export function Sidebar({
   onNavigateLanding,
 }: {
   section: Section
-  onSection: (section: Section) => void
+  sectionTab?: string
+  onSection: (section: Section, tab?: string) => void
   collapsed: boolean
   onToggleCollapsed: () => void
   badges: Partial<Record<Section, { value: number | string; tone?: 'danger' | 'warning' | 'neutral' }>>
@@ -27,8 +29,8 @@ export function Sidebar({
   onMobileClose: () => void
   onNavigateLanding?: () => void
 }) {
-  const select = (id: Section) => {
-    onSection(id)
+  const select = (item: NavItem) => {
+    onSection(item.id, item.tab)
     onMobileClose()
   }
 
@@ -81,12 +83,12 @@ export function Sidebar({
             {compact && groupIndex > 0 && <div className="mx-2 my-1 h-px bg-line" />}
             {group.items.map(item => (
               <NavButton
-                key={item.id}
+                key={`${item.id}-${item.tab ?? 'root'}`}
                 item={item}
-                active={section === item.id}
+                active={isNavItemActive(item, section, sectionTab)}
                 compact={compact}
                 badge={badges[item.id]}
-                onClick={() => select(item.id)}
+                onClick={() => select(item)}
               />
             ))}
           </div>
@@ -121,7 +123,7 @@ export function Sidebar({
             active={section === item.id}
             compact={compact}
             badge={badges[item.id]}
-            onClick={() => select(item.id)}
+            onClick={() => select(item)}
           />
         ))}
 
@@ -157,7 +159,7 @@ export function Sidebar({
       <aside
         className={cn(
           'sticky top-0 hidden h-dvh shrink-0 border-r border-line bg-surface/50 transition-[width] duration-200 ease-out lg:block',
-          collapsed ? 'w-[64px]' : 'w-60',
+          collapsed ? 'w-[64px]' : 'w-[232px]',
         )}
       >
         {content(collapsed)}
@@ -172,6 +174,24 @@ export function Sidebar({
       )}
     </>
   )
+}
+
+function isNavItemActive(item: NavItem, section: Section, sectionTab?: string) {
+  if (item.tab)
+    return section === item.id && sectionTab === item.tab
+  if (section !== item.id)
+    return false
+  const defaultTabs: Partial<Record<Section, string>> = {
+    overview: 'overview',
+    traces: 'traces',
+    agents: 'agents',
+    replay: 'replay',
+    evaluations: 'evaluations',
+    guardrails: 'guardrails',
+    connect: 'connect',
+    settings: 'settings',
+  }
+  return !sectionTab || sectionTab === defaultTabs[section]
 }
 
 function NavButton({

@@ -166,14 +166,17 @@ class RetrievalEngine:
     async def retrieve(self, query: str, trace_context: object | None = None) -> list[RetrievedDocument]:
         results = await self.vector_store.search(query, self.top_k)
         if trace_context is not None:
+            payload: JsonObject = {
+                "query": query,
+                "documents": [result.to_json() for result in results],
+            }
+            if not results:
+                payload["used_in_answer"] = False
             trace_context.recorder.event(
                 trace_context.trace_id,
                 "rag.retrieval",
                 "retriever",
-                {
-                    "query": query,
-                    "documents": [result.to_json() for result in results],
-                },
+                payload,
                 parent_span_id=(
                     getattr(trace_context, "active_agent_span_id", None)
                     or getattr(trace_context, "parent_span_id", None)

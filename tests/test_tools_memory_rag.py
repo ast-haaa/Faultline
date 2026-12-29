@@ -101,3 +101,141 @@ async def test_sqlite_vector_retrieval_is_traced(tmp_path):
     events = store.list_events(result.trace_id)
     assert result.output == "answer with source"
     assert any(event["event_type"] == "rag.retrieval" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_empty_rag_retrieval_does_not_default_used_in_answer(tmp_path):
+    from faultline.otlp import decode_json
+
+    store = SQLiteStore(tmp_path / "faultline.db")
+    retriever = RetrievalEngine(SQLiteVectorStore(store), top_k=2)
+
+    @tool("retrieve", "Retrieve documents")
+    async def retrieve(arguments, context):
+        results = await retriever.retrieve(str(arguments["query"]), context)
+        return [result.to_json() for result in results]
+
+    agent = Agent("rag", "RAG", "Answer.", MockModelProvider(["ok"]), ToolRegistry([retrieve]), {PermissionLevel.READ})
+    workflow = Workflow("empty-rag", store=store)
+    workflow.add_agent(agent)
+    workflow.add_step("rag", Task("answer", tool_calls=[ToolCallRequest("retrieve", {"query": "nothing here"})]))
+    result = await workflow.run()
+
+    runtime_retrievals = store.list_rag_retrievals(result.trace_id)
+    assert len(runtime_retrievals) == 1
+    assert runtime_retrievals[0]["chunk_ids"] == []
+    assert runtime_retrievals[0]["used_in_answer"] is False
+
+    otlp_payload = decode_json(
+        {
+            "resourceSpans": [
+                {
+                    "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "rag-svc"}}]},
+                    "scopeSpans": [
+                        {
+                            "spans": [
+                                {
+                                    "traceId": "aaaa1111bbbb2222cccc3333dddd4444",
+                                    "spanId": "1111222233334444",
+                                    "name": "rag.retrieve empty",
+                                    "startTimeUnixNano": "1700000000000000000",
+                                    "endTimeUnixNano": "1700000000010000000",
+                                    "attributes": [
+                                        {"key": "gen_ai.operation.name", "value": {"stringValue": "retrieval"}},
+                                        {"key": "gen_ai.data_source.id", "value": {"stringValue": "pinecone"}},
+                                        {"key": "gen_ai.retrieval.query.text", "value": {"stringValue": "empty query"}},
+                                    ],
+                                },
+                                {
+                                    "traceId": "aaaa1111bbbb2222cccc3333dddd5555",
+                                    "spanId": "5555666677778888",
+                                    "name": "rag.retrieve explicit_used",
+                                    "startTimeUnixNano": "1700000000000000000",
+                                    "endTimeUnixNano": "1700000000010000000",
+                                    "attributes": [
+                                        {"key": "gen_ai.operation.name", "value": {"stringValue": "retrieval"}},
+                                        {"key": "gen_ai.data_source.id", "value": {"stringValue": "chroma"}},
+                                        {"key": "gen_ai.retrieval.query.text", "value": {"stringValue": "flagged"}},
+                                        {"key": "faultline.retrieval.used_in_answer", "value": {"boolValue": True}},
+                                    ],
+                                },
+                            ]
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+    store.ingest_spans(otlp_payload)
+    default_empty = store.list_rag_retrievals("aaaa1111bbbb2222cccc3333dddd4444")[0]
+    explicit_empty = store.list_rag_retrievals("aaaa1111bbbb2222cccc3333dddd5555")[0]
+    assert default_empty["used_in_answer"] is False
+    assert explicit_empty["used_in_answer"] is True
+
+
+def test_prompts_grouping_metrics_and_comparison(tmp_path):
+    store = SQLiteStore(tmp_path / "faultline.db")
+
+    # Two distinct prompts WITHOUT explicit identifiers under the same agent stay separate.
+    unlabelled_a = store.save_prompt_version("trace_u1", "planner", "t1", "sys", "Analyze checkout dropoff")
+    unlabelled_b = store.save_prompt_version("trace_u2", "planner", "t2", "sys", "Summarize refund ticket")
+    summaries = store.list_prompts()
+    assert len(summaries) == 2
+    assert all(item["identity_source"] == "content_hash" for item in summaries)
+    assert all(item["avg_cost"] is None and item["avg_quality_score"] is None for item in summaries)
+    assert unlabelled_a != unlabelled_b
+
+    # Two revisions WITH an explicit prompt_name group together and compare cleanly.
+    v1 = store.save_prompt_version(
+        "trace_p1",
+        "triage",
+        "t1",
+        "Be concise.",
+        "Classify ticket v1",
+        metadata={"prompt_name": "support-triage"},
+    )
+    v2 = store.save_prompt_version(
+        "trace_p2",
+        "triage",
+        "t2",
+        "Be concise and cite policy.",
+        "Classify ticket v2",
+        metadata={"prompt_name": "support-triage"},
+    )
+    with store._lock:
+        store._conn.execute(
+            """
+            insert into model_calls
+            (workspace_id, model_call_id, trace_id, span_id, agent_name, provider, model, status,
+             started_at, duration_ms, prompt_version, prompt_tokens, completion_tokens, total_tokens,
+             estimated_cost, cost_status, retry_count, metadata_json)
+            values
+            ('default', 'mc_1', 'trace_p1', 'sp_1', 'triage', 'openai', 'gpt-4o-mini', 'succeeded',
+             '2026-10-01T00:00:00+00:00', 120.0, ?, 100, 50, 150, 0.002, 'estimated', 0, '{}'),
+            ('default', 'mc_2', 'trace_p2', 'sp_2', 'triage', 'anthropic', 'claude-3-5-sonnet', 'succeeded',
+             '2026-10-01T00:01:00+00:00', 180.0, ?, 200, 80, 280, 0.006, 'estimated', 0, '{}')
+            """,
+            (v1, v2),
+        )
+        store._conn.commit()
+    store.save_evaluation({"trace_id": "trace_p1", "evaluator": "quality", "score": 0.75, "passed": True})
+    store.save_evaluation({"trace_id": "trace_p2", "evaluator": "quality", "score": 0.95, "passed": True})
+
+    grouped = next(item for item in store.list_prompts() if item["prompt_name"] == "support-triage")
+    assert grouped["identity_source"] == "explicit"
+    assert grouped["version_count"] == 2
+    assert grouped["usage_count"] == 2
+    assert set(grouped["models"]) == {"gpt-4o-mini", "claude-3-5-sonnet"}
+    assert grouped["avg_cost"] == pytest.approx(0.004)
+    assert grouped["avg_quality_score"] == pytest.approx(0.85)
+
+    versions = store.prompt_versions_for_prompt(v2)
+    assert [v["prompt_id"] for v in versions] == [v2, v1]
+
+    diff = store.compare_prompts(v1, v2)
+    assert diff["text_changed"] is True
+    assert diff["system_changed"] is True
+    assert diff["user_changed"] is True
+    assert diff["cost_difference"] == pytest.approx(0.004)
+    assert diff["token_difference"] == 130
+    assert diff["quality_difference"] == pytest.approx(0.2)

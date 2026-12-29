@@ -1090,12 +1090,17 @@ def create_app(
             except HTTPException:
                 target = sanitize_redirect_path(request.url.path)
                 return RedirectResponse(
-                    url=f"/auth/github/login?redirect_to={quote(target, safe='/')}", status_code=302
+                    url=f"/auth/sign-in?reason=session_expired&redirect_to={quote(target, safe='/')}",
+                    status_code=302,
                 )
         headers = {"Cache-Control": "no-store"} if not is_cloud_mode() else None
         return HTMLResponse(_render_index(), headers=headers)
 
     # -- Auth & Workspaces ----------------------------------------------------------------
+
+    @app.get("/auth/sign-in", response_class=HTMLResponse)
+    def sign_in_index() -> HTMLResponse:
+        return HTMLResponse(_render_index())
 
     @app.get("/auth/config")
     def auth_config() -> Mapping[str, object]:
@@ -1159,29 +1164,14 @@ def create_app(
         if auth_mode not in OAUTH_AUTH_MODES:
             raise HTTPException(status_code=404, detail={"error": "oauth_disabled"})
         if error:
-            raise HTTPException(
-                status_code=400,
-                detail={
-                    "error": "oauth_denied",
-                    "message": redact_text(error_description or error) or "Authorization denied",
-                },
-            )
+            return RedirectResponse(url="/auth/sign-in?reason=oauth_denied", status_code=302)
         secret = _session_secret()
         if not code or not state or not secret:
-            raise HTTPException(
-                status_code=400,
-                detail={"error": "invalid_oauth_state", "message": "Missing code or state"},
-            )
+            return RedirectResponse(url="/auth/sign-in?reason=invalid_oauth_state", status_code=302)
         oauth_store = _require_oauth_store()
         consumed = oauth_store.consume_oauth_state(raw_state=state, secret=secret)
         if consumed is None:
-            raise HTTPException(
-                status_code=400,
-                detail={
-                    "error": "invalid_oauth_state",
-                    "message": "Invalid, expired, or already used OAuth state",
-                },
-            )
+            return RedirectResponse(url="/auth/sign-in?reason=invalid_oauth_state", status_code=302)
 
         client_id = (
             env_get("FAULTLINE_GITHUB_CLIENT_ID", "GITHUB_CLIENT_ID") or settings.github_client_id or ""
@@ -1191,7 +1181,7 @@ def create_app(
         ).strip()
         callback_url = settings.resolved_callback_url(_effective_base_url(request, settings))
         if not client_id or not client_secret or not callback_url:
-            raise HTTPException(status_code=503, detail={"error": "oauth_misconfigured"})
+            return RedirectResponse(url="/auth/sign-in?reason=oauth_misconfigured", status_code=302)
 
         try:
             identity = exchange_github_code(
@@ -1207,9 +1197,8 @@ def create_app(
                 http_client=github_http_client,
             )
         except OAuthExchangeError as exc:
-            raise HTTPException(
-                status_code=400, detail={"error": "oauth_exchange_failed", "message": str(exc)}
-            ) from exc
+            logger.warning("GitHub OAuth exchange failed: %s", redact_text(str(exc)))
+            return RedirectResponse(url="/auth/sign-in?reason=oauth_exchange_failed", status_code=302)
 
         provisioned = oauth_store.provision_github_login(identity)
         trusted = _trusted_proxies(settings)
@@ -1232,6 +1221,16 @@ def create_app(
             samesite="lax",
             path="/",
         )
+        if provisioned["created_workspace"]:
+            redirect.set_cookie(
+                key="faultline_onboarding",
+                value="1",
+                max_age=3600,
+                httponly=False,
+                secure=_is_https_request(request),
+                samesite="lax",
+                path="/",
+            )
         return redirect
 
     @app.get("/auth/me")

@@ -1149,13 +1149,26 @@ def _write_retrieval(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
     span = item.span
     documents = item.documents
     first = documents[0] if documents and isinstance(documents[0], dict) else {}
+    attrs = item.metadata.get("attributes") if isinstance(item.metadata, dict) else {}
+    raw_used = None
+    if isinstance(attrs, dict):
+        if "faultline.retrieval.used_in_answer" in attrs:
+            raw_used = attrs.get("faultline.retrieval.used_in_answer")
+        elif "gen_ai.retrieval.used_in_answer" in attrs:
+            raw_used = attrs.get("gen_ai.retrieval.used_in_answer")
+    if raw_used is None:
+        used_in_answer = 1 if documents else 0
+    elif isinstance(raw_used, bool):
+        used_in_answer = 1 if raw_used else 0
+    else:
+        used_in_answer = 1 if str(raw_used).strip().lower() in {"1", "true", "yes"} else 0
     conn.execute(
         """
         insert or replace into rag_retrievals
         (workspace_id, retrieval_id, trace_id, span_id, agent_id, agent_name, query, embedding_model, vector_store,
          retrieved_documents_json, chunk_ids_json, chunk_preview, scores_json, source_metadata_json, used_in_answer,
          citation_mapping_json, timestamp, metadata_json)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 1, '{}', ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, '{}', ?, ?)
         """,
         (
             ws,
@@ -1171,6 +1184,7 @@ def _write_retrieval(conn: sqlite3.Connection, item: NormalizedSpan) -> None:
             dumps_json([_doc_id(doc) for doc in documents]),
             _preview(first.get("content") if isinstance(first, dict) else None),
             dumps_json([doc.get("score") if isinstance(doc, dict) else None for doc in documents]),
+            used_in_answer,
             span.start_time,
             dumps_json({"span_name": span.name}),
         ),

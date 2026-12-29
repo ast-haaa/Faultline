@@ -17,33 +17,39 @@ export function ModelsPage({ providers, models, modelCalls, onTrace }: { provide
     <div className="flex flex-col gap-6 animate-fade-in">
       <PageHeader title="Models" description="Provider health, p95 latency, token throughput, and usage across every LLM endpoint." />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-4">
-        {active.map(provider => (
-          <div key={provider.provider} className={cn('flex flex-col gap-4 rounded-xl border bg-surface p-5 shadow-card transition-colors', provider.status === 'degraded' ? 'border-danger/45' : 'border-line hover:border-line-strong')}>
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-3">
-                <StatusDot status={provider.status} pulse={provider.status === 'degraded'} />
-                <div className="min-w-0">
-                  <div className="truncate text-[15px] font-semibold text-fg">{provider.display_name}</div>
-                  <div className="font-mono text-[12px] text-fg-subtle">{provider.provider}</div>
-                </div>
-              </div>
-              <StatusBadge status={provider.status} />
-            </div>
-            <dl className="grid grid-cols-3 gap-3 text-[13px]">
-              <Metric label="Calls" value={formatNumber(provider.calls)} />
-              <Metric label="p95 Latency" value={formatMs(provider.p95_latency_ms)} />
-              <Metric label="Error Rate" value={formatPercent(provider.error_rate)} danger={provider.error_rate > 0} />
-              <Metric label="Tokens" value={formatCompact(provider.tokens)} />
-              <Metric label="Spend" value={formatMoney(provider.cost_usd)} />
-              <Metric label="Rate Limits" value={formatNumber(provider.rate_limit_events)} danger={provider.rate_limit_events > 0} />
-            </dl>
-            {provider.last_error && <div className="truncate rounded-lg bg-danger-soft px-3 py-1.5 text-[12.5px] text-danger-text" title={provider.last_error}>{provider.last_error}</div>}
-            <div className="text-[12px] text-fg-subtle">Last call {provider.updated_at ? formatRelative(provider.updated_at) : 'never'}</div>
-          </div>
-        ))}
-        {active.length === 0 && <Card className="md:col-span-2 2xl:col-span-4"><EmptyState icon={<Cpu />} title="No provider traffic recorded yet" /></Card>}
-      </div>
+      {active.length === 0 ? (
+        <Card><EmptyState icon={<Cpu />} title="No provider traffic recorded yet" /></Card>
+      ) : (
+        <Card flush title="Provider Status" description={`${active.length} configured providers`}>
+          <DataTable
+            rows={active}
+            rowKey={row => row.provider}
+            minWidth={860}
+            columns={[
+              {
+                label: 'Provider',
+                sortValue: row => row.display_name,
+                render: row => (
+                  <div className="flex min-w-0 items-center gap-3">
+                    <StatusDot status={row.status} pulse={row.status === 'degraded'} />
+                    <div className="min-w-0">
+                      <div className="truncate text-[14px] font-medium text-fg">{row.display_name}</div>
+                      <div className="truncate font-mono text-[11.5px] text-fg-subtle">{row.provider}</div>
+                    </div>
+                  </div>
+                ),
+              },
+              { label: 'Status', width: '140px', sortValue: row => row.status, render: row => <StatusBadge status={row.status} /> },
+              { label: 'Calls', align: 'right', width: '90px', sortValue: row => row.calls, render: row => <span className="tabular font-mono text-[13.5px]">{formatNumber(row.calls)}</span> },
+              { label: 'p95', align: 'right', width: '100px', sortValue: row => row.p95_latency_ms, render: row => <span className="tabular font-mono text-[13.5px]">{formatMs(row.p95_latency_ms)}</span> },
+              { label: 'Errors', align: 'right', width: '90px', sortValue: row => row.error_rate, render: row => <span className={cn('tabular font-mono text-[13.5px]', row.error_rate > 0 ? 'text-danger-text' : 'text-fg')}>{formatPercent(row.error_rate)}</span> },
+              { label: 'Tokens', align: 'right', width: '110px', sortValue: row => row.tokens, render: row => <span className="tabular font-mono text-[13.5px]">{formatCompact(row.tokens)}</span> },
+              { label: 'Spend', align: 'right', width: '100px', sortValue: row => row.cost_usd, render: row => <span className="tabular font-mono text-[13.5px]">{formatMoney(row.cost_usd)}</span> },
+              { label: 'Last call', align: 'right', width: '130px', sortValue: row => Date.parse(row.updated_at ?? ''), render: row => <span className="text-[12.5px] text-fg-muted">{row.updated_at ? formatRelative(row.updated_at) : 'never'}</span> },
+            ]}
+          />
+        </Card>
+      )}
 
       {idle.length > 0 && (
         <div className="-mt-2 flex flex-wrap items-center gap-2 text-[13px] text-fg-subtle">
@@ -105,11 +111,3 @@ export function ModelsPage({ providers, models, modelCalls, onTrace }: { provide
   )
 }
 
-function Metric({ label, value, danger = false }: { label: string; value: string; danger?: boolean }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-[12px] text-fg-subtle">{label}</dt>
-      <dd className={cn('tabular mt-0.5 truncate font-mono text-[15px] font-semibold', danger ? 'text-danger-text' : 'text-fg')}>{value}</dd>
-    </div>
-  )
-}

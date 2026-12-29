@@ -3,8 +3,8 @@ import {
   Bell,
   Bot,
   ClipboardCheck,
+  CircleDollarSign,
   Coins,
-  Cpu,
   Database,
   FileCode2,
   GitFork,
@@ -17,6 +17,7 @@ import {
   Settings,
   ShieldCheck,
   ShieldHalf,
+  Cpu,
   Waypoints,
   Wrench,
 } from 'lucide-react'
@@ -28,6 +29,7 @@ export interface NavItem {
   label: string
   description: string
   icon: ReactNode
+  tab?: string
 }
 
 export interface SubNavTarget {
@@ -46,32 +48,57 @@ export interface NavGroup {
 
 export const NAV_GROUPS: NavGroup[] = [
   {
+    label: null,
+    items: [
+      { id: 'overview', label: 'Overview', description: 'System health, activity & hotspots', icon: <LayoutDashboard strokeWidth={1.5} /> },
+    ],
+  },
+  {
     label: 'Observe',
     items: [
-      { id: 'overview', label: 'Overview', description: 'Mission control, telemetry & hotspots', icon: <LayoutDashboard strokeWidth={1.5} /> },
-      { id: 'traces', label: 'Traces', description: 'Waterfall debugger, sessions, tools & prompts', icon: <Waypoints strokeWidth={1.5} /> },
+      { id: 'traces', label: 'Traces', description: 'Trace explorer and execution details', icon: <Waypoints strokeWidth={1.5} /> },
+      { id: 'agents', label: 'Agents', description: 'Agent health, swarms and workflows', icon: <Bot strokeWidth={1.5} /> },
     ],
   },
   {
-    label: 'Orchestrate',
+    label: 'Debug',
     items: [
-      { id: 'agents', label: 'Agents', description: 'Agent directory, swarms & DAG topology', icon: <Bot strokeWidth={1.5} /> },
-      { id: 'replay', label: 'Replay', description: 'Recorded execution scrubbing & checkpoints', icon: <RotateCcw strokeWidth={1.5} /> },
+      { id: 'replay', label: 'Replay', description: 'Recorded execution timelines and checkpoints', icon: <RotateCcw strokeWidth={1.5} /> },
     ],
   },
   {
-    label: 'Govern',
+    label: 'Evaluate',
     items: [
-      { id: 'evaluations', label: 'Evaluations', description: 'Rubrics, test datasets & experiment diffs', icon: <ClipboardCheck strokeWidth={1.5} /> },
-      { id: 'guardrails', label: 'Guardrails', description: 'Policies, approvals, alerts & egress audit', icon: <ShieldHalf strokeWidth={1.5} /> },
+      { id: 'evaluations', label: 'Evaluations', description: 'Results, scores and run comparisons', icon: <ClipboardCheck strokeWidth={1.5} /> },
+      { id: 'evaluations', label: 'Datasets', description: 'Regression datasets and experiments', icon: <Database strokeWidth={1.5} />, tab: 'datasets' },
+    ],
+  },
+  {
+    label: 'Safety',
+    items: [
+      { id: 'guardrails', label: 'Guardrails', description: 'Policies, runtime gates and egress controls', icon: <ShieldHalf strokeWidth={1.5} /> },
+      { id: 'guardrails', label: 'Approvals', description: 'Pending human-in-the-loop requests', icon: <ShieldCheck strokeWidth={1.5} />, tab: 'approvals' },
+      { id: 'guardrails', label: 'Alerts', description: 'Alert rules and firing events', icon: <Bell strokeWidth={1.5} />, tab: 'alerts' },
+      { id: 'guardrails', label: 'Access', description: 'Outbound domains and MCP destinations', icon: <GlobeLock strokeWidth={1.5} />, tab: 'access' },
+    ],
+  },
+  {
+    label: 'Usage',
+    items: [
+      { id: 'settings', label: 'Costs', description: 'Spend attribution and budgets', icon: <CircleDollarSign strokeWidth={1.5} />, tab: 'costs' },
+      { id: 'settings', label: 'Models', description: 'Provider health and model usage', icon: <Cpu strokeWidth={1.5} />, tab: 'models' },
+    ],
+  },
+  {
+    label: 'Configuration',
+    items: [
+      { id: 'connect', label: 'Connect', description: 'SDK setup, OTLP endpoints and live check', icon: <Plug strokeWidth={1.5} /> },
+      { id: 'settings', label: 'Settings', description: 'Workspace, provider and audit configuration', icon: <Settings strokeWidth={1.5} />, tab: 'settings' },
     ],
   },
 ]
 
-export const FOOTER_ITEMS: NavItem[] = [
-  { id: 'connect', label: 'Connect', description: 'SDK setup, OTLP endpoints & live check', icon: <Plug strokeWidth={1.5} /> },
-  { id: 'settings', label: 'Settings', description: 'Models, budgets, providers & audit logs', icon: <Settings strokeWidth={1.5} /> },
-]
+export const FOOTER_ITEMS: NavItem[] = []
 
 export const SUB_NAV_ITEMS: SubNavTarget[] = [
   { id: 'sub-sessions', section: 'traces', tab: 'sessions', label: 'Sessions', description: 'Multi-turn conversation threads', icon: <MessagesSquare strokeWidth={1.5} /> },
@@ -91,10 +118,22 @@ export const SUB_NAV_ITEMS: SubNavTarget[] = [
 
 export const ALL_NAV_ITEMS: NavItem[] = [...NAV_GROUPS.flatMap(group => group.items), ...FOOTER_ITEMS]
 
-export function navItem(section: Section): NavItem {
-  return ALL_NAV_ITEMS.find(item => item.id === section) ?? ALL_NAV_ITEMS[0]
+export function navItem(section: Section, tab?: string): NavItem {
+  if (tab)
+    return ALL_NAV_ITEMS.find(item => item.id === section && item.tab === tab)
+      ?? ALL_NAV_ITEMS.find(item => item.id === section && !item.tab)
+      ?? ALL_NAV_ITEMS[0]
+  return ALL_NAV_ITEMS.find(item => item.id === section && !item.tab)
+    ?? ALL_NAV_ITEMS.find(item => item.id === section)
+    ?? ALL_NAV_ITEMS[0]
 }
 
-export function navGroupLabel(section: Section): string | null {
-  return NAV_GROUPS.find(group => group.items.some(item => item.id === section))?.label ?? null
+export function navGroupLabel(section: Section, tab?: string): string | null {
+  if (tab)
+    return NAV_GROUPS.find(group => group.items.some(item => item.id === section && item.tab === tab))?.label
+      ?? NAV_GROUPS.find(group => group.items.some(item => item.id === section))?.label
+      ?? null
+  return NAV_GROUPS.find(group => group.items.some(item => item.id === section && !item.tab))?.label
+    ?? NAV_GROUPS.find(group => group.items.some(item => item.id === section))?.label
+    ?? null
 }

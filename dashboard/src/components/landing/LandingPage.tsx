@@ -33,7 +33,7 @@ export function LandingPage({ onLaunchDashboard }: LandingPageProps) {
         const cfg = await res.json() as { oauth_enabled?: boolean; github_login_url?: string | null }
         authState.oauthEnabled = Boolean(cfg.oauth_enabled)
         if (cfg.github_login_url) {
-          authState.githubLoginUrl = `${cfg.github_login_url}?redirect_to=${encodeURIComponent('/dashboard')}`
+          authState.githubLoginUrl = `/auth/sign-in?redirect_to=${encodeURIComponent('/dashboard')}`
         }
         if (authState.oauthEnabled) {
           const meRes = await fetch('/auth/me', { credentials: 'include' })

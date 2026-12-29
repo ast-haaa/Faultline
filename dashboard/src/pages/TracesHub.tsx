@@ -78,6 +78,7 @@ export function TracesHub({
   onOpenSession,
   onOpenSwarm,
   onNotify,
+  onTabChange,
 }: {
   initialTab?: TabId
   loading: boolean
@@ -117,6 +118,7 @@ export function TracesHub({
   onOpenSession: (sessionId: string) => void
   onOpenSwarm: (swarmId: string) => void
   onNotify: (message: string, tone?: 'neutral' | 'danger' | 'success') => void
+  onTabChange?: (tab: TabId) => void
 }) {
   const [tab, setTab] = useState<TabId>(initialTab ?? 'traces')
 
@@ -131,6 +133,7 @@ export function TracesHub({
 
   const handleTabChange = (next: TabId) => {
     setTab(next)
+    onTabChange?.(next)
     // Clear trace selection when switching away
     if (next !== 'traces') {
       onClose()
@@ -181,10 +184,10 @@ export function TracesHub({
           : tab === 'sessions'
             ? <SessionsPage key={initialSessionId} sessions={sessions} initialSessionId={initialSessionId} onTraceSelect={onTraceSelect} />
             : tab === 'tools'
-              ? <ToolsPage toolCalls={toolCalls} onTrace={onTraceSelect} />
+              ? <ToolsPage toolCalls={toolCalls} traces={traces} onTrace={onTraceSelect} />
               : tab === 'memory'
                 ? <MemoryRagPage memoryRecords={memoryRecords} operations={memoryOperations} retrievals={ragRetrievals} onTrace={onTraceSelect} />
-                : <PromptsPage prompts={prompts} />}
+                : <PromptsPage prompts={prompts} onTrace={onTraceSelect} />}
     </div>
   )
 }

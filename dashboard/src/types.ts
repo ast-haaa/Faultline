@@ -290,17 +290,47 @@ export interface PromptVersion {
   user_prompt: string
   metadata: unknown
   created_at: string
+  prompt_name?: string
+  identity_source?: 'explicit' | 'content_hash' | string
+  model?: string | null
+  provider?: string | null
+  prompt_tokens?: number | null
+  completion_tokens?: number | null
+  total_tokens?: number | null
+  estimated_cost?: number | null
+  cost_status?: string | null
+  latency_ms?: number | null
+  eval_score?: number | null
+  eval_count?: number
 }
 
 export interface PromptSummary {
   prompt_name: string
+  identity_source?: 'explicit' | 'content_hash' | string
   prompt_hash: string
   latest_version: string
+  version_count?: number
   owner: string
   usage_count: number
-  avg_cost: number
+  models?: string[]
+  providers?: string[]
+  total_tokens?: number | null
+  avg_cost: number | null
+  total_cost?: number | null
   avg_quality_score: number | null
+  eval_count?: number
   last_updated: string
+}
+
+export interface PromptCompareResult {
+  left: PromptVersion | null
+  right: PromptVersion | null
+  cost_difference: number | null
+  quality_difference: number | null
+  token_difference?: number | null
+  system_changed?: boolean
+  user_changed?: boolean
+  text_changed: boolean
 }
 
 export interface MemoryRecord {
