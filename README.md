@@ -83,6 +83,21 @@ pip install -e .
 
 When running from a source checkout, `faultline dashboard` automatically builds and watches `dashboard/` (including `dashboard/landing/index.html`) so UI changes appear on refresh without a manual build-and-copy step. Packaging (`python -m build`) and Docker also compile `dashboard/` automatically into the distributed wheel/image.
 
+#### Installing from PyPI (once published)
+
+After `faultline-ai` is verified on TestPyPI and published to PyPI, external projects can install it directly without cloning this repository:
+
+```bash
+pip install faultline-ai
+
+# Optional extras:
+# pip install "faultline-ai[otlp]"      # OTLP protobuf decoding
+# pip install "faultline-ai[postgres]"  # PostgreSQL / Supabase support
+# pip install "faultline-ai[all]"       # All optional extras
+```
+
+> Until PyPI publication is live, continue using the source installation steps above (`pip install -e .`).
+
 ### 2. Seed sample traces & start the dashboard
 
 ```bash
@@ -139,7 +154,7 @@ faultline.flush(timeout=10.0)
 faultline.shutdown(timeout=5.0)
 ```
 
-Credential-free runnable examples live in [`examples/`](examples/):
+Credential-free runnable examples live in [`examples/`](https://github.com/ast-haaa/Faultline/tree/main/examples):
 
 ```bash
 python examples/remote_sdk_smoke.py --self-contained
@@ -148,7 +163,7 @@ python examples/langgraph_remote_trace.py --self-contained
 
 ### TypeScript SDK
 
-Located in [`sdks/typescript/`](sdks/typescript):
+Located in [`sdks/typescript/`](https://github.com/ast-haaa/Faultline/tree/main/sdks/typescript):
 
 ```bash
 cd sdks/typescript && npm install && npm run build && npm test && cd ../..
@@ -205,8 +220,8 @@ faultline version
 ## Dashboard Preview
 
 <p>
-  <img src="dashboard/screenshots/overview-trace-launchpad.png" alt="Faultline Overview" width="49%" />
-  <img src="dashboard/screenshots/trace-insights.png" alt="Faultline Trace Inspector" width="49%" />
+  <img src="https://raw.githubusercontent.com/ast-haaa/Faultline/main/dashboard/screenshots/overview-trace-launchpad.png" alt="Faultline Overview" width="49%" />
+  <img src="https://raw.githubusercontent.com/ast-haaa/Faultline/main/dashboard/screenshots/trace-insights.png" alt="Faultline Trace Inspector" width="49%" />
 </p>
 
 ---
@@ -215,25 +230,26 @@ faultline version
 
 When deploying publicly, set `FAULTLINE_MODE=cloud` with PostgreSQL and authentication enabled (`oauth` or `api_key`). Startup **fails closed** if database TLS/DSN, `SESSION_SECRET`, or OAuth credentials are missing or use template placeholders.
 
-See [`.env.example`](.env.example), [`render.yaml`](render.yaml), [`Dockerfile`](Dockerfile), [`docker-compose.postgres.yml`](docker-compose.postgres.yml), and **[docs/cloud-setup.md](docs/cloud-setup.md)** for full Supabase PostgreSQL, Row-Level Security, GitHub OAuth, and Render configuration instructions.
+See [`.env.example`](https://github.com/ast-haaa/Faultline/blob/main/.env.example), [`render.yaml`](https://github.com/ast-haaa/Faultline/blob/main/render.yaml), [`Dockerfile`](https://github.com/ast-haaa/Faultline/blob/main/Dockerfile), [`docker-compose.postgres.yml`](https://github.com/ast-haaa/Faultline/blob/main/docker-compose.postgres.yml), and **[docs/cloud-setup.md](https://github.com/ast-haaa/Faultline/blob/main/docs/cloud-setup.md)** for full Supabase PostgreSQL, Row-Level Security, GitHub OAuth, and Render configuration instructions.
 
 ---
 
 ## Documentation
 
-Browse the full documentation index in [`docs/README.md`](docs/README.md):
+Browse the full documentation index in [`docs/README.md`](https://github.com/ast-haaa/Faultline/blob/main/docs/README.md):
 
-- [Architecture & Internals](docs/how-it-works.md)
-- [Python SDK Reference](docs/sdk.md)
-- [TypeScript SDK Reference](docs/typescript-sdk.md)
-- [Framework & OTLP Integrations](docs/integrations.md)
-- [Cloud Mode, Supabase & GitHub OAuth Setup](docs/cloud-setup.md)
-- [Full Setup Guide](docs/setup.md)
-- [Guardrails & Access Control](docs/guardrails.md)
-- [Datasets & Experiments](docs/datasets-and-experiments.md)
-- [Recorded Replay & Checkpoints](docs/replay.md)
-- [API Reference](docs/api_reference.md)
-- [CLI Reference](docs/cli.md)
-- [Security Policy](SECURITY.md)
+- [Architecture & Internals](https://github.com/ast-haaa/Faultline/blob/main/docs/how-it-works.md)
+- [Python SDK Reference](https://github.com/ast-haaa/Faultline/blob/main/docs/sdk.md)
+- [TypeScript SDK Reference](https://github.com/ast-haaa/Faultline/blob/main/docs/typescript-sdk.md)
+- [Framework & OTLP Integrations](https://github.com/ast-haaa/Faultline/blob/main/docs/integrations.md)
+- [Cloud Mode, Supabase & GitHub OAuth Setup](https://github.com/ast-haaa/Faultline/blob/main/docs/cloud-setup.md)
+- [Full Setup Guide](https://github.com/ast-haaa/Faultline/blob/main/docs/setup.md)
+- [Guardrails & Access Control](https://github.com/ast-haaa/Faultline/blob/main/docs/guardrails.md)
+- [Datasets & Experiments](https://github.com/ast-haaa/Faultline/blob/main/docs/datasets-and-experiments.md)
+- [Recorded Replay & Checkpoints](https://github.com/ast-haaa/Faultline/blob/main/docs/replay.md)
+- [API Reference](https://github.com/ast-haaa/Faultline/blob/main/docs/api_reference.md)
+- [CLI Reference](https://github.com/ast-haaa/Faultline/blob/main/docs/cli.md)
+- [Security Policy](https://github.com/ast-haaa/Faultline/blob/main/docs/security.md)
+- [License (MIT)](https://github.com/ast-haaa/Faultline/blob/main/LICENSE) & [Releases](https://github.com/ast-haaa/Faultline/releases)
 
 ---

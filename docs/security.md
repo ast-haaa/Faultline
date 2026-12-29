@@ -133,9 +133,9 @@ The following actions create audit records in the trace:
 
 ## Reporting Vulnerabilities
 
-See [SECURITY.md](../SECURITY.md) in the project root for the full security policy and how to report vulnerabilities privately.
+Report vulnerabilities privately through **GitHub Security Advisories** at [https://github.com/ast-haaa/Faultline/security/advisories/new](https://github.com/ast-haaa/Faultline/security/advisories/new).
 
-Do not open a public GitHub issue for security vulnerabilities — use the GitHub Security Advisories link instead.
+Do not open a public GitHub issue for security vulnerabilities.
 
 ---
 

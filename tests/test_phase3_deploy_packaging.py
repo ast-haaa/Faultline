@@ -120,9 +120,37 @@ def test_deployment_manifests_and_env_example_consistency() -> None:
         assert pattern in dockerignore
 
     manifest = (REPO_ROOT / "MANIFEST.in").read_text(encoding="utf-8")
+    assert "include LICENSE README.md" in manifest
     assert "recursive-include dashboard/dist *" in manifest
+    assert "prune tests" in manifest
+    assert "prune .agentmesh" in manifest
     assert "exclude .env" in manifest
     assert "global-exclude *.db" in manifest
+
+    license_text = (REPO_ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert "MIT License" in license_text
+    assert "Faultline Contributors" in license_text
+    assert "AgentMesh Contributors" in license_text
+
+    pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'license = "MIT"' in pyproject_text
+    assert 'license-files = ["LICENSE"]' in pyproject_text
+    assert "CHANGELOG.md" not in pyproject_text
+
+    readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "(SECURITY.md)" not in readme_text
+    assert "has not yet been published to PyPI" in readme_text
+    assert "pip install faultline-ai" in readme_text
+
+    security_doc = (REPO_ROOT / "docs" / "security.md").read_text(encoding="utf-8")
+    assert "../SECURITY.md" not in security_doc
+
+    release_yml = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "twine check dist/*" in release_yml
+    assert "Validate tag vs pyproject version" in release_yml
+    assert "Verified tag v" in release_yml
+    assert "Verify wheel and sdist contents" in release_yml
+    assert "/tmp/release-wheel-venv" in release_yml
 
     env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
     for var in (

@@ -5,7 +5,10 @@ recursive-include dashboard/src *
 recursive-include dashboard/landing *
 recursive-include dashboard/dist *
 prune src/faultline/dashboard_dist
+prune .agentmesh
 prune .faultline
+prune .pytest_cache
+prune .ruff_cache
 prune .venv
 prune venv
 prune node_modules
@@ -16,5 +19,6 @@ prune dashboard/screenshots
 prune smoke-artifacts
 prune sdks/typescript/node_modules
 prune sdks/typescript/dist
+prune tests
 global-exclude *.db *.db-* *.sqlite *.sqlite3 *.pyc *.pyo __pycache__ .DS_Store
 exclude .env
