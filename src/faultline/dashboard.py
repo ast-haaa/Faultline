@@ -1085,14 +1085,21 @@ def create_app(
     def dashboard_index(request: Request, full_path: str = ""):
         auth_mode = _current_auth_mode()
         if is_cloud_mode() and auth_mode in OAUTH_AUTH_MODES:
+            raw_cookie = (request.cookies.get(SESSION_COOKIE_NAME) or "").strip()
             try:
-                _authenticate(session_cookie=request.cookies.get(SESSION_COOKIE_NAME))
+                _authenticate(session_cookie=raw_cookie or None)
             except HTTPException:
-                target = sanitize_redirect_path(request.url.path)
-                return RedirectResponse(
-                    url=f"/auth/sign-in?reason=session_expired&redirect_to={quote(target, safe='/')}",
+                raw_target = f"{request.url.path}?{request.url.query}" if request.url.query else request.url.path
+                target = sanitize_redirect_path(raw_target)
+                params = ["reason=session_expired"] if raw_cookie else []
+                params.append(f"redirect_to={quote(target, safe='/')}")
+                redirect = RedirectResponse(
+                    url=f"/auth/sign-in?{'&'.join(params)}",
                     status_code=302,
                 )
+                if raw_cookie:
+                    redirect.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+                return redirect
         headers = {"Cache-Control": "no-store"} if not is_cloud_mode() else None
         return HTMLResponse(_render_index(), headers=headers)
 

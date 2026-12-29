@@ -190,7 +190,22 @@ def test_github_oauth_pkce_state_idempotent_provisioning_and_sessions(tmp_path, 
         assert anon.post("/v1/traces", json={"resourceSpans": []}).status_code == 401
         dash = anon.get("/dashboard", follow_redirects=False)
         assert dash.status_code == 302
-        assert dash.headers["location"].startswith("/auth/sign-in")
+        assert dash.headers["location"] == "/auth/sign-in?redirect_to=/dashboard"
+        dash_deep = anon.get("/dashboard?page=traces", follow_redirects=False)
+        assert dash_deep.status_code == 302
+        assert dash_deep.headers["location"] == "/auth/sign-in?redirect_to=/dashboard%3Fpage%3Dtraces"
+        expired_client = TestClient(
+            app,
+            base_url="https://cloud.faultline.example.com",
+            cookies={"faultline_session": "stale-token"},
+        )
+        dash_expired = expired_client.get("/dashboard", follow_redirects=False)
+        assert dash_expired.status_code == 302
+        assert dash_expired.headers["location"] == "/auth/sign-in?reason=session_expired&redirect_to=/dashboard"
+        dash_expired_cookie = dash_expired.headers.get("set-cookie", "")
+        assert 'faultline_session=""' in dash_expired_cookie
+        assert "Max-Age=0" in dash_expired_cookie
+        assert "Path=/" in dash_expired_cookie
 
         # 3. OAuth login redirect uses PKCE S256 and minimal scopes (never repo).
         start = anon.get("/auth/github/login?redirect_to=/dashboard?page=traces", follow_redirects=False)
@@ -276,11 +291,22 @@ def test_github_oauth_pkce_state_idempotent_provisioning_and_sessions(tmp_path, 
         csrf_token = str(me2["csrf_token"])
         out = anon.post("/auth/logout", headers={"X-Faultline-CSRF": csrf_token})
         assert out.status_code == 200 and out.json()["logged_out"] is True
+        logout_cookie = out.headers.get("set-cookie", "")
+        assert 'faultline_session=""' in logout_cookie
+        assert "Max-Age=0" in logout_cookie
+        assert "Path=/" in logout_cookie
         assert anon.get("/auth/me").status_code == 401
         stale = TestClient(app, base_url="https://cloud.faultline.example.com")
         stale.cookies.set("faultline_session", old_cookie)
         assert stale.get("/auth/me").status_code == 401
         assert stale.get("/api/traces").status_code == 401
+        stale_dash = stale.get("/dashboard", follow_redirects=False)
+        assert stale_dash.status_code == 302
+        assert stale_dash.headers["location"] == "/auth/sign-in?reason=session_expired&redirect_to=/dashboard"
+        stale_dash_cookie = stale_dash.headers.get("set-cookie", "")
+        assert 'faultline_session=""' in stale_dash_cookie
+        assert "Max-Age=0" in stale_dash_cookie
+        assert "Path=/" in stale_dash_cookie
 
         # 12. Expired session and expired OAuth state fail closed cleanly.
         direct_store = SQLiteStore(db_path)

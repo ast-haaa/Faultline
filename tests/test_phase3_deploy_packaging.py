@@ -166,13 +166,46 @@ def test_single_origin_landing_dashboard_and_doctor_sanitization(
     app = create_app(db_path=db_path, _allow_sqlite_in_cloud_for_tests=True)
     client = TestClient(app)
     try:
-        # Landing page (root) renders without redirect; unauthenticated /dashboard redirects to GitHub OAuth
+        # Landing page (root) renders without redirect; unauthenticated /dashboard redirects to sign-in,
+        # stale session cookies receive reason=session_expired, and /auth/github/login initiates OAuth.
         root_res = client.get("/")
         assert root_res.status_code == 200 and 'id="root"' in root_res.text
         assert client.get("/assets/main.js").status_code == 200
         dash_res = client.get("/dashboard", follow_redirects=False)
         assert dash_res.status_code == 302
-        assert dash_res.headers["location"] == "/auth/github/login?redirect_to=/dashboard"
+        assert dash_res.headers["location"] == "/auth/sign-in?redirect_to=/dashboard"
+        deep_res = client.get("/dashboard?page=traces", follow_redirects=False)
+        assert deep_res.status_code == 302
+        assert deep_res.headers["location"] == "/auth/sign-in?redirect_to=/dashboard%3Fpage%3Dtraces"
+        expired_client = TestClient(app, cookies={"faultline_session": "expired-or-tampered-token"})
+        expired_res = expired_client.get("/dashboard", follow_redirects=False)
+        assert expired_res.status_code == 302
+        assert expired_res.headers["location"] == "/auth/sign-in?reason=session_expired&redirect_to=/dashboard"
+        expired_cookie = expired_res.headers.get("set-cookie", "")
+        assert 'faultline_session=""' in expired_cookie
+        assert "Max-Age=0" in expired_cookie
+        assert "Path=/" in expired_cookie
+        assert client.get("/auth/sign-in").status_code == 200
+        oauth_start = client.get("/auth/github/login?redirect_to=/dashboard", follow_redirects=False)
+        assert oauth_start.status_code == 302
+        assert oauth_start.headers["location"].startswith("https://github.com/login/oauth/authorize?")
+        from urllib.parse import parse_qs, urlparse
+
+        from faultline.auth import sanitize_redirect_path
+
+        oauth_evil = client.get("/auth/github/login?redirect_to=//evil.example.com/phish", follow_redirects=False)
+        assert oauth_evil.status_code == 302
+        evil_state = parse_qs(urlparse(oauth_evil.headers["location"]).query)["state"][0]
+        consumed_evil = app.state.store.consume_oauth_state(
+            raw_state=evil_state,
+            secret="phase3-session-secret-0123456789abcdef",
+        )
+        assert consumed_evil is not None
+        assert consumed_evil["redirect_to"] == "/dashboard"
+        assert sanitize_redirect_path("/dashboard?page=traces") == "/dashboard?page=traces"
+        assert sanitize_redirect_path("https://evil.example.com/phish") == "/dashboard"
+        assert sanitize_redirect_path("//evil.example.com/phish") == "/dashboard"
+        assert sanitize_redirect_path("/dashboard\\evil") == "/dashboard"
         assert client.get("/healthz").json() == {"status": "ok"}
         assert client.get("/readyz").json() == {"status": "ready"}
         cfg = client.get("/auth/config").json()
